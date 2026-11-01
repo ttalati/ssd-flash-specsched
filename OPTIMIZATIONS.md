@@ -1,5 +1,13 @@
 # Optimization Ledger
 
+**Process rule (2026-11-01):** every optimization change runs
+`scripts/perf_gate.sh <label>` BEFORE and AFTER landing — a fixed standardized
+workload (GSM8K, 16 prompts, 192 tok, B=8, fast backup) across vanilla / flash /
+flash+intra, with a greedy byte-identity losslessness check. Each run appends
+(git sha, label, tok/s, draft round ms, hit rate, gate) to
+`bench/perf_history.csv`, so regressions are caught at the commit that causes
+them and every ledger item below gets its measured delta documented.
+
 Every optimization in this project: where it came from, its status, the
 measured impact, and the scaling axis where it matters. The paper's ablation
 section is assembled from this file. Measurement context unless noted:
