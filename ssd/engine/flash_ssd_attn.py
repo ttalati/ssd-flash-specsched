@@ -34,6 +34,7 @@ split==full equivalence; run them on the GPU box before benchmarking (D8).
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import torch
 
@@ -275,6 +276,31 @@ def ref_stage1(q, k_prefix, v_prefix, seq_slot, prefix_lens, sm_scale):
 
 
 # --------------------------------------------------------------------------- #
+# Per-forward payload carried on the attention Context                        #
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class FlashSSDPayload:
+    """Carried on Context.flash_ssd for the draft model's Flash-SSD paths.
+
+    mode "glue_capture": the glue decode runs its normal paged attention, and
+      each token's rotated K/V is also written into the glue buffer at
+      (seq_slot[n], glue_col[n]).
+    mode "tree": mask-free tree-decode step. The step's rotated K/V is written
+      to scratch slot `step` for every branch, then attention = merge of
+      Stage 1 (planned-per-round FlashInfer run against the paged prefix,
+      base-2 LSE) and the fused Stage 2+3 Triton kernel.
+    """
+    mode: str
+    scratchpad: "FlashSSDScratchpad"
+    step: int = 0
+    seq_slot: torch.Tensor | None = None   # [N] int32/int64 batch row per token
+    parent_k: torch.Tensor | None = None   # tree: [N] glue cols 0..parent_k visible
+    glue_col: torch.Tensor | None = None   # glue_capture: [N] glue column per token
+    stage1_wrapper: object | None = None   # FlashInfer wrapper, planned per round
+
+
+# --------------------------------------------------------------------------- #
 # Branch-major scratchpad + glue buffers                                      #
 # --------------------------------------------------------------------------- #
 
@@ -309,6 +335,16 @@ class FlashSSDScratchpad:
         """k, v: [M_total, H_kv, D], the KV of every branch's step-t input."""
         self.k_scratch[layer, :, t] = k
         self.v_scratch[layer, :, t] = v
+
+    def write_scratch_rows(self, layer: int, t: int, k: torch.Tensor, v: torch.Tensor):
+        """k, v: [N, H_kv, D] for this round's N = B*MQ_LEN live branches.
+
+        Branch m's scratch row is its query row (flat b*MQ_LEN + slot), so the
+        Stage 2+3 kernel can index scratch by program id directly.
+        """
+        n = k.shape[0]
+        self.k_scratch[layer, :n, t] = k
+        self.v_scratch[layer, :n, t] = v
 
     @torch.inference_mode()
     def commit_hit(self, seq_slot: int, winning_branch: int, k_star: int,

@@ -10,6 +10,8 @@ from ssd.utils.context import set_context, reset_context
 from ssd.utils.async_helpers.async_spec_helpers import get_forked_recovery_tokens_from_logits, make_glue_decode_input_ids
 from ssd.utils.async_helpers.nccl_pack import recv_int64
 from ssd.engine.spec_sched import SpecSchedAllocator, _row_repeat_index
+from ssd.engine.flash_ssd_attn import FlashSSDPayload, FlashSSDScratchpad
+from ssd.layers.attention import Attention
 from ssd.engine.helpers.cudagraph_helpers import flush_draft_profile
 
 PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
@@ -28,7 +30,9 @@ class DraftRunner(ModelRunner):
             gpu_memory_utilization = (0.75 if not cfg.draft_async else 0.8), # REMAINING SPACE if not draft_async
             tokenizer_path=cfg.model if cfg.use_eagle else None,
             d_model_target=cfg.hf_config.hidden_size if cfg.use_eagle and cfg.hf_config else None,
-            enforce_eager=cfg.enforce_eager,
+            # Flash-SSD v1 runs the draft eager (tree decode is mask-free and
+            # plan-once already; CUDA-graph capture of the new path comes later).
+            enforce_eager=cfg.enforce_eager or getattr(cfg, 'flash_ssd', False),
         )
         return draft_cfg
 
@@ -59,6 +63,28 @@ class DraftRunner(ModelRunner):
                 )
                 print(f'[SpecSched++] intra_seq allocator on, MQ_LEN={self.config.MQ_LEN}, '
                       f'f_max={self.spec_sched.f_max}', flush=True)
+
+            # Flash-SSD: branch-major scratchpad + mask-free 3-stage tree decode
+            self.flash_ssd_pad = None
+            if getattr(self.config, 'flash_ssd', False):
+                assert not self.config.use_eagle, "flash_ssd v1 is non-EAGLE only (AUDIT D2)"
+                assert self.enforce_eager, "flash_ssd v1 requires the draft in eager mode"
+                attn_layers = [m for m in self.model.modules() if isinstance(m, Attention)]
+                for i, a in enumerate(attn_layers):
+                    a.layer_idx = i
+                self.flash_ssd_pad = FlashSSDScratchpad(
+                    num_layers=len(attn_layers),
+                    max_seqs=self.config.max_num_seqs,
+                    K=self.config.speculate_k,
+                    m_total=self.config.max_num_seqs * self.config.MQ_LEN,
+                    num_kv_heads=self.hf_config.num_key_value_heads,
+                    head_dim=self.hf_config.head_dim,
+                    dtype=self.hf_config.torch_dtype,
+                    device=self.device,
+                )
+                print(f'[Flash-SSD] scratchpad on: {len(attn_layers)} layers, '
+                      f'm_total={self.config.max_num_seqs * self.config.MQ_LEN}, '
+                      f'K={self.config.speculate_k}', flush=True)
             print(f'DraftRunner set up, starting draft_loop', flush=True)
             self.draft_loop()
 
@@ -648,6 +674,14 @@ class DraftRunner(ModelRunner):
         _pre_temperatures = partial_tree_decode_args["temperatures"][_pre_b_flat]
 
         # --- Run glue decode forward ---
+        glue_fssd = None
+        if self.flash_ssd_pad is not None:
+            glue_fssd = FlashSSDPayload(
+                mode="glue_capture",
+                scratchpad=self.flash_ssd_pad,
+                seq_slot=torch.arange(B, device=self.device).repeat_interleave(K + 1),
+                glue_col=self._arange_kp1.repeat(B),
+            )
         set_context(
             is_prefill=False,
             cu_seqlens_q=glue_decode_ctxt["cu_seqlens_q"],
@@ -655,6 +689,7 @@ class DraftRunner(ModelRunner):
             slot_mapping=glue_decode_ctxt["slot_map"],
             context_lens=glue_decode_ctxt["context_lens"],
             block_tables=glue_decode_ctxt["block_tables"],
+            flash_ssd=glue_fssd,
         )
 
         glue_prenorm = None
@@ -750,7 +785,54 @@ class DraftRunner(ModelRunner):
             "counts_b": counts_b,
         }
         tree_decode_args["hidden_states"] = tree_hidden_states
+
+        # Flash-SSD: plan Stage 1 ONCE for the whole K-step rollout (the paged
+        # prefix is frozen within a round) and hand the tree payload to the
+        # per-step context. No masks, no per-step replan, no paged tree writes.
+        tree_decode_args["flash_fssd"] = None
+        if self.flash_ssd_pad is not None:
+            self._plan_flash_ssd_stage1(
+                partial_tree_decode_args["num_tokens"], dbt, B)
+            tree_decode_args["flash_fssd"] = FlashSSDPayload(
+                mode="tree",
+                scratchpad=self.flash_ssd_pad,
+                seq_slot=_pre_b_flat.to(torch.int32).contiguous(),
+                parent_k=_pre_j_idx_flat.to(torch.int32).contiguous(),
+                stage1_wrapper=self.only_prefill_wrapper,
+            )
         return tree_decode_args
+
+    def _plan_flash_ssd_stage1(self, num_tokens, dbt, B):
+        """Plan the ragged prefix attention for all of this round's draft steps.
+
+        Queries: MQ_LEN branches per sequence. KV: the verified prefix only
+        ([0 .. num_tokens-2]); glue and branch history are served by the fused
+        Stage 2+3 kernel, so causal=False and no custom mask.
+        """
+        pos_offset = -1 if self.config.use_eagle else 0
+        prefix_lens = (num_tokens + pos_offset - 1).to(torch.int32)
+        counts = ((prefix_lens + self.block_size - 1) // self.block_size)
+        kv_indptr = torch.zeros(B + 1, dtype=torch.int32, device=self.device)
+        kv_indptr[1:] = counts.cumsum(0)
+        page_mask = torch.arange(dbt.size(1), device=dbt.device)[None, :] < counts[:, None]
+        kv_indices = dbt[page_mask]
+        kv_lpl = prefix_lens % self.block_size
+        kv_lpl = torch.where(kv_lpl == 0,
+                             torch.full_like(kv_lpl, self.block_size), kv_lpl)
+        cu_q = torch.arange(B + 1, device=self.device, dtype=torch.int32) * self.config.MQ_LEN
+        self.only_prefill_wrapper.plan(
+            cu_q,
+            kv_indptr,
+            kv_indices,
+            kv_lpl.to(torch.int32),
+            self.hf_config.num_attention_heads,
+            self.hf_config.num_key_value_heads,
+            self.hf_config.head_dim,
+            self.block_size,
+            causal=False,
+            q_data_type=self.hf_config.torch_dtype,
+            kv_data_type=self.hf_config.torch_dtype,
+        )
 
     @torch.inference_mode()
     def _compute_step_positions_and_slot_maps(self, initial_positions, initial_rope_positions, dbt, B, K, F, N, MQ_LEN):
@@ -774,13 +856,20 @@ class DraftRunner(ModelRunner):
 
     def _decode_tree_step(self, depth, current_input_ids, step_rope_positions, step_slot_maps, step_context_lens, dbt, payload, spec_tokens, spec_logits, spec_activations):
         """Execute a single tree decode step."""
-        # Use precomputed values for this step
-        set_context(
-            is_prefill=False,
-            slot_mapping=step_slot_maps[depth],
-            context_lens=step_context_lens[depth].to(torch.int32),
-            block_tables=dbt,
-        )
+        fssd = payload.get("flash_fssd")
+        if fssd is not None:
+            # Flash-SSD: KV goes to the scratchpad (no slot mapping), attention
+            # is the 3-stage split — no mask, no paged metadata for this step.
+            fssd.step = depth
+            set_context(is_prefill=False, flash_ssd=fssd)
+        else:
+            # Use precomputed values for this step
+            set_context(
+                is_prefill=False,
+                slot_mapping=step_slot_maps[depth],
+                context_lens=step_context_lens[depth].to(torch.int32),
+                block_tables=dbt,
+            )
 
         hidden_states = payload.get("hidden_states")
         if self.config.use_eagle:

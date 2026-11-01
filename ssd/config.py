@@ -84,12 +84,9 @@ class Config:
                         "Use dynamic_mode=intra_seq for now. tree_beam is additionally "
                         "gated to temperature==0 requests (AUDIT_AND_DEVIATIONS.md D3).")
                 if self.flash_ssd:
-                    raise NotImplementedError(
-                        "flash_ssd=True: the Stage 2+3 Triton kernel, LSE merge, and "
-                        "scratchpad live in ssd/engine/flash_ssd_attn.py with GPU unit "
-                        "tests (tests/test_flash_ssd_attn.py), but the draft tree-decode "
-                        "rewiring must be validated on an A100 box first — do that before "
-                        "flipping this on (AUDIT_AND_DEVIATIONS.md D7/D8).")
+                    assert not self.use_eagle, \
+                        "flash_ssd v1 supports non-EAGLE drafts only (AUDIT D2: EAGLE " \
+                        "needs prenorm replay in the commit path)"
                 
         if self.use_eagle:
             if self.eagle_layers is None:

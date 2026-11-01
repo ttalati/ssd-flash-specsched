@@ -45,3 +45,25 @@ intra 0.85·3.63 + 0.15·1.00 = 3.24 (**+4%**).
    re-measured (ablation rungs 2 and 2+3).
 4. One real bug found & fixed by the B=8 sweep: dynamic counts needed padding
    to the CUDA-graph batch size (commit 87b8237).
+
+## Flash-SSD kernel wiring v1 (ablation rung 2, status)
+
+- **Correctness: PASSED.** `--flash-ssd` greedy generations are byte-identical
+  to vanilla (losslessness holds through the scratchpad/staircase/merge path).
+- Profile on B=1 (draft = Qwen3-0.6B, 28 layers):
+  | mode | tree step | glue (build_tree) |
+  |---|---|---|
+  | vanilla, CUDA graphs | ~5ms effective (33ms whole round) | — |
+  | vanilla, eager | 47.2ms | 46.0ms |
+  | flash-ssd, eager (v1) | 71.0ms | 54.0ms |
+- Reading: ~46ms/step is shared eager-dispatch tax (~1.6ms/layer of small
+  kernels with no graph replay); flash v1 adds ~24ms/step of pure launch
+  overhead (~24 extra tiny ops/layer: Stage-1 run, Triton launch, LSE-merge
+  elementwise chain, scratch writes — each ~35µs dispatch, negligible GPU
+  time). The design's GPU work is small; the dispatch is not.
+- **Unlock: CUDA-graph capture of the flash tree step** (per-round Stage-1
+  plan already sits outside the step by construction). Once captured, the
+  dispatch tax — both the model's and the merge chain's — collapses, which is
+  where the mask-free path should beat vanilla's graphed 33ms rounds. Two
+  capture options: K small graphs per batch size (step baked in), or a single
+  graph with t_cur read from a device scalar inside the Triton kernel.

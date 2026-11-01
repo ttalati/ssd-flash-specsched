@@ -69,6 +69,33 @@ class Attention(nn.Module):
         self.F = F # async_fan_out
         self.K = K # speculate_k
         self.only_prefill_wrapper = None
+        self.layer_idx = None  # assigned by DraftRunner when flash_ssd is on
+
+    @torch.inference_mode()
+    def _flash_ssd_tree_step(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, fssd):
+        """Mask-free draft tree-decode step (AUDIT/DESIGN Pillar 2).
+
+        q/k/v: [N, H, d], N = B * MQ_LEN branches, already rotated. Writes the
+        step's K/V into scratch slot `fssd.step`, then merges Stage 1 (paged
+        prefix, planned once per round) with the fused Stage 2+3 kernel.
+        """
+        from ssd.engine.flash_ssd_attn import merge_lse, stage23_attention
+
+        sp = fssd.scratchpad
+        li = self.layer_idx
+        sp.write_scratch_rows(li, fssd.step, k, v)
+
+        o1, lse1 = fssd.stage1_wrapper.run(
+            q, (self.k_cache, self.v_cache), return_lse=True)
+        o23, lse23 = stage23_attention(
+            q,
+            sp.k_glue[li], sp.v_glue[li],
+            sp.k_scratch[li], sp.v_scratch[li],
+            fssd.parent_k, fssd.seq_slot,
+            fssd.step, self.scale,
+        )
+        o = merge_lse(o1.float(), lse1.float(), o23, lse23)
+        return o.to(q.dtype).view(-1, self.num_heads * self.head_dim)
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor):
         o: torch.Tensor
@@ -79,8 +106,19 @@ class Attention(nn.Module):
         k_cache, v_cache = self.k_cache, self.v_cache
 
         context = get_context()
-        if self.k_cache.numel() and self.v_cache.numel():
+        fssd = context.flash_ssd
+        if fssd is not None and fssd.mode == "tree":
+            # Flash-SSD tree step: KV lives in the branch-major scratchpad, not
+            # the paged cache (no slot_mapping, no mask, no replan).
+            return self._flash_ssd_tree_step(q, k, v, fssd)
+
+        if self.k_cache.numel() and self.v_cache.numel() and context.slot_mapping is not None:
             store_kvcache(k, v, self.k_cache, self.v_cache, context.slot_mapping)
+
+        if fssd is not None and fssd.mode == "glue_capture":
+            # Glue decode proceeds on the normal paged path below; additionally
+            # capture each token's rotated K/V into the glue buffer.
+            fssd.scratchpad.write_glue(self.layer_idx, fssd.seq_slot, fssd.glue_col, k, v)
 
         if context.is_prefill:
             if context.block_tables is not None:

@@ -600,7 +600,9 @@ class ModelRunner:
         assert not (is_prefill and not last_only), "ERROR in run_model: is_prefill and not last_only"
         
         if is_prefill or self.enforce_eager:
-            if is_tree_decode:
+            if is_tree_decode and not getattr(self.config, 'flash_ssd', False):
+                # Flash-SSD plans Stage 1 once per round in the draft runner and
+                # needs no custom mask, so the per-step replan is skipped.
                 self.eager_tree_decode_plan(input_ids, positions, tree_decode_step, cache_hits)
             
             if self.config.use_eagle: 
