@@ -10,9 +10,11 @@ tok, B=8, greedy; draft round 9.46 ms << verify ⇒ now verify-bound):
 | **flash + TritonStage1, K=4** | **947.0** | draft round 9.46 ms |
 | flash + intra + TritonStage1, K=4 | 938.7 | hit 0.87 vs 0.83; parity within noise — intra's edge lives at K≥6 and T>0 |
 | vanilla @ its best K (4) | 760.2 | round 24.6 ms |
-| vanilla @ paper-standard K=6 | 588.6 | |
+| vanilla @ K=6 (authors' released-code default) | 588.6 | |
 
-Best-vs-best: **+24.6%**; vs the paper's default config: **+60.9%**.
+Best-vs-best: **+24.6%**; vs the authors' code-default config: **+60.9%**.
+(The paper itself states K=5 for its SD baseline and leaves SSD's K unstated;
+K=6 is the default of the authors' released implementation — label accordingly.)
 
 **Budget sweep at the verify-bound point** (full stack, 131k): (K=4, F=3) is
 the measured optimum — K4F4 919.2 (hit 0.86), K4F6 875.2 (hit 0.90), K5F3

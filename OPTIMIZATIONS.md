@@ -96,7 +96,7 @@ subsequent change diffs against it per commit.
 | flash+intra+TritonS1 @ K=4 | 938.7 | hit 0.87; parity with flash at K=4 (intra's regime is K≥6, T>0, large B) |
 | flash+intra+TritonS1 @ K=6 | 745.6 | +26.7% over vanilla@K6, hit 0.87 |
 | flash+TritonS1 @ K=6 | 740.2 | |
-| vanilla @ K=6 | 588.6 | the paper's configuration |
+| vanilla @ K=6 | 588.6 | the authors' released-code default (paper states K=5 for SD baseline; SSD K unstated) |
 
 ### Older standings (32k workload, pre-TritonS1, 2026-11-01)
 
