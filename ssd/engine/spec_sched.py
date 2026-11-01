@@ -352,7 +352,13 @@ class SpecSchedAllocator:
             return counts, bypass, fork_idx
 
         # batch_global: Level 1 curves + Level 2 log-utility knapsack.
-        bypass = self.alpha_bar(seq_ids) < self.bypass_threshold  # [B]
+        # Bypass never fires before the acceptance EMA has warmup data — a
+        # single universal-miss round (k=0 for every row, e.g. round 1 with an
+        # empty cache) would otherwise crater every alpha below threshold and
+        # bypass the whole batch (found as a device-side assert, ledger #10).
+        slots = seq_ids.long() % self.max_seqs
+        warm = self._rounds[slots] >= self.warmup_rounds
+        bypass = warm & (self.alpha_bar(seq_ids) < self.bypass_threshold)  # [B]
         B_draft = B * self.mq_len
         b_cap = min(self.f_max * Kp1, B_draft)
 
@@ -363,15 +369,20 @@ class SpecSchedAllocator:
             torch.cat([torch.full((B, 1), EPS_LOG, device=G.device), hit_curve], dim=1)
         )  # [B, b_cap+1], log_curve[:, b] at budget b
         delta_log = torch.diff(log_curve, dim=1)  # [B, b_cap], decreasing in b
-        delta_log = delta_log.masked_fill(bypass.unsqueeze(1), float("-inf"))
+        # Finite penalty, NOT -inf: the batch total must be EXACTLY B_draft
+        # (the ragged engine maps bake output_size = B*MQ_LEN), so bypassed
+        # rows are deprioritized — funded only when non-bypassed capacity
+        # runs short — never excluded in a way that shrinks the total.
+        delta_log = torch.nan_to_num(delta_log, nan=-1e30, neginf=-1e30)
+        delta_log = delta_log.masked_fill(bypass.unsqueeze(1), -1e30)
 
-        k_total = min(B_draft, int((~bypass).sum().item()) * b_cap)
+        # k = B_draft always (B_draft <= B * b_cap since mq_len <= f_max*(K+1));
+        # also removes the two .item() syncs the old truncation needed.
+        _, flat_idx = torch.topk(delta_log.reshape(-1), k=B_draft)
         budgets = torch.zeros(B, dtype=torch.int64, device=G.device)
-        if k_total > 0:
-            _, flat_idx = torch.topk(delta_log.reshape(-1), k=k_total)
-            budgets.scatter_add_(
-                0, flat_idx // b_cap, torch.ones_like(flat_idx, dtype=torch.int64)
-            )
+        budgets.scatter_add_(
+            0, flat_idx // b_cap, torch.ones_like(flat_idx, dtype=torch.int64)
+        )
         counts = self._level1_counts(G, budgets)
         return counts, bypass, fork_idx
 
@@ -398,10 +409,9 @@ class SpecSchedAllocator:
             k_of_idx = idx // self.f_max
             counts.scatter_add_(1, k_of_idx, torch.ones_like(k_of_idx))
             return counts
-        b_max = int(budgets.max().item()) if budgets.numel() else 0
-        if b_max == 0:
-            return counts
-        _, idx = torch.topk(G, k=min(b_max, G.shape[1]), dim=1)  # [B, b_max]
+        # Static full-width topk (G is only (K+1)*f_max wide): no
+        # budgets.max().item() sync on the draft loop.
+        _, idx = torch.topk(G, k=G.shape[1], dim=1)  # [B, (K+1)*f_max]
         keep = (
             torch.arange(idx.shape[1], device=G.device).unsqueeze(0)
             < budgets.unsqueeze(1)

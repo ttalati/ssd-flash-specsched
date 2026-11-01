@@ -88,6 +88,34 @@ def test_batch_global_allocator_invariants():
     assert fork_idx.shape[:2] == (B, K + 1)
 
 
+def test_batch_global_total_survives_universal_miss():
+    """The round-1 universal miss (k=0 for every row) cratered every alpha
+    below the bypass threshold and zeroed the whole batch's budget — the
+    device-assert bug (ledger #10). The total must hold B*mq_len through
+    warmup, mass-bypass, and the all-bypassed regime."""
+    torch.manual_seed(1)
+    B, K, MQ, V = 8, 6, 21, 64
+    alloc = SpecSchedAllocator(max_seqs=64, K=K, mq_len=MQ, device="cpu",
+                               mode="batch_global", f_max=8)
+    sid = torch.arange(B)
+    # round 1 feedback: masked, then universal miss (k=0) for many rounds —
+    # alphas sink below threshold for every row
+    alloc.update_acceptance(sid, torch.full((B,), -2))
+    for _ in range(10):
+        logits = torch.randn(B, K + 1, V)
+        toks = torch.randint(0, V, (B, K + 1))
+        counts, bypass, _ = alloc.allocate(logits, toks, None, sid)
+        assert int(counts.sum()) == B * MQ, \
+            (int(counts.sum()), bypass.tolist(), counts.sum(1).tolist())
+        alloc.update_acceptance(sid, torch.zeros(B, dtype=torch.int64))
+    # by now rows are warm and low-alpha: bypass may fire, total must hold
+    logits = torch.randn(B, K + 1, V)
+    toks = torch.randint(0, V, (B, K + 1))
+    counts, bypass, _ = alloc.allocate(logits, toks, None, sid)
+    assert int(counts.sum()) == B * MQ
+    assert bool(bypass.any()), "low-alpha warm rows should bypass"
+
+
 def test_ngram_lookup_fill():
     K = 4
     # "the cat sat" ... "the cat" -> should propose "sat" and what followed
