@@ -121,11 +121,21 @@ class SpeculatorAsync(SpeculatorBase):
         self._speculations_buf[:, 1:] = speculations_tokens
         speculations = self._speculations_buf
 
+        import time as _time
+        _e0 = _time.perf_counter()
+        # One D2H sync for the whole batch instead of B per-sequence .tolist()
+        # calls (attribution: this section was 13-16ms/step; the first sync of
+        # the step also absorbs in-flight transfer work, which is where the
+        # draft's compute time surfaced on the target).
+        spec_cpu = speculations_tokens.cpu().tolist()
         for i, seq in enumerate(seqs):
-            seq.token_ids.extend(speculations_tokens[i].tolist())
+            seq.token_ids.extend(spec_cpu[i])
             seq.num_tokens = len(seq.token_ids)
             seq.last_token = seq.token_ids[-1]
-            seq.num_draft_cached_tokens += len(speculations_tokens[i]) + 1
+            seq.num_draft_cached_tokens += len(spec_cpu[i]) + 1
+        if self.metrics is not None:
+            self.metrics.setdefault('spec_extend_times', []).append(
+                _time.perf_counter() - _e0)
 
         return SpeculateResult(speculations, logits_q, cache_hits)
 
@@ -147,7 +157,11 @@ class SpeculatorAsync(SpeculatorBase):
                 self._block_tables_buf[i, :bt_len] = torch.tensor(bt, dtype=torch.int32, device=self.device)
             self._block_tables_buf[i, bt_len:] = -1
 
-        # Send cmd + meta + fused payload (temps fused into int64 burst)
+        # Send cmd + meta + fused payload (temps fused into int64 burst).
+        # Timed: an NCCL send completes only once the draft posts its matching
+        # recv, so draft-loop CPU latency surfaces HERE, not in the recv wait.
+        import time as _time
+        _s0 = _time.perf_counter()
         dist.send(self._cmd, dst=self.draft_runner_rank, group=self.async_pg)
         dist.send(self._meta, dst=self.draft_runner_rank, group=self.async_pg)
         temps_as_int64 = self._temps_buf.view(torch.int32).to(torch.int64)
@@ -156,6 +170,9 @@ class SpeculatorAsync(SpeculatorBase):
             self._cache_keys, self._num_tokens_buf,
             self._block_tables_buf.to(torch.int64), temps_as_int64,
         )
+        if self.metrics is not None:
+            self.metrics.setdefault('spec_send_times', []).append(
+                _time.perf_counter() - _s0)
 
         if eagle:
             recovery_activations = torch.stack(

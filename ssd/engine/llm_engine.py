@@ -193,6 +193,8 @@ class LLMEngine:
     def step(self, step: InferenceStep):
         t = perf_counter()
         seqs, is_prefill = self.scheduler.schedule()
+        t_sched = perf_counter()
+        METRICS.setdefault("schedule_times", []).append(t_sched - t)
         ttl_tokens = step.prefill(seqs) if is_prefill else step.decode(seqs)
 
         time_taken = perf_counter() - t
@@ -203,6 +205,7 @@ class LLMEngine:
         else:
             METRICS["decode_total_time"] += time_taken
             METRICS["decode_total_tokens"] += ttl_tokens
+            METRICS.setdefault("decode_steps", []).append(perf_counter() - t_sched)
 
         outputs = [(seq.seq_id, seq.completion_token_ids)
                    for seq in seqs if seq.is_finished]
@@ -238,6 +241,16 @@ class LLMEngine:
             if METRICS.get('spec_recv_wait_times'):
                 print(
                     f"[metrics] Avg target wait on draft response (ms): {sum(METRICS['spec_recv_wait_times']) * 1000 / len(METRICS['spec_recv_wait_times']):.2f}", flush=True)
+            if METRICS.get('decode_steps'):
+                print(
+                    f"[metrics] Avg decode-only step (ms): {sum(METRICS['decode_steps']) * 1000 / len(METRICS['decode_steps']):.2f} over {len(METRICS['decode_steps'])} steps", flush=True)
+            if METRICS.get('schedule_times'):
+                print(
+                    f"[metrics] Avg schedule time (ms): {sum(METRICS['schedule_times']) * 1000 / len(METRICS['schedule_times']):.2f}", flush=True)
+            for _k, _lbl in (('spec_send_times', 'Avg spec request send (ms)'),
+                             ('spec_extend_times', 'Avg spec token extend (ms)')):
+                if METRICS.get(_k):
+                    print(f"[metrics] {_lbl}: {sum(METRICS[_k]) * 1000 / len(METRICS[_k]):.2f}", flush=True)
             if METRICS['target_verify_times']:
                 print(
                     f"[metrics] Avg target verify time (ms): {sum(METRICS['target_verify_times']) * 1000 / len(METRICS['target_verify_times']):.2f}", flush=True)

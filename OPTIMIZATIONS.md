@@ -43,6 +43,7 @@ HEAD perf gate reproduces the ablation. Verdicts for everything landed so far:
 | CUDA-graph capture of flash path | hit-round 487→36.2 ms; byte-identical output | **improvement** (13×); vs vanilla-graphed ~29–33 ms rounds: **parity-to-slightly-behind at B=1 jit, pending items 9, 15–18** — tracked, not hidden |
 | Batch padding fix + batch-dim slice fix | crash → clean completion at B>1 | **improvement** (correctness) |
 | Hardened wrapper + GPU pre-sweep + watchdog | wedged/zombie runs → bounded, self-cleaning | **improvement** (operational; no engine-path impact) |
+| Batched spec-token extend (one `.cpu().tolist()` for the batch instead of 8 per-seq syncs) + step-section timers (send/recv-wait/extend/schedule) | long runs: flash 631.7→631.3 tok/s, extend 13.46→13.39 ms; flash+intra 614.8→614.9, extend 15.69→15.58; gate byte-identical | **NEUTRAL — kept** (strictly fewer syncs, enables the overlap fix); diagnostic value is the point: see methodology note on the extend section |
 
 First `perf_gate.sh` run at HEAD seeds perf_history.csv as the baseline; every
 subsequent change diffs against it per commit.
@@ -58,6 +59,9 @@ subsequent change diffs against it per commit.
 | 12 | **Tree-of-Trees Mode B** (true tree verification, multi-round rejection) | B3 | lossless tree gains at all temperatures | T>0 |
 | 13 | **Allocator tuning pass** (f_max, EMA βs, confidence calibration, CDF table) | B1 | unknown; deferred to the end by project decision | — |
 | 14 | **K / branch-budget scaling study** (flash should let K and MQ_LEN grow at near-flat cost where vanilla's mask path degrades) | B2 thesis | the headline scaling figure for the paper | K, budget |
+| 22 | **DP=2 draft shard on GPU 3** (blueprint's optional topology: split B≥8 across two draft GPUs, halving draft-round time and doubling branch capacity) | B (hardware table) | feature; slots after batch_global | large B, deep K |
+| 23 | **b\* shift analysis**: Flash-SSD lowers T_p and intra raises p_hit — both push Theorem 17's critical batch size b\* upward, keeping the accurate fallback optimal at larger batches (higher α on misses) | derived from paper Thm 17 + our measurements | analysis/experiment for the paper | batch scaling |
+| 24 | **vLLM/SGLang same-hardware baselines** (Qwen3-14B fits one 40GB card → runs on GPU 3 in parallel with main lane; repo harnesses exist) | paper's comparison set | completes the claims chain | final grid |
 | 19 | **Saguaro sampling × SpecSched++ interaction study**: sweep the paper's C-downweighting (`--x`) jointly with intra_seq at T>0 — does dynamic allocation reduce the needed draft-distribution distortion, and do the hit-rate gains stack? (Compatibility verified in the audit, edge case 2.) | paper's Def 14/Thm 15 + our B1 | novel interaction result for the paper | temperature, tuning phase |
 | 20 | **Kernel v3: load/compute reordering** (ncu-directed) | ncu counters | **NEUTRAL — falsified**: 67.3 vs 67.0µs; Triton had already hoisted the loads | recorded as negative result |
 | 21 | **Kernel: num_warps=1** — one warp owns the ~13×128 tile: reductions become barrier-free intra-warp shuffles, 4× more blocks resident per SM | num_warps sweep (1/2/4/8 → 9.2/26.1/67.4/116.9µs) | **WIN: 67.4 → 9.2µs (7.3×)**, ≈ −9.7ms/draft round; end-to-end gate in flight | small-tile kernels generally; the single largest kernel win |
@@ -109,3 +113,13 @@ Found suboptimal, with estimated cost at B=8/K=6/28 layers:
   live at larger B, K, and budgets.
 - Cross-hardware comparisons are ratios-only: A100-40GB/14B absolute tok/s is
   not comparable to the paper's H100/32B numbers.
+- **The spec-extend section is a stream-ordered wait, not host overhead**: the
+  step's first D2H sync (`speculations.cpu()`) blocks until the NCCL recv of
+  the draft's response materializes, so ~13–16 ms of draft latency surfaces
+  there. Batching 8 per-seq `.tolist()` syncs into one moved nothing
+  (631.7→631.3 tok/s) because the first sync already absorbed the whole wait.
+  Corollary: intra's +2.2 ms in this section is draft-GPU allocator/tree time
+  delaying the response, and the fix is overlap (draft-side stream split /
+  target-side deferred sync), not fewer host calls. This is also why the
+  "target wait on draft response" recv timer reads ~0.25 ms — the recv enqueues
+  instantly; the wait migrates to whoever syncs first.
