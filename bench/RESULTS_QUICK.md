@@ -73,6 +73,26 @@ Draft decode comparison vs the paper's system (perf-gate workload, GPU-true):
 vanilla masked-attention decode 31.8 ms vs flash tree decode 24.5 ms (−23%);
 vanilla's draft CPU is pinned (idle 4.5 ms/round) vs flash idle 29.5 ms.
 
+## GEOMETRIC-STATIC BASELINE (Thm 12) — does the paper's theoretical static
+## optimum beat constant-F? NO (2026-11-01; 32-prompt workload, K=6, T=0, B=8)
+
+Three Thm-12-shaped lists at the same total budget (MQ=21), bracketing the
+decay-rate family (the paper gives no experimental F_k lists; its released
+code defaults to constant):
+
+| fan-out list | vanilla | flash |
+|---|---|---|
+| constant [3×7] | (control queued) | **681.1** |
+| geo [8,5,3,2,1,1,1] | 553.4 (hit .81) | 675.6 (hit .81) |
+| geo [6,4,3,3,2,2,1] | 553.5 (hit .82) | 669.6 (hit .82) |
+| geo [5,4,4,3,2,2,1] | 553.6 (hit .81) | 672.2 (hit .81) |
+
+Geometric is a wash-to-worse (−0.8..−1.7% on flash) at every decay rate, and
+hit rates don't move — the Thm-12 shape is calibrated to a power-law hit
+curve (Def 11) that the measured curve evidently doesn't follow. Takeaway
+for the allocator claim: SpecSched++ needs NO shape assumption; the strongest
+static opponent is the constant list the authors shipped.
+
 ## NIGHT SWEEP (2026-11-01, 31 runs, 32-prompt × 256-tok iteration workload)
 
 **K-scaling — the keystone figure.** Vanilla's draft round explodes with K
