@@ -257,6 +257,14 @@ class LLMEngine:
             if self.config.draft_async:
                 print(
                     f"[metrics] Avg Cache Hits: {sum(METRICS['cache_hits']) / len(METRICS['cache_hits']):.2f}", flush=True)
+                if METRICS.get('fork_rounds'):
+                    _fr = sum(METRICS['fork_rounds'])
+                    _fw = sum(METRICS.get('fork_wins', [0]))
+                    _fx = sum(METRICS.get('fork_extra_tokens', [0]))
+                    _n = len(METRICS['fork_rounds'])
+                    print(f"[metrics] Mode B forks: {_fr} reached ({_fr/max(_n,1):.2f}/step), "
+                          f"{_fw} won ({_fw/max(_fr,1)*100:.1f}%), "
+                          f"{_fx} tokens from beam paths ({_fx/max(_n,1):.2f}/step)", flush=True)
                 # Log separate metrics for cache hits
                 if METRICS['accepted_suffix_lens_on_hit']:
                     avg_suffix_len_on_hit = sum(
@@ -302,6 +310,7 @@ class LLMEngine:
                     tokenizer=self.tokenizer,
                     verbose=config.verbose,
                     metrics=METRICS,
+                    tree_w=(config.tree_w if config.dynamic_mode == "tree_reject" else None),
                 )
             else:
                 speculator = SpeculatorSync(

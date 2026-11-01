@@ -38,9 +38,11 @@ def parse_arguments():
     parser.add_argument("--flh", type=int, nargs='+', default=None, help="Fan out list (e.g., --flh 1 3 4 becomes [1, 3, 4])")
     parser.add_argument("--flm", type=int, nargs='+', default=None, help="Fan out list miss (e.g., --flm 1 3 4 becomes [1, 3, 4])")
     parser.add_argument("--backup", type=str, choices=["jit", "fast"], default="jit", help="Backup strategy (jit or fast)")
-    parser.add_argument("--dynamic-mode", type=str, choices=["none", "intra_seq", "batch_global", "tree_beam"], default="none",
+    parser.add_argument("--dynamic-mode", type=str, choices=["none", "intra_seq", "batch_global", "tree_beam", "tree_reject"], default="none",
                         help="SpecSched++ dynamic fan-out allocation (see AUDIT_AND_DEVIATIONS.md)")
     parser.add_argument("--f-max", type=int, default=8, help="SpecSched++ max branches per (request, position)")
+    parser.add_argument("--tree-w", type=int, default=3, help="Mode B (tree_reject): max verified paths per request incl. the spine")
+    parser.add_argument("--beam-tau", type=float, default=0.25, help="Tree modes: convert threshold (2nd gain < tau * 1st)")
     parser.add_argument("--ngram-fallback", action="store_true", help="n-gram prompt-lookup fill for bypassed/missed requests (batch_global mode)")
     parser.add_argument("--flash-ssd", action="store_true", help="Use the Flash-SSD 3-stage split-attention kernel for draft tree decode")
 
@@ -181,6 +183,8 @@ def create_llm_kwargs(args, draft_path):
         max_steps=args.max_steps,
         dynamic_mode=args.dynamic_mode,
         f_max=args.f_max,
+        tree_w=args.tree_w,
+        beam_tau=args.beam_tau,
         ngram_fallback=args.ngram_fallback,
         flash_ssd=args.flash_ssd,
     )

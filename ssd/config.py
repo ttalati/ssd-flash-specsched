@@ -34,7 +34,7 @@ class Config:
     jit_speculate: bool = False
 
     # SpecSched++ / Flash-SSD (see AUDIT_AND_DEVIATIONS.md)
-    dynamic_mode: str = "none"  # none | intra_seq | batch_global | tree_beam
+    dynamic_mode: str = "none"  # none | intra_seq | batch_global | tree_beam | tree_reject
     f_max: int = 8              # max branches per (request, outcome position)
     ngram_fallback: bool = False
     flash_ssd: bool = False
@@ -45,6 +45,12 @@ class Config:
     # converting rank 1 cost hit rate 0.90->0.77, net loss). Winner by
     # cumulative draft log-prob at populate time. Greedy-gated per AUDIT D3.
     beam_tau: float = 0.25
+    # tree_reject (Pillar 3 Mode B): same beam tree as Mode A, but ALL paths
+    # under the shared root ship to the verifier, which resolves the fork with
+    # multi-round one-hot rejection (ssd/utils/tree_verify.py) — lossless at
+    # every temperature (AUDIT D11). tree_w = max paths per request incl. the
+    # spine; the target verify window becomes 1 + tree_w*K tokens.
+    tree_w: int = 3
 
     # eagle3
     use_eagle: bool = False 
@@ -81,8 +87,13 @@ class Config:
                 if self.fan_out_list_miss is None:
                     self.fan_out_list_miss = self.fan_out_list
                 assert sum(self.fan_out_list_miss) == sum(self.fan_out_list), "ERROR in Config: fan_out_list_miss must be the same as fan_out_list"
-                assert self.dynamic_mode in ("none", "intra_seq", "batch_global", "tree_beam"), \
+                assert self.dynamic_mode in ("none", "intra_seq", "batch_global", "tree_beam", "tree_reject"), \
                     f"ERROR in Config: unknown dynamic_mode {self.dynamic_mode}"
+                if self.dynamic_mode == "tree_reject":
+                    assert not self.use_eagle, \
+                        "tree_reject v1 supports non-EAGLE drafts only"
+                    assert self.tree_w >= 2, \
+                        "tree_reject needs tree_w >= 2 (1 spine + >=1 beam path)"
                 if self.dynamic_mode == "batch_global":
                     raise NotImplementedError(
                         "dynamic_mode=batch_global requires the Flash-SSD ragged "

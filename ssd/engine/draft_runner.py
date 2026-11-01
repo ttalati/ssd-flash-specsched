@@ -59,7 +59,7 @@ class DraftRunner(ModelRunner):
             # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
             self.spec_sched = None
             _dyn = getattr(self.config, 'dynamic_mode', 'none')
-            if _dyn in ('intra_seq', 'tree_beam'):
+            if _dyn in ('intra_seq', 'tree_beam', 'tree_reject'):
                 self.spec_sched = SpecSchedAllocator(
                     max_seqs=4096,
                     K=self.config.speculate_k,
@@ -159,6 +159,9 @@ class DraftRunner(ModelRunner):
         self.tree_cache_tokens = None
         self.tree_cache_logits = None
         self.tree_cache_activations = None
+        # Mode B (AUDIT D11): per-row path rank. Beam members share their
+        # rank-0 sibling's key; the rank orders the W paths of a lookup.
+        self.tree_cache_rank = None
 
     def _init_prealloc_buffers(self):
         # PERFORMANCE: pre-allocate constant tensors used every draft step to avoid repeated CUDA mallocs
@@ -252,7 +255,14 @@ class DraftRunner(ModelRunner):
             B, K, hidden_size,
             dtype=self.hf_config.torch_dtype, device=self.device
         ) if self.config.use_eagle else None
-        
+
+        # Mode B (AUDIT D11): up to W-1 beam paths per request (rows sharing
+        # the spine's cache key, ordered by rank). Defaults: no branches.
+        _tree_b = self.config.dynamic_mode == "tree_reject"
+        branch_counts = torch.zeros(B, dtype=torch.int64, device=self.device) if _tree_b else None
+        _branch_idx = None
+        _branch_valid = None
+
         # Statistics
         ttl += int(B)
         
@@ -269,6 +279,24 @@ class DraftRunner(ModelRunner):
             match = torch.all(eq, dim=2)  # [B,T]
             cache_hits = match.any(dim=1)  # [B]
             ttl_hit += int(cache_hits.sum().item())
+
+            if _tree_b and self.tree_cache_rank is not None:
+                # Rank-ordered multi-row gather: scores = -rank on matches,
+                # -inf elsewhere; topk(W) descending => paths rank-ascending
+                # (slot 0 = spine, slots 1.. = beam paths).
+                W = self.config.tree_w
+                T = match.shape[1]
+                scores = torch.where(
+                    match, -self.tree_cache_rank.float().unsqueeze(0).expand_as(match),
+                    torch.full_like(match, float("-inf"), dtype=torch.float32))
+                Wt = min(W, T)
+                top_scores, top_idx = scores.topk(Wt, dim=1)       # [B, Wt]
+                if Wt < W:
+                    top_scores = torch.nn.functional.pad(top_scores, (0, W - Wt), value=float("-inf"))
+                    top_idx = torch.nn.functional.pad(top_idx, (0, W - Wt))
+                _branch_valid = top_scores[:, 1:] > float("-inf")  # [B, W-1]
+                _branch_idx = top_idx[:, 1:]                       # [B, W-1]
+                branch_counts = _branch_valid.sum(dim=1).to(torch.int64)
             
             if self.config.verbose:
                 print(f"[hit_cache_and_respond] Cache hits: {cache_hits.sum().item()}/{B}", flush=True)
@@ -333,17 +361,75 @@ class DraftRunner(ModelRunner):
                 out_activations = jit_acts
             
         rec_toks = request_keys[:, 2]
-        
-        return out_tokens, out_logits, make_glue_decode_input_ids(out_tokens, rec_toks), cache_hits, out_activations
+
+        branch_tokens = None
+        out_logits_w = None
+        if _tree_b:
+            W = self.config.tree_w
+            # Pad invalid path slots with spine copies: in-vocab for the target
+            # forward; the verifier gates on branch_counts (and the one-hot
+            # rounds make a duplicate candidate unpickable anyway).
+            branch_tokens = out_tokens.unsqueeze(1).expand(B, W - 1, K).contiguous()
+            out_logits_w = torch.empty((B, W, K, V), dtype=out_logits.dtype, device=self.device)
+            out_logits_w[:, 0] = out_logits
+            out_logits_w[:, 1:] = out_logits.unsqueeze(1)
+            if _branch_idx is not None:
+                gath_tok = self.tree_cache_tokens[_branch_idx.reshape(-1)].view(B, W - 1, K)
+                gath_log = self.tree_cache_logits[_branch_idx.reshape(-1)].view(B, W - 1, K, V)
+                vmask = _branch_valid.view(B, W - 1, 1)
+                branch_tokens = torch.where(vmask, gath_tok, branch_tokens)
+                out_logits_w[:, 1:] = torch.where(vmask.unsqueeze(-1), gath_log, out_logits_w[:, 1:])
+
+        return (out_tokens, out_logits, make_glue_decode_input_ids(out_tokens, rec_toks),
+                cache_hits, out_activations, branch_counts, branch_tokens, out_logits_w)
+
+    @torch.inference_mode()
+    def _fixup_trunk_kv(self, fixup_len, fixup_tokens, num_tokens, dbt):
+        """Mode B (AUDIT D11): after a fork win the committed tokens came from
+        a beam path that was never glued, so the draft's paged trunk KV at
+        those positions holds the rejected spine's KV. Re-run the committed
+        tokens through one eager forward (static [B, K] window; pad slots are
+        -1 so store_kvcache skips them, and pad queries' outputs are discarded)
+        purely for the KV side effect.
+
+        Row layout: real tokens first at positions nt-1-m .. nt-2, pads after.
+        cache_seqlens = nt-1-m+K aligns the flash diag so real query j sees
+        exactly positions <= its own; pads read stale KV but write nothing.
+        """
+        B, K = fixup_tokens.shape
+        j = torch.arange(K, device=self.device).unsqueeze(0)       # [1, K]
+        m = fixup_len.unsqueeze(1)                                 # [B, 1]
+        real = j < m
+        pos = (num_tokens.unsqueeze(1) - 1 - m + j).clamp(min=0)   # [B, K]
+        blk = dbt.gather(1, (pos // self.block_size).to(torch.int64)).to(torch.int64)
+        slots = blk * self.block_size + (pos % self.block_size)
+        slots = torch.where(real, slots, torch.full_like(slots, -1)).to(torch.int32)
+        ctx = (num_tokens - 1 + K - fixup_len).to(torch.int32)
+        cu = torch.arange(B + 1, device=self.device, dtype=torch.int32) * K
+        set_context(
+            is_prefill=False, cu_seqlens_q=cu, max_seqlen_q=K,
+            slot_mapping=slots.reshape(-1), context_lens=ctx,
+            block_tables=dbt)
+        # Direct module call: eager, no logits head, output discarded.
+        self.model(fixup_tokens.reshape(-1), pos.reshape(-1))
+        reset_context()
 
     def _service_spec_request(self):
         """Receives a speculation request, serves it from cache, and sends results back in a single response."""
-        meta = self.recv_tensor((3,), torch.int64)
-        B, K, F = meta.tolist()
+        _tree_b = self.config.dynamic_mode == "tree_reject"
+        if _tree_b:
+            meta = self.recv_tensor((4,), torch.int64)
+            B, K, F, fixup_any = meta.tolist()
+        else:
+            meta = self.recv_tensor((3,), torch.int64)
+            B, K, F = meta.tolist()
+            fixup_any = 0
 
         # Receive all request payload in one fused int64 burst (includes temperatures encoded as int64)
         max_blocks = self.config.max_blocks
         fused_total = (3 * B) + B + (B * max_blocks) + B  # +B for temps_as_int64
+        if _tree_b:
+            fused_total += B + B * K  # fixup_len + fixup_tokens (AUDIT D11)
         fused_req = recv_int64(self.async_pg, src=0,
                                total_length=fused_total, device=self.device)
         off = 0
@@ -357,6 +443,12 @@ class DraftRunner(ModelRunner):
         off += B * max_blocks
         temps_as_int64 = fused_req[off:off + B]
         off += B
+        fixup_len = fixup_tokens = None
+        if _tree_b:
+            fixup_len = fused_req[off:off + B]
+            off += B
+            fixup_tokens = fused_req[off:off + B * K].view(B, K)
+            off += B * K
         assert off == fused_total
         temperatures = temps_as_int64.to(torch.int32).view(torch.float32)
 
@@ -401,7 +493,8 @@ class DraftRunner(ModelRunner):
                     print(f"  Seq {seq_id}: keep_idx={keep_idx}, recovery_token={rec_token_target} ('{rec_token_text}'), n_ext={n_ext}", flush=True)
                 print(f"{'='*80}\n", flush=True)
 
-        out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations = self.hit_cache_and_respond(
+        (out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations,
+         branch_counts, branch_tokens, out_logits_w) = self.hit_cache_and_respond(
             cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
 
         if self.config.verbose:
@@ -416,9 +509,23 @@ class DraftRunner(ModelRunner):
                     print(f"    Detokenized: {tokens_text}", flush=True)
             print(f"", flush=True)
 
-        fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
-        dist.send(fused_response, dst=0, group=self.async_pg)
-        dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
+        if _tree_b:
+            fused_response = torch.cat([
+                cache_hits.reshape(-1), branch_counts.reshape(-1),
+                out_tokens.reshape(-1).to(torch.int64),
+                branch_tokens.reshape(-1).to(torch.int64)])
+            dist.send(fused_response, dst=0, group=self.async_pg)
+            dist.send(out_logits_w[:, :, :K, :].contiguous(), dst=0, group=self.async_pg)
+            # Fork-win trunk fixup (AUDIT D11): re-ingest the committed beam
+            # tokens into the paged trunk KV. Runs AFTER the response send so
+            # the target's verify forward overlaps this eager pass; the trunk
+            # isn't read again until the glue decode, which follows this call.
+            if fixup_any:
+                self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
+        else:
+            fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
+            dist.send(fused_response, dst=0, group=self.async_pg)
+            dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
 
         partial_tree_decode_args = {
             "num_tokens": num_tokens,
@@ -773,13 +880,16 @@ class DraftRunner(ModelRunner):
             # Recompute outcome indices / rope positions from this allocation.
             _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
             _pre_rope_positions = (partial_tree_decode_args["num_tokens"][_pre_b_flat] - 1 + pos_offset) + _pre_j_idx_flat + 1
-            if self.spec_sched.mode == "tree_beam":
-                # Pillar 3 Mode A: converted outcomes spend ranks 1..W-1 as a
-                # beam under candidate 0 (greedy-gated per request, AUDIT D3).
+            if self.spec_sched.mode in ("tree_beam", "tree_reject"):
+                # Pillar 3: converted outcomes spend ranks >=2 as a beam under
+                # candidate 0. Mode A commits draft-side and is greedy-gated
+                # (AUDIT D3); Mode B ships every path to the verifier's
+                # lossless multi-round rejection, so no gate (AUDIT D11).
                 MQ = self.config.MQ_LEN
                 bc = self.spec_sched._beam_convert  # [B, K+1]
-                greedy = (partial_tree_decode_args["temperatures"] == 0).unsqueeze(1)
-                bc = bc & greedy
+                if self.spec_sched.mode == "tree_beam":
+                    greedy = (partial_tree_decode_args["temperatures"] == 0).unsqueeze(1)
+                    bc = bc & greedy
                 k2 = _pre_j_idx_flat.view(B, MQ)
                 rank2 = beam_ranks(counts_b, k2, MQ)
                 in_blk = bc.gather(1, k2)                   # whole converted blocks
@@ -1053,7 +1163,7 @@ class DraftRunner(ModelRunner):
         keys = torch.stack([seq_ids_expanded, k_flat, rec_flat], dim=1).contiguous()  # [N,3]
 
         beam_rank_flat = payload.get("beam_rank")
-        if beam_rank_flat is not None:
+        if beam_rank_flat is not None and self.config.dynamic_mode == "tree_beam":
             # Mode A commit rule: beam members share a cache key with their
             # rank-0 sibling; keep only the root-to-leaf path with the highest
             # cumulative draft log-prob per group (ties -> the greedy path).
@@ -1074,6 +1184,12 @@ class DraftRunner(ModelRunner):
         self.tree_cache_tokens = tokens
         self.tree_cache_logits = logits
         self.tree_cache_activations = activations
+        if self.config.dynamic_mode == "tree_reject":
+            # Mode B keeps every beam path; the rank orders the W rows a
+            # lookup returns (0 = spine).
+            self.tree_cache_rank = (
+                beam_rank_flat if beam_rank_flat is not None
+                else torch.zeros(keys.shape[0], dtype=torch.int64, device=self.device))
         
         # Print cache population details
         if self.config.verbose:

@@ -103,6 +103,10 @@ class SpecSchedAllocator:
                          outcomes convert sibling slots into a beam under the
                          top candidate (per-round mask in self._beam_convert;
                          greedy-gating is the caller's job, AUDIT D3).
+      - "tree_reject":   same tree shape as tree_beam, but the verifier sees
+                         ALL beam paths and resolves the fork with one-hot
+                         multi-round rejection (Mode B, AUDIT D11) — lossless
+                         at every temperature, so NO greedy gate applies.
     All keep sum of each row's counts static-shaped for the NCCL protocol and
     scratch buffers; batch_global rows may sum to anything in [0, F_max*(K+1)]
     while the batch total is exactly B * mq_len.
@@ -125,9 +129,9 @@ class SpecSchedAllocator:
         cold_start_alpha: float = 0.7,
         beam_tau: float = 0.5,
     ):
-        assert mode in ("intra_seq", "batch_global", "tree_beam"), f"unknown mode {mode}"
+        assert mode in ("intra_seq", "batch_global", "tree_beam", "tree_reject"), f"unknown mode {mode}"
         self.beam_tau = beam_tau
-        self._beam_convert = None  # [B, K+1] bool, set per round in tree_beam
+        self._beam_convert = None  # [B, K+1] bool, set per round in tree modes
         assert 1 <= mq_len <= f_max * (K + 1), (
             f"mq_len={mq_len} cannot exceed f_max*(K+1)={f_max * (K + 1)}"
         )
@@ -327,13 +331,13 @@ class SpecSchedAllocator:
         P = self.stopping_distribution(alpha_hat)  # [B, K+1]
         G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * self.f_max)
 
-        if self.mode in ("intra_seq", "tree_beam"):
+        if self.mode in ("intra_seq", "tree_beam", "tree_reject"):
             # Uniform budget: pass the Python int so no .item() sync is needed
             # (the old torch.full + budgets.max().item() drained the stream
             # every round — ~3.6 ms CPU block measured in the alloc section).
             counts = self._level1_counts(G, None, uniform_budget=self.mq_len)
             bypass = torch.zeros(B, dtype=torch.bool, device=G.device)
-            if self.mode == "tree_beam":
+            if self.mode in ("tree_beam", "tree_reject"):
                 # Pillar 3 Mode A: outcomes holding W>=3 slots whose top
                 # candidate dominates (2nd gain < tau * 1st) convert slots
                 # 3..W (ranks >= 2) from sibling guesses into a beam under

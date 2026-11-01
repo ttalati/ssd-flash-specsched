@@ -12,6 +12,7 @@ def verify(
     sampler_x: float | None = None,
     async_fan_out: int | None = None,
     jit_speculate: bool = False,
+    return_residual: bool = False,
 ) -> tuple[list[list[int]], list[int]]:
     """
     Speculative‐decoding verification:
@@ -20,6 +21,11 @@ def verify(
      - IMPORTANT: Only apply ratio acceptance on rows where the draft proposal truly
        came from q (cache hit in async mode). On cache misses, fall back to greedy
        acceptance and sample recovery directly from p.
+     - return_residual (Mode B, AUDIT D11): additionally return
+       (accept_until [B] int64, resid [B, V] fp32) where resid is the EXACT
+       per-row distribution the recovery token is drawn from (one-hot at the
+       greedy pick for temp==0 rows). The fork's one-hot rejection rounds
+       continue from this residual, so the composed law stays exactly p.
     """
 
     device = logits_p.device
@@ -135,6 +141,7 @@ def verify(
     #  - Else (misses): sample directly from p
     # For rows with temps_t==0: use greedy
     batch_idx = torch.arange(B, device=device)
+    resid = None
     if probs_p is None:
         # No temperatures require sampling; keep greedy
         rec_ratio = rec_greedy
@@ -158,13 +165,23 @@ def verify(
             rec_ratio_adjusted = torch.multinomial(adj_norm, 1).squeeze(1)
             rec_from_p = torch.multinomial(fallbackDist, 1).squeeze(1)
             rec_ratio = torch.where(mask_adjust, rec_ratio_adjusted, rec_from_p)
+            if return_residual:
+                resid = torch.where(mask_adjust.unsqueeze(1), adj_norm, fallbackDist)
         else:
             # No ratio rows; sample from p for temps_t>0, else greedy
             rec_from_p = torch.multinomial(fallbackDist, 1).squeeze(1)
             rec_ratio = rec_from_p
+            if return_residual:
+                resid = fallbackDist
 
     # final recovery tokens
     rec_final = torch.where(temps_t > 0, rec_ratio, rec_greedy)      # [B]
+
+    if return_residual and resid is None:
+        # All rows greedy with no ratio machinery: one-hot at the greedy pick
+        # (when probs_p exists, temp==0 rows' fallbackDist is already one-hot).
+        resid = torch.zeros(B, V, device=device, dtype=torch.float32)
+        resid.scatter_(1, rec_greedy.unsqueeze(1), 1.0)
 
     # 4) Materialize ragged accepted_suffixes
     # ---------------------------------------
@@ -178,4 +195,6 @@ def verify(
         suffix = [starts[b]] + draft_tokens[b, :n].tolist()
         accepted_suffixes.append(suffix)
 
+    if return_residual:
+        return accepted_suffixes, rec_final.tolist(), accept_until, resid
     return accepted_suffixes, rec_final.tolist()

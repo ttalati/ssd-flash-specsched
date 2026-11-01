@@ -22,6 +22,7 @@ class Sequence:
         'num_draft_cached_tokens', 'temperature', 'draft_temperature', 'max_new_tokens',
         'ignore_eos', 'recovery_token_id', 'last_target_hidden_state',
         'extend_eagle_acts', 'extend_token_ids', 'extend_count',
+        'fork_fixup_tokens',
     ]
 
     def __init__(self, token_ids: list[int], sampling_params = SamplingParams()):
@@ -45,6 +46,11 @@ class Sequence:
 
         self.recovery_token_id = None
         self.last_target_hidden_state = None
+
+        # Mode B (AUDIT D11): after a fork win the committed tokens came from a
+        # beam path the draft never glued into its trunk KV; the next spec
+        # request ships them for re-ingest (and forces a cache miss, k=-9).
+        self.fork_fixup_tokens: list[int] = []
 
         self.extend_eagle_acts = None
         self.extend_token_ids = None

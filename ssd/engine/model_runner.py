@@ -26,12 +26,15 @@ from ssd.engine.helpers.cudagraph_helpers import (
     run_decode_cudagraph,
     run_fi_tree_decode_cudagraph,
     run_glue_decode_cudagraph,
+    run_tree_verify_cudagraph,
     capture_cudagraph,
     capture_verify_cudagraph,
     capture_fi_tree_decode_cudagraph,
     capture_glue_decode_cudagraph,
+    capture_tree_verify_cudagraph,
     get_custom_mask,
 )
+from ssd.engine.helpers.tree_verify_helpers import build_tree_mask, window_positions
     
 
 class ModelRunner:
@@ -288,6 +291,13 @@ class ModelRunner:
                 self.graph_pools["verify"] = verify_graph_pool
                 self.graphs["verify"] = verify_graphs
                 self.graph_bs_list["verify"] = verify_graph_bs_list
+            if self.config.speculate and not self.is_draft and self.config.dynamic_mode == "tree_reject":
+                # Mode B (AUDIT D11): tree-verify graphs with the 1 + W*K window
+                tv_vars, tv_pool, tv_graphs, tv_bs_list = capture_tree_verify_cudagraph(self)
+                self.graph_vars["tree_verify"] = tv_vars
+                self.graph_pools["tree_verify"] = tv_pool
+                self.graphs["tree_verify"] = tv_graphs
+                self.graph_bs_list["tree_verify"] = tv_bs_list
             if self.config.speculate and self.is_draft and self.config.draft_async:
                 fi_tree_decode_graph_vars, fi_tree_decode_graph_pool, fi_tree_decode_graphs, fi_tree_decode_graph_bs_list = capture_fi_tree_decode_cudagraph(self)  # fi tree decode cudagraph, draft only
                 self.graph_vars["fi_tree_decode"] = fi_tree_decode_graph_vars
@@ -538,6 +548,82 @@ class ModelRunner:
                        context_lens=context_lens, block_tables=block_tables)
         
         return input_ids, positions
+
+    def prepare_tree_verify(self, seqs: list[Sequence], branch_rows: list[list[int]]):
+        """Mode B (AUDIT D11): build the 1 + W*K window per sequence.
+
+        Window = [r, spine_1..spine_K] (the tail speculate() appended to
+        token_ids) + the W-1 beam paths in branch_rows (CPU lists, shipped
+        through the shm call so every TP rank builds identical tensors).
+        context_lens carries the TRUNK length; slots are linear past the trunk
+        so spine KV lands exactly where the legacy verify path puts it.
+        """
+        cfg = self.config
+        K, W = cfg.speculate_k, cfg.tree_w
+        Lw = 1 + W * K
+        if not hasattr(self, "_tree_wpos_cpu"):
+            self._tree_wpos_cpu = window_positions(K, W).tolist()
+            self._tree_mask_eager = build_tree_mask(K, W, device=self.device) \
+                if self.enforce_eager else None
+        wpos = self._tree_wpos_cpu
+
+        input_ids, positions, slot_mapping, trunk_lens = [], [], [], []
+        for i, seq in enumerate(seqs):
+            n = seq.num_tokens - (K + 1)  # position of r
+            assert seq.num_cached_tokens == n, \
+                f"tree_verify: num_cached_tokens={seq.num_cached_tokens} != {n}"
+            assert (n + Lw - 1) // self.block_size < len(seq.block_table), \
+                "tree_verify: not enough target blocks for the tree window"
+            input_ids.extend(seq[n:])
+            input_ids.extend(branch_rows[i])
+            positions.extend(n + p for p in wpos)
+            trunk_lens.append(n)
+            for j in range(Lw):
+                pos = n + j
+                slot_mapping.append(
+                    seq.block_table[pos // self.block_size] * self.block_size
+                    + pos % self.block_size)
+
+        input_ids = torch.tensor(input_ids, dtype=torch.int64, pin_memory=True).cuda(non_blocking=True)
+        positions = torch.tensor(positions, dtype=torch.int64, pin_memory=True).cuda(non_blocking=True)
+        slot_mapping = torch.tensor(slot_mapping, dtype=torch.int32, pin_memory=True).cuda(non_blocking=True)
+        trunk_lens = torch.tensor(trunk_lens, dtype=torch.int32, pin_memory=True).cuda(non_blocking=True)
+        block_tables = prepare_block_tables_from_seqs(seqs, False)
+
+        cu_seqlens_q = torch.arange(
+            len(seqs) + 1, dtype=torch.int32, device=self.device) * Lw
+        tree_mask = (self.graph_vars["tree_verify"]["tree_mask"]
+                     if "tree_verify" in self.graph_vars else self._tree_mask_eager)
+        set_context(is_prefill=False, cu_seqlens_q=cu_seqlens_q, cu_seqlens_k=None,
+                    max_seqlen_q=Lw, max_seqlen_k=0,
+                    slot_mapping=slot_mapping, context_lens=trunk_lens,
+                    block_tables=block_tables, tree_mask=tree_mask)
+        return input_ids, positions
+
+    @torch.inference_mode()
+    def run_tree_verify(self, seqs: list[Sequence], branch_rows: list[list[int]]):
+        """Mode B verify forward: returns logits [B * (1 + W*K), V]."""
+        input_ids, positions = self.prepare_tree_verify(seqs, branch_rows)
+        if self.enforce_eager:
+            outputs = self.model(input_ids, positions)
+            logits = self.model.compute_logits(outputs, False)
+        else:
+            logits = run_tree_verify_cudagraph(
+                self, input_ids, positions, self.graph_vars["tree_verify"])
+        reset_context()
+        return logits
+
+    @torch.inference_mode()
+    def compact_kv(self, src_slots: list[int], dst_slots: list[int]):
+        """Mode B (AUDIT D11): copy accepted beam-path KV into the canonical
+        spine slots after a fork win. src/dst are disjoint flat slot indices;
+        runs on every TP rank (each copies its own KV shard)."""
+        if not src_slots:
+            return
+        src = torch.tensor(src_slots, dtype=torch.long, device=self.device)
+        dst = torch.tensor(dst_slots, dtype=torch.long, device=self.device)
+        flat = self.kv_cache.flatten(2, 3)  # [2, L, blocks*block_size, kvh, hd]
+        flat[:, :, dst] = flat[:, :, src]
 
     def prepare_sample(self, seqs: list[Sequence]):
         temperatures = []

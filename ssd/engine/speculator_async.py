@@ -26,9 +26,12 @@ class SpeculatorAsync(SpeculatorBase):
         tokenizer: AutoTokenizer,
         verbose: bool,
         metrics: dict | None = None,
+        tree_w: int | None = None,
     ):
         super().__init__(lookahead, device)
         self.async_fan_out = async_fan_out
+        # Mode B (AUDIT D11): None = off; else W paths per request on the wire.
+        self.tree_w = tree_w
         self.max_blocks = max_blocks
         self.vocab_size = vocab_size
         self.draft_dtype = draft_dtype
@@ -52,14 +55,27 @@ class SpeculatorAsync(SpeculatorBase):
         self._hs_B = B
         d = self.device
         self._cmd = torch.zeros(1, dtype=torch.int64, device=d)
-        self._meta = torch.tensor([B, self.K, self.async_fan_out], dtype=torch.int64, device=d)
         self._cache_keys = torch.empty(B, 3, dtype=torch.int64, device=d)
         self._num_tokens_buf = torch.empty(B, dtype=torch.int64, device=d)
         self._temps_buf = torch.empty(B, dtype=torch.float32, device=d)
         self._block_tables_buf = torch.full((B, self.max_blocks), -1, dtype=torch.int32, device=d)
-        self._fused_response = torch.empty(B + B * self.K, dtype=torch.int64, device=d)
-        self._logits_q = torch.empty(B, self.K, self.vocab_size, dtype=self.draft_dtype, device=d)
         self._extend_counts = torch.zeros(B, dtype=torch.int64, device=d)
+        if self.tree_w is None:
+            self._meta = torch.tensor([B, self.K, self.async_fan_out], dtype=torch.int64, device=d)
+            self._fused_response = torch.empty(B + B * self.K, dtype=torch.int64, device=d)
+            self._logits_q = torch.empty(B, self.K, self.vocab_size, dtype=self.draft_dtype, device=d)
+        else:
+            # Mode B wire format (AUDIT D11): meta gains fixup_any; the request
+            # gains [fixup_len (B), fixup_tokens (B*K)]; the response gains
+            # [branch_counts (B), branch_tokens (B*(W-1)*K)] and logits for all
+            # W paths.
+            W = self.tree_w
+            self._meta = torch.tensor([B, self.K, self.async_fan_out, 0], dtype=torch.int64, device=d)
+            self._fixup_len_buf = torch.zeros(B, dtype=torch.int64, device=d)
+            self._fixup_tok_buf = torch.zeros(B, self.K, dtype=torch.int64, device=d)
+            self._fused_response = torch.empty(
+                B + B + B * self.K + B * (W - 1) * self.K, dtype=torch.int64, device=d)
+            self._logits_q = torch.empty(B, W, self.K, self.vocab_size, dtype=self.draft_dtype, device=d)
 
     def prefill(self, seqs: list[Sequence], verify_result: VerifyResult) -> SpeculateResult:
         eagle_acts = verify_result.eagle_acts
@@ -108,7 +124,8 @@ class SpeculatorAsync(SpeculatorBase):
             print(f"{sep}\n", flush=True)
 
         eagle = verify_result.eagle_acts is not None
-        speculations_tokens, logits_q, cache_hits = self._speculation_request(seqs, eagle)
+        speculations_tokens, logits_q, cache_hits, branch_counts, branch_tokens = \
+            self._speculation_request(seqs, eagle)
 
         # Build speculations using pre-allocated buffers (avoids torch.tensor(device=cuda) sync)
         B = len(seqs)
@@ -126,8 +143,18 @@ class SpeculatorAsync(SpeculatorBase):
         # One D2H sync for the whole batch instead of B per-sequence .tolist()
         # calls (attribution: this section was 13-16ms/step; the first sync of
         # the step also absorbs in-flight transfer work, which is where the
-        # draft's compute time surfaced on the target).
-        spec_cpu = speculations_tokens.cpu().tolist()
+        # draft's compute time surfaced on the target). Mode B rides the beam
+        # paths on the same transfer (they go to every TP rank via the shm
+        # call, so they must be CPU lists).
+        branch_rows_cpu = None
+        if branch_tokens is not None:
+            fused_cpu = torch.cat(
+                [speculations_tokens, branch_tokens.reshape(B, -1)], dim=1
+            ).cpu().tolist()
+            spec_cpu = [row[:self.K] for row in fused_cpu]
+            branch_rows_cpu = [row[self.K:] for row in fused_cpu]
+        else:
+            spec_cpu = speculations_tokens.cpu().tolist()
         for i, seq in enumerate(seqs):
             seq.token_ids.extend(spec_cpu[i])
             seq.num_tokens = len(seq.token_ids)
@@ -137,7 +164,10 @@ class SpeculatorAsync(SpeculatorBase):
             self.metrics.setdefault('spec_extend_times', []).append(
                 _time.perf_counter() - _e0)
 
-        return SpeculateResult(speculations, logits_q, cache_hits)
+        return SpeculateResult(speculations, logits_q, cache_hits,
+                               branch_tokens=branch_tokens,
+                               branch_counts=branch_counts,
+                               branch_rows_cpu=branch_rows_cpu)
 
     def _speculation_request(self, seqs: list[Sequence], eagle: bool):
         B = len(seqs)
@@ -145,9 +175,24 @@ class SpeculatorAsync(SpeculatorBase):
             self._alloc_handshake_bufs(B)
 
         # Fill send buffers in-place (avoids torch.tensor from Python lists)
+        fixup_any = 0
         for i, seq in enumerate(seqs):
             self._cache_keys[i, 0] = seq.seq_id
-            self._cache_keys[i, 1] = seq.last_spec_step_accepted_len - 1
+            if self.tree_w is not None and seq.fork_fixup_tokens:
+                # Mode B fork win: the committed path isn't in the draft's new
+                # tree (rooted on the spine) — force a miss and ship the tokens
+                # for trunk-KV re-ingest (AUDIT D11).
+                self._cache_keys[i, 1] = -9
+                m = len(seq.fork_fixup_tokens)
+                self._fixup_len_buf[i] = m
+                self._fixup_tok_buf[i, :m] = torch.tensor(
+                    seq.fork_fixup_tokens, dtype=torch.int64, device=self.device)
+                seq.fork_fixup_tokens = []
+                fixup_any = 1
+            else:
+                self._cache_keys[i, 1] = seq.last_spec_step_accepted_len - 1
+                if self.tree_w is not None:
+                    self._fixup_len_buf[i] = 0
             self._cache_keys[i, 2] = seq.recovery_token_id
             self._num_tokens_buf[i] = seq.num_tokens
             self._temps_buf[i] = seq.draft_temperature if seq.draft_temperature is not None else seq.temperature
@@ -156,6 +201,8 @@ class SpeculatorAsync(SpeculatorBase):
             if bt_len > 0:
                 self._block_tables_buf[i, :bt_len] = torch.tensor(bt, dtype=torch.int32, device=self.device)
             self._block_tables_buf[i, bt_len:] = -1
+        if self.tree_w is not None:
+            self._meta[3] = fixup_any
 
         # Send cmd + meta + fused payload (temps fused into int64 burst).
         # Timed: an NCCL send completes only once the draft posts its matching
@@ -165,11 +212,19 @@ class SpeculatorAsync(SpeculatorBase):
         dist.send(self._cmd, dst=self.draft_runner_rank, group=self.async_pg)
         dist.send(self._meta, dst=self.draft_runner_rank, group=self.async_pg)
         temps_as_int64 = self._temps_buf.view(torch.int32).to(torch.int64)
-        send_int64(
-            self.async_pg, self.draft_runner_rank,
-            self._cache_keys, self._num_tokens_buf,
-            self._block_tables_buf.to(torch.int64), temps_as_int64,
-        )
+        if self.tree_w is None:
+            send_int64(
+                self.async_pg, self.draft_runner_rank,
+                self._cache_keys, self._num_tokens_buf,
+                self._block_tables_buf.to(torch.int64), temps_as_int64,
+            )
+        else:
+            send_int64(
+                self.async_pg, self.draft_runner_rank,
+                self._cache_keys, self._num_tokens_buf,
+                self._block_tables_buf.to(torch.int64), temps_as_int64,
+                self._fixup_len_buf, self._fixup_tok_buf,
+            )
         if self.metrics is not None:
             self.metrics.setdefault('spec_send_times', []).append(
                 _time.perf_counter() - _s0)
@@ -203,11 +258,20 @@ class SpeculatorAsync(SpeculatorBase):
         import time as _time
         _w0 = _time.perf_counter()
         dist.recv(self._fused_response, src=self.draft_runner_rank, group=self.async_pg)
-        cache_hits = self._fused_response[:B]
-        speculations = self._fused_response[B:].view(B, self.K)
+        branch_counts = None
+        branch_tokens = None
+        if self.tree_w is None:
+            cache_hits = self._fused_response[:B]
+            speculations = self._fused_response[B:].view(B, self.K)
+        else:
+            W, K = self.tree_w, self.K
+            cache_hits = self._fused_response[:B]
+            branch_counts = self._fused_response[B:2 * B]
+            speculations = self._fused_response[2 * B:2 * B + B * K].view(B, K)
+            branch_tokens = self._fused_response[2 * B + B * K:].view(B, W - 1, K)
         dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
         if self.metrics is not None:
             self.metrics.setdefault('spec_recv_wait_times', []).append(
                 _time.perf_counter() - _w0)
 
-        return speculations, self._logits_q, cache_hits
+        return speculations, self._logits_q, cache_hits, branch_counts, branch_tokens

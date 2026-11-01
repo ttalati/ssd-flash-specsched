@@ -9,6 +9,14 @@ class SpeculateResult:
     speculations: torch.Tensor
     logits_q: torch.Tensor
     cache_hits: torch.Tensor | None = None
+    # Mode B (AUDIT D11): W-1 beam paths per request. branch_tokens
+    # [B, W-1, K] device; branch_counts [B] device (valid paths, 0 on miss /
+    # unconverted); branch_rows_cpu: per-seq flat (W-1)*K token lists shipped
+    # through the shm call so every TP rank builds the same window. In
+    # tree_reject mode logits_q is [B, W, K, V] (path 0 = spine).
+    branch_tokens: torch.Tensor | None = None
+    branch_counts: torch.Tensor | None = None
+    branch_rows_cpu: list[list[int]] | None = None
 
 
 @dataclass

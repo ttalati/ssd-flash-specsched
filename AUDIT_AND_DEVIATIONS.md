@@ -237,6 +237,65 @@ tie). The gate still byte-compares (strictest-first); a FAIL is adjudicated
 with the margin probe before any revert. Rows in perf_history.csv marked FAIL
 with a ledger PASS-TIES note went through this adjudication.
 
+### D11 — Tree-of-Trees Mode B wiring: lossless tree verification (2026-11-01)
+
+Mode B (`--dynamic-mode tree_reject`, flag-gated and OFF by default — every
+other mode runs byte-identical code) ships the beam paths Mode A built to the
+VERIFIER instead of committing one draft-side, which removes D3's greedy gate:
+the whole scheme is lossless at every temperature.
+
+Tree shape (reuses Mode A machinery end to end): converted outcomes' slots
+ranks >= 2 fork from candidate 0 at chain position 0 with deterministically
+ranked step-0 tokens, then continue by normal temperature sampling. Populate
+keeps ALL paths under the shared cache key with a rank column (no winner
+keep); a hit returns up to W paths (rank-ordered topk over key matches).
+
+Target forward: one window [r | spine(K) | W-1 paths (K each)], RoPE
+positions repeat across paths (token t of every path at n+1+t). Attention =
+two passes merged by natural-log LSE (exactly the Flash-SSD stage-merge
+algebra): pass A = paged trunk, causal=False, `flash_attn_with_kvcache(...,
+return_softmax_lse=True)` (lse layout [Hq, total_q], convention pinned
+against a dense reference); pass B = in-window torch attention under a static
+[Lw, Lw] tree mask. Fully CUDA-graph captured per batch bucket.
+
+Verification is a three-stage composition, each stage exactly law-preserving:
+1. Spine: stock verify() (ratio on q-sampled tokens / greedy argmax).
+2. If the spine dies AT THE FORK (accept_until == 0): verify() now returns
+   the exact residual it would sample recovery from; the W-1 fork tokens run
+   one-hot multi-round rejection against it (ssd/utils/tree_verify.py — the
+   D4 one-hot rule generalized; candidates are deterministic so the one-hot
+   proposal is the correct q). Accept prob telescopes to sum of residual
+   masses; a chosen path's emitted token is distributed exactly as the
+   residual, and total rejection samples the masked residual.
+3. A chosen path's continuation is stock verify() on the shifted window
+   (its tokens ARE q-sampled; its own q logits ship with it).
+Monte-Carlo checks: multi_candidate_accept alone AND the wired composition
+(spine ratio -> one-hot rounds -> masked recovery) emit ~ p within TV 1.5%
+at T=1; exact argmax at T=0 (tests/test_tree_verify.py). Pad path slots are
+copies of path 0's fork token: once path 0 is rejected its residual mass is
+zero, so a pad can never be chosen — padding is law-invisible.
+
+Two state-consistency hazards found and fixed in the wiring:
+- TARGET KV: beam-path KV lands in scratch slots past the spine; on a fork
+  win the accepted tokens' KV is copied into the canonical spine slots
+  (`compact_kv`, runs on every TP rank; src/dst disjoint by construction).
+- DRAFT trunk KV: committed beam tokens never passed through a glue row, so
+  the draft's paged trunk holds the rejected spine's KV at those positions —
+  permanently, since glue rows only write at the tip. The next spec request
+  ships the committed tokens (fixup segment + meta flag); the draft re-ingests
+  them in one eager [B, K] forward (pad slots -1 so store_kvcache skips them;
+  diag alignment cache_seqlens = nt-1-m+K so real tokens see exactly their
+  prefixes), after the response send so the target's verify overlaps it. The
+  same request forces a cache miss (k = -9, masked in update_acceptance): the
+  draft's new tree was rooted on the spine, so its entries are mis-conditioned
+  for the committed path. (Even a key collision would stay lossless — a
+  mis-conditioned chain is just a bad proposal whose q is still its true
+  sampling law — but the forced miss keeps metrics honest.)
+
+Cost model: the verify window grows K+1 -> 1+W*K tokens (5 -> 13 at K=4,
+W=3); the 14B TP=2 verify is weights-streaming dominated at these sizes, so
+the forward cost is near-flat — measured numbers go in OPTIMIZATIONS.md.
+
 ## 3. A100 benchmarking notes (vs the paper's H100 numbers)
 - Paper baselines (H100): Llama-70B TP=4 AR 54.7 tok/s, SD ~162, SSD ~256;
   Qwen3-32B AR 88.8, SD ~137, SSD ~204. These are NOT comparable to 4×A100
