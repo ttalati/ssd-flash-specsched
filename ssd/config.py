@@ -38,13 +38,13 @@ class Config:
     f_max: int = 8              # max branches per (request, outcome position)
     ngram_fallback: bool = False
     flash_ssd: bool = False
-    # tree_beam (Pillar 3 Mode A): when an outcome holds W>=2 slots and its
-    # top candidate dominates (2nd gain < beam_tau * 1st), slots 2..W become a
-    # beam under the top candidate (shared root, ranked 2nd tokens) instead of
-    # sibling guesses; winner by cumulative draft log-prob at populate time.
-    # Greedy-gated per AUDIT D3 (lossless at T=0 only; T>0 rows fall back to
-    # intra_seq behavior).
-    beam_tau: float = 0.5
+    # tree_beam (Pillar 3 Mode A): when an outcome holds W>=3 slots and its
+    # top candidate dominates (2nd gain < beam_tau * 1st), slots 3..W (ranks
+    # >=2) become a beam under the top candidate (shared root, ranked 2nd
+    # tokens); the first two sibling guesses are always kept (v1 measured:
+    # converting rank 1 cost hit rate 0.90->0.77, net loss). Winner by
+    # cumulative draft log-prob at populate time. Greedy-gated per AUDIT D3.
+    beam_tau: float = 0.25
 
     # eagle3
     use_eagle: bool = False 

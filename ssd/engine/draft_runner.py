@@ -782,11 +782,16 @@ class DraftRunner(ModelRunner):
                 bc = bc & greedy
                 k2 = _pre_j_idx_flat.view(B, MQ)
                 rank2 = beam_ranks(counts_b, k2, MQ)
-                in_beam2 = bc.gather(1, k2)                 # whole converted blocks
-                beam_row2 = in_beam2 & (rank2 >= 1)         # the non-greedy members
+                in_blk = bc.gather(1, k2)                   # whole converted blocks
+                beam_row2 = in_blk & (rank2 >= 2)           # ranks >=2 become beam
+                # _beam_rank_flat stores the step-0 SELECTION index directly:
+                # beam member at sibling-rank w takes the (w)-th ranked token
+                # under the shared root, i.e. topk index w-1 (>=1 <=> beam).
                 self._beam_rank_flat = torch.where(
-                    beam_row2, rank2, torch.zeros_like(rank2)).flatten()
-                self._beam_in_flat = in_beam2.flatten()
+                    beam_row2, rank2 - 1, torch.zeros_like(rank2)).flatten()
+                # Winner groups: the greedy path (rank 0) + its beam members.
+                # Rank-1 stays an independent sibling guess with its own key.
+                self._beam_in_flat = (in_blk & (rank2 != 1)).flatten()
                 # GPU-side counter (one sync at exit): did Mode A fire at all?
                 _brs = beam_row2.sum()
                 self._beam_rows_total = (
@@ -1058,11 +1063,11 @@ class DraftRunner(ModelRunner):
             cum = (chosen - lse).sum(dim=1)                        # [N]
             keep = beam_winner_keep(self._beam_group_flat, self._beam_in_flat,
                                     cum, beam_rank_flat, self._beam_num_groups)
-            keys = keys[keep]
-            tokens = tokens[keep]
-            logits = logits[keep]
-            if activations is not None:
-                activations = activations[keep]
+            # Sentinel-out losers instead of filtering rows: static shapes,
+            # NO boolean-index sync (v1's keys[keep] drained the decode queue
+            # for ~22 ms/round and made the draft CPU the pipeline bottleneck).
+            keys = torch.where(keep.unsqueeze(1), keys,
+                               torch.full_like(keys, -1))
 
         assert self.tree_cache_keys.numel() == 0
         self.tree_cache_keys = keys

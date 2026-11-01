@@ -334,14 +334,16 @@ class SpecSchedAllocator:
             counts = self._level1_counts(G, None, uniform_budget=self.mq_len)
             bypass = torch.zeros(B, dtype=torch.bool, device=G.device)
             if self.mode == "tree_beam":
-                # Pillar 3 Mode A: outcomes holding W>=2 slots whose top
+                # Pillar 3 Mode A: outcomes holding W>=3 slots whose top
                 # candidate dominates (2nd gain < tau * 1st) convert slots
-                # 2..W from sibling guesses into a beam under candidate 1
-                # (shared root, ranked 2nd tokens). Stored as per-round state
-                # (same idiom as config._current_counts_b); the caller must
-                # AND it with its per-request greedy mask (AUDIT D3).
+                # 3..W (ranks >= 2) from sibling guesses into a beam under
+                # candidate 1 — the first TWO sibling guesses are always kept
+                # (measured: converting rank 1 too cost hit rate 0.90->0.77,
+                # a net loss). Stored as per-round state (same idiom as
+                # config._current_counts_b); the caller must AND it with its
+                # per-request greedy mask (AUDIT D3).
                 g3 = G.view(B, Kp1, self.f_max)
-                self._beam_convert = (counts >= 2) & (
+                self._beam_convert = (counts >= 3) & (
                     g3[:, :, 1] < self.beam_tau * g3[:, :, 0])
             return counts, bypass, fork_idx
 
