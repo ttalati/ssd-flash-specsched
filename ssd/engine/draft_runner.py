@@ -96,6 +96,27 @@ class DraftRunner(ModelRunner):
                 if not self._orig_enforce_eager:
                     from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
                     self.flash_graphs = FlashSSDGraphs(self)
+            self._fx_graph = None
+            if self.config.dynamic_mode == "tree_reject":
+                if not self._orig_enforce_eager:
+                    # The draft's eager forward costs ~46 ms of pure dispatch
+                    # (the measured constant that motivated every other graph
+                    # here), so the fixed-shape fixup forward is captured too.
+                    self._capture_fixup_graph()
+                    print(f'[Mode B] fixup graph captured '
+                          f'(shape [{self.config.max_num_seqs}, {self.config.speculate_k}])', flush=True)
+                else:
+                    # True-eager mode: warm the dynamo shape once anyway.
+                    K = self.config.speculate_k
+                    Bm = self.config.max_num_seqs
+                    self._fixup_trunk_kv(
+                        torch.zeros(Bm, dtype=torch.int64, device=self.device),
+                        torch.zeros(Bm, K, dtype=torch.int64, device=self.device),
+                        torch.full((Bm,), K + 2, dtype=torch.int64, device=self.device),
+                        torch.zeros(Bm, self.config.max_blocks, dtype=torch.int32, device=self.device),
+                    )
+                    torch.cuda.synchronize()
+                    print(f'[Mode B] fixup forward warmed (eager)', flush=True)
             print(f'DraftRunner set up, starting draft_loop', flush=True)
             self.draft_loop()
 
@@ -384,6 +405,35 @@ class DraftRunner(ModelRunner):
                 cache_hits, out_activations, branch_counts, branch_tokens, out_logits_w)
 
     @torch.inference_mode()
+    def _capture_fixup_graph(self):
+        """Mode B (AUDIT D11): capture the fixed-shape [Bm, K] fixup forward.
+        Buffers are replay inputs; capture runs with all slots -1 (stores
+        skipped) and block tables at page 0 (reads zeros, output discarded)."""
+        cfg = self.config
+        Bm, K = cfg.max_num_seqs, cfg.speculate_k
+        d = self.device
+        self._fx_ids = torch.zeros(Bm * K, dtype=torch.int64, device=d)
+        self._fx_pos = torch.zeros(Bm * K, dtype=torch.int64, device=d)
+        self._fx_slots = torch.full((Bm * K,), -1, dtype=torch.int32, device=d)
+        self._fx_ctx = torch.full((Bm,), K, dtype=torch.int32, device=d)
+        self._fx_dbt = torch.zeros(Bm, cfg.max_blocks, dtype=torch.int32, device=d)
+        # Held on self: the captured kernels keep only RAW pointers, so every
+        # tensor they read must outlive the graph (a local here was freed and
+        # reused after capture -> garbage cu_seqlens_q -> IMA at replay).
+        self._fx_cu = torch.arange(Bm + 1, device=d, dtype=torch.int32) * K
+        set_context(is_prefill=False, cu_seqlens_q=self._fx_cu, max_seqlen_q=K,
+                    slot_mapping=self._fx_slots, context_lens=self._fx_ctx,
+                    block_tables=self._fx_dbt)
+        self.model(self._fx_ids, self._fx_pos)  # warmup
+        torch.cuda.synchronize()
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            self.model(self._fx_ids, self._fx_pos)
+        torch.cuda.synchronize()
+        reset_context()
+        self._fx_graph = g
+
+    @torch.inference_mode()
     def _fixup_trunk_kv(self, fixup_len, fixup_tokens, num_tokens, dbt):
         """Mode B (AUDIT D11): after a fork win the committed tokens came from
         a beam path that was never glued, so the draft's paged trunk KV at
@@ -395,7 +445,20 @@ class DraftRunner(ModelRunner):
         Row layout: real tokens first at positions nt-1-m .. nt-2, pads after.
         cache_seqlens = nt-1-m+K aligns the flash diag so real query j sees
         exactly positions <= its own; pads read stale KV but write nothing.
+
+        The batch dim is padded to max_num_seqs so this forward has ONE shape
+        for the process lifetime: the compiled layernorm dynamo-compiles per
+        shape (~1.4 s stall measured mid-run before this), so a single shape +
+        the startup warmup keeps compiles out of the serving path.
         """
+        B_max = self.config.max_num_seqs
+        B = fixup_tokens.shape[0]
+        if B < B_max:
+            pad = B_max - B
+            fixup_len = torch.cat([fixup_len, torch.zeros(pad, dtype=fixup_len.dtype, device=self.device)])
+            fixup_tokens = torch.cat([fixup_tokens, torch.zeros(pad, fixup_tokens.shape[1], dtype=fixup_tokens.dtype, device=self.device)])
+            num_tokens = torch.cat([num_tokens, torch.full((pad,), self.config.speculate_k + 2, dtype=num_tokens.dtype, device=self.device)])
+            dbt = torch.cat([dbt, torch.zeros(pad, dbt.shape[1], dtype=dbt.dtype, device=self.device)])
         B, K = fixup_tokens.shape
         j = torch.arange(K, device=self.device).unsqueeze(0)       # [1, K]
         m = fixup_len.unsqueeze(1)                                 # [B, 1]
@@ -405,6 +468,14 @@ class DraftRunner(ModelRunner):
         slots = blk * self.block_size + (pos % self.block_size)
         slots = torch.where(real, slots, torch.full_like(slots, -1)).to(torch.int32)
         ctx = (num_tokens - 1 + K - fixup_len).to(torch.int32)
+        if self._fx_graph is not None:
+            self._fx_ids.copy_(fixup_tokens.reshape(-1))
+            self._fx_pos.copy_(pos.reshape(-1))
+            self._fx_slots.copy_(slots.reshape(-1))
+            self._fx_ctx.copy_(ctx)
+            self._fx_dbt.copy_(dbt)
+            self._fx_graph.replay()
+            return
         cu = torch.arange(B + 1, device=self.device, dtype=torch.int32) * K
         set_context(
             is_prefill=False, cu_seqlens_q=cu, max_seqlen_q=K,
@@ -430,8 +501,10 @@ class DraftRunner(ModelRunner):
         fused_total = (3 * B) + B + (B * max_blocks) + B  # +B for temps_as_int64
         if _tree_b:
             fused_total += B + B * K  # fixup_len + fixup_tokens (AUDIT D11)
+        _tk_recv = self._sec_begin('svc_recv')
         fused_req = recv_int64(self.async_pg, src=0,
                                total_length=fused_total, device=self.device)
+        self._sec_end(_tk_recv)
         off = 0
         cache_keys = fused_req[off:off + (3 * B)].view(B, 3)
         off += 3 * B
@@ -493,9 +566,11 @@ class DraftRunner(ModelRunner):
                     print(f"  Seq {seq_id}: keep_idx={keep_idx}, recovery_token={rec_token_target} ('{rec_token_text}'), n_ext={n_ext}", flush=True)
                 print(f"{'='*80}\n", flush=True)
 
+        _tk_hit = self._sec_begin('svc_hit')
         (out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations,
          branch_counts, branch_tokens, out_logits_w) = self.hit_cache_and_respond(
             cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
+        self._sec_end(_tk_hit)
 
         if self.config.verbose:
             print(f"[CACHE RESPONSE]", flush=True)
@@ -510,18 +585,22 @@ class DraftRunner(ModelRunner):
             print(f"", flush=True)
 
         if _tree_b:
+            _tk_send = self._sec_begin('svc_send')
             fused_response = torch.cat([
                 cache_hits.reshape(-1), branch_counts.reshape(-1),
                 out_tokens.reshape(-1).to(torch.int64),
                 branch_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
             dist.send(out_logits_w[:, :, :K, :].contiguous(), dst=0, group=self.async_pg)
+            self._sec_end(_tk_send)
             # Fork-win trunk fixup (AUDIT D11): re-ingest the committed beam
             # tokens into the paged trunk KV. Runs AFTER the response send so
             # the target's verify forward overlaps this eager pass; the trunk
             # isn't read again until the glue decode, which follows this call.
             if fixup_any:
+                _tk_fx = self._sec_begin('svc_fixup')
                 self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
+                self._sec_end(_tk_fx)
         else:
             fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
