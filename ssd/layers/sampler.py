@@ -49,16 +49,20 @@ class Sampler(nn.Module):
             sample_tokens = scores.argmax(dim=-1)
             return torch.where(zero_mask, greedy_tokens, sample_tokens)
 
+        # Sync-free exact sampling (exponential race / Gumbel-max, the same
+        # trick the sampler_x branch uses). The previous flashinfer path
+        # synced TWICE per call (generator.get_state() D2H + int(seed)/.any())
+        # — at T>0 the tree decode calls this every step, which CPU-locked
+        # every draft step to its GPU time (measured 4.5 ms/step, 38 ms
+        # rounds at T=0.7 vs 13 ms at T=0, for every config).
         zero_mask = temperatures == 0
         safe_temps = torch.where(zero_mask, torch.ones_like(temperatures), temperatures)
-        scaled = logits.to(torch.float).div_(safe_temps.unsqueeze(-1))
-        sample_tokens = flashinfer.sampling_from_logits(
-            scaled, generator=self._get_gen(scaled.device)
-        ).to(torch.int64)
-        if zero_mask.any():
-            greedy_tokens = logits.float().argmax(dim=-1)
-            sample_tokens = torch.where(zero_mask, greedy_tokens, sample_tokens)
-        return sample_tokens
+        scaled = logits.to(torch.float) / safe_temps.unsqueeze(-1)
+        greedy_tokens = scaled.argmax(dim=-1)  # order-invariant under T>0 scaling
+        probs = torch.softmax(scaled, dim=-1)
+        scores = probs.div_(torch.empty_like(probs).exponential_(1) + 1e-10)
+        sample_tokens = scores.argmax(dim=-1)
+        return torch.where(zero_mask, greedy_tokens, sample_tokens)
 
 
 
