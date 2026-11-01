@@ -1,5 +1,21 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## HEADLINE 3 (2026-11-01, Triton Stage-1 landed): +26.7% over the paper
+
+Long workload (131k tok, B=8, K=6, greedy; lossless per AUDIT D10 —
+deterministic, divergences from vanilla are verified fp ties):
+
+| config | tok/s | vs vanilla | hit |
+|---|---|---|---|
+| **flash+intra+TritonStage1 (full stack)** | **745.6** | **+26.7%** | 0.87 |
+| flash+TritonStage1 | 740.2 | +25.8% | 0.81 |
+| flash+intra (FlashInfer stage-1) | 697.7 | +18.5% | 0.86 |
+| flash (FlashInfer stage-1) | 685.4 | +16.5% | 0.81 |
+| vanilla (paper's Saguaro) | 588.6 | — | 0.81 |
+
+Stage-1 swap: step period 36.7→34.1 ms (tree steps 4.55→4.1 ms each, build
+6.6→5.9 — the −2.6 ms accounts exactly). Draft decode GPU now 25.4 ms.
+
 ## HEADLINE 2 (2026-11-01, later): flash+intra passes flash — Pillars 1+2 stack
 
 Long workload (--all, 64 seqs × 512 tok = 131k tok, B=8, K=6, F=3, fast backup,

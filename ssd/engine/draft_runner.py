@@ -787,6 +787,11 @@ class DraftRunner(ModelRunner):
                 self._beam_rank_flat = torch.where(
                     beam_row2, rank2, torch.zeros_like(rank2)).flatten()
                 self._beam_in_flat = in_beam2.flatten()
+                # GPU-side counter (one sync at exit): did Mode A fire at all?
+                _brs = beam_row2.sum()
+                self._beam_rows_total = (
+                    _brs if not hasattr(self, '_beam_rows_total')
+                    else self._beam_rows_total + _brs)
                 self._beam_k2 = k2  # [B, MQ] outcome index per row
                 self._beam_group_flat = (
                     torch.arange(B, device=k2.device).unsqueeze(1) * (K + 1) + k2
@@ -1120,6 +1125,9 @@ class DraftRunner(ModelRunner):
             gpu_ms = sum(a.elapsed_time(b) for a, b in evs) / max(len(evs), 1)
             parts.append(f"{name} cpu={cpu_s * 1000 / max(n, 1):.2f} gpu={gpu_ms:.2f}")
         print(f"[metrics] Draft sections avg ms (n={n}): " + " | ".join(parts), flush=True)
+        if hasattr(self, '_beam_rows_total'):
+            print(f"[metrics] Mode A beam rows total: {int(self._beam_rows_total.item())}",
+                  flush=True)
 
     def draft_loop(self):
         """
