@@ -21,7 +21,7 @@ TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 HIST=bench/perf_history.csv
 [ -f "$HIST" ] || echo "ts,sha,label,config,tok_s,draft_round_ms,cache_hit,gate" > "$HIST"
 
-cleanup() { for P in $(nvidia-smi --query-compute-apps=pid --format=csv,noheader); do kill -9 "$P" 2>/dev/null; done; sleep 2; }
+cleanup() { for P in $(nvidia-smi -i 0,1,2 --query-compute-apps=pid --format=csv,noheader); do kill -9 "$P" 2>/dev/null; done; sleep 2; }
 
 run_cfg() { # run_cfg <name> <extra args...>
   local NAME=$1; shift

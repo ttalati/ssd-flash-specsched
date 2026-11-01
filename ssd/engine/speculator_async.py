@@ -25,6 +25,7 @@ class SpeculatorAsync(SpeculatorBase):
         draft_runner_rank: int,
         tokenizer: AutoTokenizer,
         verbose: bool,
+        metrics: dict | None = None,
     ):
         super().__init__(lookahead, device)
         self.async_fan_out = async_fan_out
@@ -37,6 +38,7 @@ class SpeculatorAsync(SpeculatorBase):
         self.draft_runner_rank = draft_runner_rank
         self.tokenizer = tokenizer
         self.verbose = verbose
+        self.metrics = metrics
         self.K = lookahead
 
         # Pre-allocate handshake send/recv buffers (reused every step)
@@ -178,10 +180,17 @@ class SpeculatorAsync(SpeculatorBase):
             dist.send(extend_eagle_acts, dst=self.draft_runner_rank, group=self.async_pg)
             dist.send(extend_token_ids, dst=self.draft_runner_rank, group=self.async_pg)
 
-        # Recv into pre-allocated buffers
+        # Recv into pre-allocated buffers. The wall time spent here is the
+        # target blocked on the draft (stream-ordered behind the draft GPU's
+        # queued round) — THE number that links draft round time to tok/s.
+        import time as _time
+        _w0 = _time.perf_counter()
         dist.recv(self._fused_response, src=self.draft_runner_rank, group=self.async_pg)
         cache_hits = self._fused_response[:B]
         speculations = self._fused_response[B:].view(B, self.K)
         dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
+        if self.metrics is not None:
+            self.metrics.setdefault('spec_recv_wait_times', []).append(
+                _time.perf_counter() - _w0)
 
         return speculations, self._logits_q, cache_hits

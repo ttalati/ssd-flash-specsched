@@ -89,26 +89,26 @@ if _HAS_TRITON:
 
         q = tl.load(Q + m * stride_qm + h * stride_qh + dvec).to(tl.float32)
 
-        # ---- Stage 2: glue staircase, mask is a single register comparison ----
+        # ---- issue ALL loads up front (ncu: 57.7 warp cycles/instr stalled on
+        # serialized load->reduce->load chains; four independent streams in
+        # flight hide the ~200-cycle L2 latency) -------------------------------
         gi = tl.arange(0, GLUE_P2)
         gmask = (gi < KP1) & (gi <= pk)
-        kg = tl.load(
-            KG + sid * stride_kgb + gi[:, None] * stride_kgt
-            + hk * stride_kgh + dvec[None, :],
-            mask=gmask[:, None], other=0.0,
-        ).to(tl.float32)
-        sg = tl.sum(kg * q[None, :], axis=1) * sm_scale_log2e
+        si = tl.arange(0, SCR_P2)
+        smask = si <= t_cur
+        g_off = sid * stride_kgb + gi[:, None] * stride_kgt + hk * stride_kgh + dvec[None, :]
+        s_off = m * stride_ksm + si[:, None] * stride_kst + hk * stride_ksh + dvec[None, :]
+        kg = tl.load(KG + g_off, mask=gmask[:, None], other=0.0)
+        ks = tl.load(KS + s_off, mask=smask[:, None], other=0.0)
+        vg = tl.load(VG + g_off, mask=gmask[:, None], other=0.0)
+        vs = tl.load(VS + s_off, mask=smask[:, None], other=0.0)
+
+        # ---- Stage 2: glue staircase, mask is a single register comparison ----
+        sg = tl.sum(kg.to(tl.float32) * q[None, :], axis=1) * sm_scale_log2e
         sg = tl.where(gmask, sg, float("-inf"))
 
         # ---- Stage 3: own-branch history, contiguous, no mask at all ----------
-        si = tl.arange(0, SCR_P2)
-        smask = si <= t_cur
-        ks = tl.load(
-            KS + m * stride_ksm + si[:, None] * stride_kst
-            + hk * stride_ksh + dvec[None, :],
-            mask=smask[:, None], other=0.0,
-        ).to(tl.float32)
-        ss = tl.sum(ks * q[None, :], axis=1) * sm_scale_log2e
+        ss = tl.sum(ks.to(tl.float32) * q[None, :], axis=1) * sm_scale_log2e
         ss = tl.where(smask, ss, float("-inf"))
 
         # ---- base-2 softmax over the union -----------------------------------
@@ -116,18 +116,8 @@ if _HAS_TRITON:
         pg = tl.where(gmask, tl.math.exp2(sg - mx), 0.0)
         ps = tl.where(smask, tl.math.exp2(ss - mx), 0.0)
         denom = tl.sum(pg, axis=0) + tl.sum(ps, axis=0)
-
-        vg = tl.load(
-            VG + sid * stride_kgb + gi[:, None] * stride_kgt
-            + hk * stride_kgh + dvec[None, :],
-            mask=gmask[:, None], other=0.0,
-        ).to(tl.float32)
-        vs = tl.load(
-            VS + m * stride_ksm + si[:, None] * stride_kst
-            + hk * stride_ksh + dvec[None, :],
-            mask=smask[:, None], other=0.0,
-        ).to(tl.float32)
-        acc = tl.sum(pg[:, None] * vg, axis=0) + tl.sum(ps[:, None] * vs, axis=0)
+        acc = (tl.sum(pg[:, None] * vg.to(tl.float32), axis=0)
+               + tl.sum(ps[:, None] * vs.to(tl.float32), axis=0))
 
         if FUSE_MERGE:
             # exact base-2 LSE merge with Stage 1, in registers (no O23/LSE23
@@ -186,6 +176,85 @@ def stage23_attention(
     return o, lse
 
 
+if _HAS_TRITON:
+
+    @triton.jit
+    def _stage23_kernel_v2(
+        Q, KG, VG, KS, VS, O,
+        PARENT_K, SEQ_SLOT,
+        O1, LSE1,
+        stride_qm, stride_qh,
+        stride_kgb, stride_kgt, stride_kgh,
+        stride_ksm, stride_kst, stride_ksh,
+        stride_om, stride_oh,
+        stride_o1m, stride_o1h,
+        stride_l1m,
+        t_cur,
+        sm_scale_log2e,
+        HQ: tl.constexpr,      # query heads (all processed by ONE program)
+        HKV: tl.constexpr,     # kv heads; G = HQ // HKV
+        D: tl.constexpr,
+        KP1: tl.constexpr,
+        GLUE_P2: tl.constexpr,
+        SCR_P2: tl.constexpr,
+    ):
+        """One program per BRANCH (ledger 16 + roofline fix): KV rows load once
+        and serve the whole GQA group; 168 blocks instead of 2688. Merge with
+        Stage 1 fused (always), output in O's dtype."""
+        m = tl.program_id(0)
+        pk = tl.load(PARENT_K + m)
+        sid = tl.load(SEQ_SLOT + m)
+        dvec = tl.arange(0, D)
+        G: tl.constexpr = HQ // HKV
+
+        gi = tl.arange(0, GLUE_P2)
+        gmask = (gi < KP1) & (gi <= pk)
+        si = tl.arange(0, SCR_P2)
+        smask = si <= t_cur
+
+        for hk in tl.static_range(HKV):
+            kg = tl.load(
+                KG + sid * stride_kgb + gi[:, None] * stride_kgt
+                + hk * stride_kgh + dvec[None, :],
+                mask=gmask[:, None], other=0.0).to(tl.float32)
+            vg = tl.load(
+                VG + sid * stride_kgb + gi[:, None] * stride_kgt
+                + hk * stride_kgh + dvec[None, :],
+                mask=gmask[:, None], other=0.0).to(tl.float32)
+            ks = tl.load(
+                KS + m * stride_ksm + si[:, None] * stride_kst
+                + hk * stride_ksh + dvec[None, :],
+                mask=smask[:, None], other=0.0).to(tl.float32)
+            vs = tl.load(
+                VS + m * stride_ksm + si[:, None] * stride_kst
+                + hk * stride_ksh + dvec[None, :],
+                mask=smask[:, None], other=0.0).to(tl.float32)
+
+            for g in tl.static_range(G):
+                h = hk * G + g
+                q = tl.load(Q + m * stride_qm + h * stride_qh + dvec).to(tl.float32)
+                sg = tl.sum(kg * q[None, :], axis=1) * sm_scale_log2e
+                sg = tl.where(gmask, sg, float("-inf"))
+                ss = tl.sum(ks * q[None, :], axis=1) * sm_scale_log2e
+                ss = tl.where(smask, ss, float("-inf"))
+                mx = tl.maximum(tl.max(sg, axis=0), tl.max(ss, axis=0))
+                pg = tl.where(gmask, tl.math.exp2(sg - mx), 0.0)
+                ps = tl.where(smask, tl.math.exp2(ss - mx), 0.0)
+                denom = tl.sum(pg, axis=0) + tl.sum(ps, axis=0)
+                acc = (tl.sum(pg[:, None] * vg, axis=0)
+                       + tl.sum(ps[:, None] * vs, axis=0))
+                o23 = acc / denom
+                lse23 = mx + tl.math.log2(denom)
+                o1 = tl.load(O1 + m * stride_o1m + h * stride_o1h + dvec).to(tl.float32)
+                l1 = tl.load(LSE1 + m * stride_l1m + h).to(tl.float32)
+                m_tot = tl.maximum(l1, lse23)
+                w1 = tl.math.exp2(l1 - m_tot)
+                w23 = tl.math.exp2(lse23 - m_tot)
+                merged = (w1 * o1 + w23 * o23) / (w1 + w23)
+                tl.store(O + m * stride_om + h * stride_oh + dvec,
+                         merged.to(O.dtype.element_ty))
+
+
 @torch.inference_mode()
 def stage23_merged_attention(
     q: torch.Tensor,          # [M, H_q, D]
@@ -206,6 +275,13 @@ def stage23_merged_attention(
     _, KP1, Hkv, _ = k_glue.shape
     o = torch.empty(M, Hq, D, dtype=q.dtype, device=q.device)
     lse_dummy = torch.empty(1, 1, dtype=torch.float32, device=q.device)
+    # v1 grid + fused merge. The per-branch v2 grid measured WORSE (98 vs 67us
+    # GPU-true): 168 blocks x 4 warps leaves ~6 resident warps/SM and
+    # serializes 16 head computations per block — occupancy loss beat the KV
+    # reuse win (the 6.4MB working set is L2-resident anyway, so the kernel is
+    # latency-bound, not bandwidth-bound). v2 kept above for reference; next
+    # redesign goes through ncu counters, not theory. (perf_history: v1-fused
+    # 67us; v2 98us.)
     _stage23_kernel[(M, Hq)](
         q, k_glue, v_glue, k_scratch, v_scratch, o, lse_dummy,
         parent_k, seq_slot,
@@ -222,6 +298,10 @@ def stage23_merged_attention(
         G=Hq // Hkv, D=D, KP1=KP1,
         GLUE_P2=_next_pow2(KP1), SCR_P2=_next_pow2(max(t_cur + 1, 1)),
         FUSE_MERGE=True,
+        # Measured sweep (perf_history 'kernel-num-warps-1'): 1 warp = 9.2us,
+        # 4 warps = 67us. The tile is ~13x128; one warp owns it with shuffle
+        # reductions and no cross-warp barriers, and 4x more blocks fit per SM.
+        num_warps=1,
     )
     return o
 

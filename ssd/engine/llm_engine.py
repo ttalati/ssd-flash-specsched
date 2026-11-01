@@ -235,6 +235,9 @@ class LLMEngine:
                 f"[metrics] Avg Fraction of Speculated Tokens Accepted: {avg_acceptance_rate:.2f}", flush=True)
             print(
                 f"[metrics] Avg target time per full step (ms): {sum(METRICS['target_step_times']) * 1000 / len(METRICS['target_step_times']):.2f}", flush=True)
+            if METRICS.get('spec_recv_wait_times'):
+                print(
+                    f"[metrics] Avg target wait on draft response (ms): {sum(METRICS['spec_recv_wait_times']) * 1000 / len(METRICS['spec_recv_wait_times']):.2f}", flush=True)
             if METRICS['target_verify_times']:
                 print(
                     f"[metrics] Avg target verify time (ms): {sum(METRICS['target_verify_times']) * 1000 / len(METRICS['target_verify_times']):.2f}", flush=True)
@@ -285,6 +288,7 @@ class LLMEngine:
                     draft_runner_rank=self.num_tp_gpus,
                     tokenizer=self.tokenizer,
                     verbose=config.verbose,
+                    metrics=METRICS,
                 )
             else:
                 speculator = SpeculatorSync(

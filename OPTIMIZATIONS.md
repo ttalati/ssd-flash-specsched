@@ -58,6 +58,19 @@ subsequent change diffs against it per commit.
 | 12 | **Tree-of-Trees Mode B** (true tree verification, multi-round rejection) | B3 | lossless tree gains at all temperatures | T>0 |
 | 13 | **Allocator tuning pass** (f_max, EMA βs, confidence calibration, CDF table) | B1 | unknown; deferred to the end by project decision | — |
 | 14 | **K / branch-budget scaling study** (flash should let K and MQ_LEN grow at near-flat cost where vanilla's mask path degrades) | B2 thesis | the headline scaling figure for the paper | K, budget |
+| 19 | **Saguaro sampling × SpecSched++ interaction study**: sweep the paper's C-downweighting (`--x`) jointly with intra_seq at T>0 — does dynamic allocation reduce the needed draft-distribution distortion, and do the hit-rate gains stack? (Compatibility verified in the audit, edge case 2.) | paper's Def 14/Thm 15 + our B1 | novel interaction result for the paper | temperature, tuning phase |
+| 20 | **Kernel v3: load/compute reordering** (ncu-directed) | ncu counters | **NEUTRAL — falsified**: 67.3 vs 67.0µs; Triton had already hoisted the loads | recorded as negative result |
+| 21 | **Kernel: num_warps=1** — one warp owns the ~13×128 tile: reductions become barrier-free intra-warp shuffles, 4× more blocks resident per SM | num_warps sweep (1/2/4/8 → 9.2/26.1/67.4/116.9µs) | **WIN: 67.4 → 9.2µs (7.3×)**, ≈ −9.7ms/draft round; end-to-end gate in flight | small-tile kernels generally; the single largest kernel win |
+
+### Kernel hill-climb log (chronological, every hypothesis recorded)
+
+| iteration | hypothesis | result |
+|---|---|---|
+| v1-fused (#15) | merge in registers, not HBM | **WIN**: flash +9.7%, flash+intra +23.3% tok/s |
+| v2 per-branch grid (#16) | fewer blocks + KV reuse beats waves | **LOSS**: 98 vs 67µs (occupancy collapse; L2-resident data made reuse moot) — reverted |
+| v3 load reorder (#20) | hide L2 latency w/ parallel load streams | **NEUTRAL**: compiler already did it |
+| PTX audit | narrow loads suspected (12:1 pipe-busy ratio) | **ACQUITTED**: loads are 128-bit vectors, no spills |
+| num_warps sweep (#21) | tile too small for 4 warps' barriers | **WIN 7.3×**: 9.2µs at 1 warp — kernel now at its roofline-predicted floor |
 
 ### Memory-efficiency audit of the hot paths (2026-11-01) — tuning-pass items
 
