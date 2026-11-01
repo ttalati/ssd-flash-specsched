@@ -732,14 +732,18 @@ class DraftRunner(ModelRunner):
             if glue_prenorm is not None:
                 glue_prenorm_kp1 = glue_prenorm[flat_idx].view(B, K + 1, -1)
         else:
-            if glue_decode_logits_flat.shape[0] != B * (K + 1):
+            # run_model may return [B*(K+1), V] (eager/flash-replay, row-flat)
+            # or [B, K+1, V] (vanilla graphed path) — compare total rows, not
+            # dim 0 (an earlier dim-0 check aborted valid vanilla runs).
+            _v = glue_decode_logits_flat.shape[-1]
+            if glue_decode_logits_flat.numel() // _v != B * (K + 1):
                 raise RuntimeError(
                     f"glue logits shape mismatch: B={B}, K+1={K + 1}, ids="
                     f"{tuple(glue_decode_input_ids.shape)}, flat="
                     f"{tuple(glue_decode_logits_flat.shape)}, num_tokens="
                     f"{tuple(partial_tree_decode_args['num_tokens'].shape)}, "
                     f"graphs={self.flash_graphs is not None}")
-            glue_decode_logits = glue_decode_logits_flat.view(B, K + 1, -1)
+            glue_decode_logits = glue_decode_logits_flat.reshape(B, K + 1, -1)
             if glue_prenorm is not None:
                 glue_prenorm_kp1 = glue_prenorm.view(B, K + 1, -1)
 
