@@ -83,7 +83,17 @@ subsequent change diffs against it per commit.
 | Mode A v1 (tau=0.5, convert ranks>=1) | hypothesis: dominant outcomes gain more from depth than sibling guesses | **LOSS — two causes isolated**: populate's boolean-index filter = 24.9ms CPU block/round (drained decode queue; idle 22.6→0.25ms, draft CPU became pipeline bottleneck) AND 38% slot conversion cost hit rate 0.90→0.77; 643 vs 745.6 tok/s. Fixes in v2: sentinel keys (sync-free) + ranks>=2 of counts>=3 only, tau 0.25 |
 | Mode A v2 (sync-free, conservative) | same hypothesis, engineering costs removed | **LOSS at T=0 — parked as a measured negative**: 691.1 vs 745.6 (−7.3%), hit 0.87→0.85 even at ~12% conversion (102k beam rows); machinery adds ~2.5ms/round GPU (winner-lse 1.67 + step-0 topk) on a saturated draft. Reading: at T=0 with a strong draft the greedy rollout usually IS the best path — draft-side best-of-W can't pay for itself; tree value requires the VERIFIER to see all paths (Mode B, core math done & MC-verified in ssd/utils/tree_verify.py). Flag + code stay for the T>0/Mode-B follow-up |
 
-### End-to-end standings (full workload, B=8, fast backup, 2026-11-01)
+### End-to-end standings (131k workload, B=8, fast backup, 2026-11-02 morning)
+
+| config | tok/s | note |
+|---|---|---|
+| **flash+TritonS1 @ K=4 (best-vs-best)** | **947.0** | +24.6% over vanilla@K4 (760.2), +60.9% over vanilla@K6; verify-bound (round 9.46 ms) |
+| flash+intra+TritonS1 @ K=4 | 938.7 | hit 0.87; parity with flash at K=4 (intra's regime is K≥6, T>0, large B) |
+| flash+intra+TritonS1 @ K=6 | 745.6 | +26.7% over vanilla@K6, hit 0.87 |
+| flash+TritonS1 @ K=6 | 740.2 | |
+| vanilla @ K=6 | 588.6 | the paper's configuration |
+
+### Older standings (32k workload, pre-TritonS1, 2026-11-01)
 
 | config | tok/s | note |
 |---|---|---|
@@ -124,6 +134,14 @@ Reading: our custom kernel is 4% of the round; the recoverable meat is
 Stage-1's fixed-cost overhead, the eager elementwise soup (→ fuse, ~2 ms
 back), and tiny-M GEMM efficiency (gate+up already fused; rest is tile
 quantization).
+
+**Post-Stage-1-swap census** (kprof_s1, round 51): `_stage1_prefix_kernel`
+2.89 ms/round @ 17.2 µs/call replaces FlashInfer's 4.56 + 1.06 (merge) = 5.6
+ms — −2.7 ms/round, merge kernel gone. New ranking: GEMMs ~13 ms (364×13.8µs
+small tiles + lm_head 2.17/6 calls), elementwise soup 3.18 (736 calls, needs
+op-stack attribution), stage1 2.89, compiled norms 1.97, stage23 1.28.
+Next decode targets, by ROI: soup attribution → fuse; small-GEMM autotune;
+stage-1 split-KV (long-L).
 
 **Stage-1 microbench** (GPU 3, exact shapes B=8 × MQ=21, page 256, fi 0.5.2):
 prefill-as-used 43.3 µs (L=320) / 44.2 µs (L=704) vs KV-read floor 12.2/18.2 µs

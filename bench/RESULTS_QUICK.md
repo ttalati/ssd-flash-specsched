@@ -1,5 +1,21 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## HEADLINE 4 (2026-11-02 morning): best-vs-best, +24.6% — and +60.9% vs default
+
+K=4 is the ratio-1 operating point for BOTH systems on this workload (131k
+tok, B=8, greedy; draft round 9.46 ms << verify ⇒ now verify-bound):
+
+| config @ its best K | tok/s | note |
+|---|---|---|
+| **flash + TritonStage1, K=4** | **947.0** | draft round 9.46 ms |
+| flash + intra + TritonStage1, K=4 | 938.7 | hit 0.87 vs 0.83; parity within noise — intra's edge lives at K≥6 and T>0 |
+| vanilla @ its best K (4) | 760.2 | round 24.6 ms |
+| vanilla @ paper-standard K=6 | 588.6 | |
+
+Best-vs-best: **+24.6%**; vs the paper's default config: **+60.9%**. With the
+draft now verify-bound at K=4, remaining draft headroom converts into budget
+(K/F ↑) rather than latency — the tuning pass charts that frontier.
+
 ## HEADLINE 3 (2026-11-01, Triton Stage-1 landed): +26.7% over the paper
 
 Long workload (131k tok, B=8, K=6, greedy; lossless per AUDIT D10 —
