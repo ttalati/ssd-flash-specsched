@@ -38,8 +38,11 @@ class DraftRunner(ModelRunner):
 
     def __init__(self, cfg: Config, rank: int = 0, init_q = None):
         self.draft_cfg = self.create_draft_config(cfg)
-        self.is_draft = True # this is is_draft, use self.config.draft for the draft model path 
+        self.is_draft = True # this is is_draft, use self.config.draft for the draft model path
         self.prev_num_tokens = None
+        # flash_ssd forces the draft's legacy machinery to eager; remember
+        # whether the USER asked for eager — if not, we capture our own graphs.
+        self._orig_enforce_eager = cfg.enforce_eager
         super().__init__(self.draft_cfg, rank=rank, event=None, is_draft=True, num_tp_gpus=1, init_q=init_q)
         
         if self.config.use_eagle:
@@ -50,6 +53,7 @@ class DraftRunner(ModelRunner):
             self._reset_tree_cache_tensors()
             self._init_prealloc_buffers()
             self._draft_step_times = []
+            self.flash_graphs = None
             # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
             self.spec_sched = None
             if getattr(self.config, 'dynamic_mode', 'none') == 'intra_seq':
@@ -85,6 +89,9 @@ class DraftRunner(ModelRunner):
                 print(f'[Flash-SSD] scratchpad on: {len(attn_layers)} layers, '
                       f'm_total={self.config.max_num_seqs * self.config.MQ_LEN}, '
                       f'K={self.config.speculate_k}', flush=True)
+                if not self._orig_enforce_eager:
+                    from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
+                    self.flash_graphs = FlashSSDGraphs(self)
             print(f'DraftRunner set up, starting draft_loop', flush=True)
             self.draft_loop()
 
@@ -674,36 +681,45 @@ class DraftRunner(ModelRunner):
         _pre_temperatures = partial_tree_decode_args["temperatures"][_pre_b_flat]
 
         # --- Run glue decode forward ---
-        glue_fssd = None
-        if self.flash_ssd_pad is not None:
-            glue_fssd = FlashSSDPayload(
-                mode="glue_capture",
-                scratchpad=self.flash_ssd_pad,
-                seq_slot=torch.arange(B, device=self.device).repeat_interleave(K + 1),
-                glue_col=self._arange_kp1.repeat(B),
-            )
-        set_context(
-            is_prefill=False,
-            cu_seqlens_q=glue_decode_ctxt["cu_seqlens_q"],
-            max_seqlen_q=glue_decode_ctxt["max_seqlen_q"],
-            slot_mapping=glue_decode_ctxt["slot_map"],
-            context_lens=glue_decode_ctxt["context_lens"],
-            block_tables=glue_decode_ctxt["block_tables"],
-            flash_ssd=glue_fssd,
-        )
-
         glue_prenorm = None
-        if self.config.use_eagle:
-            fused_hs_flat = glue_decode_ctxt["hidden_states"]
-            glue_decode_logits_flat, glue_prenorm = self.run_model(
+        if self.flash_graphs is not None and not self.config.use_eagle:
+            # CUDA-graph replay (glue K/V capture into the buffer is baked in)
+            glue_decode_logits_flat = self.flash_graphs.run_glue(
+                B,
                 glue_decode_ctxt["input_ids"], glue_decode_ctxt["positions"],
-                is_prefill=False, last_only=False, hidden_states=fused_hs_flat)
+                glue_decode_ctxt["slot_map"], glue_decode_ctxt["context_lens"],
+                glue_decode_ctxt["block_tables"],
+            )
         else:
-            glue_decode_logits_flat = self.run_model(
-                glue_decode_ctxt["input_ids"], glue_decode_ctxt["positions"],
-                is_prefill=False, last_only=False)
+            glue_fssd = None
+            if self.flash_ssd_pad is not None:
+                glue_fssd = FlashSSDPayload(
+                    mode="glue_capture",
+                    scratchpad=self.flash_ssd_pad,
+                    seq_slot=torch.arange(B, device=self.device).repeat_interleave(K + 1),
+                    glue_col=self._arange_kp1.repeat(B),
+                )
+            set_context(
+                is_prefill=False,
+                cu_seqlens_q=glue_decode_ctxt["cu_seqlens_q"],
+                max_seqlen_q=glue_decode_ctxt["max_seqlen_q"],
+                slot_mapping=glue_decode_ctxt["slot_map"],
+                context_lens=glue_decode_ctxt["context_lens"],
+                block_tables=glue_decode_ctxt["block_tables"],
+                flash_ssd=glue_fssd,
+            )
 
-        reset_context()
+            if self.config.use_eagle:
+                fused_hs_flat = glue_decode_ctxt["hidden_states"]
+                glue_decode_logits_flat, glue_prenorm = self.run_model(
+                    glue_decode_ctxt["input_ids"], glue_decode_ctxt["positions"],
+                    is_prefill=False, last_only=False, hidden_states=fused_hs_flat)
+            else:
+                glue_decode_logits_flat = self.run_model(
+                    glue_decode_ctxt["input_ids"], glue_decode_ctxt["positions"],
+                    is_prefill=False, last_only=False)
+
+            reset_context()
 
         # --- Extract K+1 logits/prenorms at rec+spec positions ---
         if self.config.use_eagle:
@@ -809,6 +825,10 @@ class DraftRunner(ModelRunner):
         ([0 .. num_tokens-2]); glue and branch history are served by the fused
         Stage 2+3 kernel, so causal=False and no custom mask.
         """
+        if self.flash_graphs is not None:
+            # graph-mode wrapper with fixed buffers; replayed by the step graphs
+            self.flash_graphs.plan_stage1_round(B, num_tokens, dbt)
+            return
         pos_offset = -1 if self.config.use_eagle else 0
         prefix_lens = (num_tokens + pos_offset - 1).to(torch.int32)
         counts = ((prefix_lens + self.block_size - 1) // self.block_size)
@@ -857,30 +877,37 @@ class DraftRunner(ModelRunner):
     def _decode_tree_step(self, depth, current_input_ids, step_rope_positions, step_slot_maps, step_context_lens, dbt, payload, spec_tokens, spec_logits, spec_activations):
         """Execute a single tree decode step."""
         fssd = payload.get("flash_fssd")
-        if fssd is not None:
-            # Flash-SSD: KV goes to the scratchpad (no slot mapping), attention
-            # is the 3-stage split — no mask, no paged metadata for this step.
-            fssd.step = depth
-            set_context(is_prefill=False, flash_ssd=fssd)
+        if fssd is not None and self.flash_graphs is not None:
+            # CUDA-graph replay of the mask-free step (step index baked per graph)
+            B = payload["metadata_ints"][0]
+            logits = self.flash_graphs.run_tree_step(
+                B, depth, current_input_ids, step_rope_positions[depth],
+                fssd.parent_k)
         else:
-            # Use precomputed values for this step
-            set_context(
-                is_prefill=False,
-                slot_mapping=step_slot_maps[depth],
-                context_lens=step_context_lens[depth].to(torch.int32),
-                block_tables=dbt,
-            )
+            if fssd is not None:
+                # Flash-SSD eager: KV goes to the scratchpad (no slot mapping),
+                # attention is the 3-stage split — no mask, no paged metadata.
+                fssd.step = depth
+                set_context(is_prefill=False, flash_ssd=fssd)
+            else:
+                # Use precomputed values for this step
+                set_context(
+                    is_prefill=False,
+                    slot_mapping=step_slot_maps[depth],
+                    context_lens=step_context_lens[depth].to(torch.int32),
+                    block_tables=dbt,
+                )
 
-        hidden_states = payload.get("hidden_states")
-        if self.config.use_eagle:
-            logits, prenorm = self.run_model(current_input_ids, step_rope_positions[depth], is_prefill=False, last_only=False, tree_decode_step=depth, cache_hits=payload["cache_hits"], hidden_states=hidden_states)
-            assert spec_activations is not None
-            spec_activations[:, depth] = prenorm
-            payload["hidden_states"] = prenorm
-        else:
-            logits = self.run_model(current_input_ids, step_rope_positions[depth], is_prefill=False, last_only=False, tree_decode_step=depth, cache_hits=payload["cache_hits"])
-        
-        reset_context()
+            hidden_states = payload.get("hidden_states")
+            if self.config.use_eagle:
+                logits, prenorm = self.run_model(current_input_ids, step_rope_positions[depth], is_prefill=False, last_only=False, tree_decode_step=depth, cache_hits=payload["cache_hits"], hidden_states=hidden_states)
+                assert spec_activations is not None
+                spec_activations[:, depth] = prenorm
+                payload["hidden_states"] = prenorm
+            else:
+                logits = self.run_model(current_input_ids, step_rope_positions[depth], is_prefill=False, last_only=False, tree_decode_step=depth, cache_hits=payload["cache_hits"])
+
+            reset_context()
         
         V = self.hf_config.vocab_size  # Draft returns full target vocab size after d2t expansion
         logits_flat = logits.view(-1, V)  # [N, V]

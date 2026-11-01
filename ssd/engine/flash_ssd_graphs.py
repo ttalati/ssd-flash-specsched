@@ -1,0 +1,244 @@
+"""CUDA-graph capture/replay for the Flash-SSD draft path.
+
+Eager profiling (bench/RESULTS_QUICK.md) showed the v1 cost is launch
+dispatch, not GPU work: ~46 ms/step of shared eager tax plus ~24 ms/step from
+the extra per-layer op chain. This module captures the two per-round forward
+families into CUDA graphs so replay collapses all of it:
+
+  - glue decode:   one graph per batch size (the K+1-token multi-query decode
+                   on the paged path, with glue K/V capture into the buffer)
+  - tree steps:    one graph per (batch size, step); the step index and its
+                   Triton SCR_P2 constexpr are baked into each graph
+
+Per-round work that stays OUTSIDE the graphs, by design:
+  - Stage-1 plan on a graph-mode FlashInfer wrapper with fixed buffers (the
+    prefix is frozen within a round, so this runs once per round)
+  - input buffer updates (token ids, rope positions, parent_k, glue slot maps)
+
+Batches smaller than a captured size are padded: pad rows read page 0 / glue
+row 0 and their outputs are discarded. Graphs share one memory pool; each
+replay's logits are consumed before the next replay (the tree loop copies them
+into spec_logits immediately), which is the standard aliasing-safe pattern.
+
+Cache misses (JIT backup) remain eager in this version — benchmark the flash
+path with --backup fast (also the SpecSched++ regime; AUDIT/RESULTS notes).
+"""
+
+from __future__ import annotations
+
+import torch
+
+from ssd.engine.flash_ssd_attn import FlashSSDPayload
+from ssd.utils.context import reset_context, set_context
+
+
+class FlashSSDGraphs:
+    def __init__(self, runner):
+        import flashinfer
+
+        self.r = runner
+        cfg = runner.config
+        self.K = cfg.speculate_k
+        self.MQ = cfg.MQ_LEN
+        self.device = runner.device
+        self.block_size = runner.block_size
+        self.max_blocks = cfg.max_blocks
+        self.vocab = runner.hf_config.vocab_size
+
+        max_bs = cfg.max_num_seqs
+        self.bs_list = sorted({b for b in (1, 2, 4, 8, 16, max_bs) if b <= max_bs})
+        self.max_graph_bs = self.bs_list[-1]
+
+        hf = runner.hf_config
+        self._plan_cfg = (hf.num_attention_heads, hf.num_key_value_heads,
+                          hf.head_dim, self.block_size, hf.torch_dtype)
+
+        d = self.device
+        self.pool = None
+        self.tree_graphs = {}   # (bs, step) -> (graph, out_logits)
+        self.glue_graphs = {}   # bs -> (graph, out_logits)
+        self.stage1 = {}        # bs -> graph-mode FlashInfer wrapper
+        self.bufs = {}          # bs -> dict of static input buffers
+
+        for bs in self.bs_list:
+            N, G = bs * self.MQ, bs * (self.K + 1)
+            self.bufs[bs] = dict(
+                tree_ids=torch.zeros(N, dtype=torch.int64, device=d),
+                tree_pos=torch.zeros(N, dtype=torch.int64, device=d),
+                parent_k=torch.zeros(N, dtype=torch.int32, device=d),
+                seq_slot=torch.arange(bs, device=d, dtype=torch.int32)
+                              .repeat_interleave(self.MQ).contiguous(),
+                glue_ids=torch.zeros(G, dtype=torch.int64, device=d),
+                glue_pos=torch.zeros(G, dtype=torch.int64, device=d),
+                # -1 = store_kvcache skips the write; capture/warmup passes and
+                # pad rows must never touch a real page slot.
+                glue_slot=torch.full((G,), -1, dtype=torch.int32, device=d),
+                glue_cl=torch.ones(bs, dtype=torch.int32, device=d),
+                glue_cu=(torch.arange(bs + 1, device=d, dtype=torch.int32)
+                         * (self.K + 1)),
+                glue_seq=torch.arange(bs, device=d, dtype=torch.int64)
+                              .repeat_interleave(self.K + 1).contiguous(),
+                glue_col=torch.arange(self.K + 1, device=d,
+                                      dtype=torch.int64).repeat(bs),
+                block_tables=torch.zeros(bs, self.max_blocks,
+                                         dtype=torch.int32, device=d),
+                # host-side staging for the per-round stage-1 plan
+                plan_qo=torch.arange(bs + 1, dtype=torch.int32) * self.MQ,
+            )
+            self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
+                runner.workspace_buffer, "NHD",
+                use_cuda_graph=True,
+                qo_indptr_buf=torch.zeros(bs + 1, dtype=torch.int32, device=d),
+                paged_kv_indptr_buf=torch.zeros(bs + 1, dtype=torch.int32, device=d),
+                paged_kv_indices_buf=torch.zeros(bs * self.max_blocks,
+                                                 dtype=torch.int32, device=d),
+                paged_kv_last_page_len_buf=torch.zeros(bs, dtype=torch.int32, device=d),
+            )
+
+        self._capture_all()
+
+    # ------------------------------------------------------------------ plan
+
+    def pick_bs(self, B: int) -> int:
+        for bs in self.bs_list:
+            if bs >= B:
+                return bs
+        raise ValueError(f"batch {B} exceeds captured max {self.max_graph_bs}")
+
+    @torch.inference_mode()
+    def plan_stage1_round(self, B: int, num_tokens: torch.Tensor, dbt: torch.Tensor):
+        """Per-round Stage-1 plan (verified prefix only), on CPU tensors to
+        avoid device syncs inside plan. Pads dead rows with page 0 / length 1."""
+        bs = self.pick_bs(B)
+        pos_offset = -1 if self.r.config.use_eagle else 0
+        prefix = (num_tokens + pos_offset - 1).to(torch.int32).cpu()
+        dbt_cpu = dbt[:, : self.max_blocks].cpu()
+        if B < bs:
+            prefix = torch.cat([prefix, torch.ones(bs - B, dtype=torch.int32)])
+            pad_rows = torch.zeros(bs - B, dbt_cpu.shape[1], dtype=dbt_cpu.dtype)
+            dbt_cpu = torch.cat([dbt_cpu, pad_rows], dim=0)
+        counts = (prefix + self.block_size - 1) // self.block_size
+        kv_indptr = torch.zeros(bs + 1, dtype=torch.int32)
+        kv_indptr[1:] = counts.cumsum(0)
+        mask = torch.arange(dbt_cpu.shape[1])[None, :] < counts[:, None]
+        kv_indices = dbt_cpu[mask].to(torch.int32)
+        lpl = prefix % self.block_size
+        lpl = torch.where(lpl == 0, torch.full_like(lpl, self.block_size), lpl)
+        nqo, nkv, hd, ps, dt = self._plan_cfg
+        self.stage1[bs].plan(
+            self.bufs[bs]["plan_qo"], kv_indptr, kv_indices, lpl.to(torch.int32),
+            nqo, nkv, hd, ps, causal=False, q_data_type=dt, kv_data_type=dt,
+        )
+        return bs
+
+    # --------------------------------------------------------------- capture
+
+    def _tree_payload(self, bs: int, step: int) -> FlashSSDPayload:
+        b = self.bufs[bs]
+        return FlashSSDPayload(
+            mode="tree", scratchpad=self.r.flash_ssd_pad, step=step,
+            seq_slot=b["seq_slot"], parent_k=b["parent_k"],
+            stage1_wrapper=self.stage1[bs],
+        )
+
+    def _glue_payload(self, bs: int) -> FlashSSDPayload:
+        b = self.bufs[bs]
+        return FlashSSDPayload(
+            mode="glue_capture", scratchpad=self.r.flash_ssd_pad,
+            seq_slot=b["glue_seq"], glue_col=b["glue_col"],
+        )
+
+    def _set_glue_ctx(self, bs: int):
+        b = self.bufs[bs]
+        set_context(
+            is_prefill=False, cu_seqlens_q=b["glue_cu"],
+            max_seqlen_q=self.K + 1, slot_mapping=b["glue_slot"],
+            context_lens=b["glue_cl"], block_tables=b["block_tables"],
+            flash_ssd=self._glue_payload(bs),
+        )
+
+    @torch.inference_mode()
+    def _capture_all(self):
+        r = self.r
+        torch.cuda.synchronize()
+        for bs in self.bs_list:
+            b = self.bufs[bs]
+            # Safe dummy metadata: every row points at page 0, prefix length 1,
+            # glue writes land in page 0 slot 0 (overwritten by real rounds).
+            nt_dummy = torch.full((bs,), 2, dtype=torch.int64, device=self.device)
+            self.plan_stage1_round(bs, nt_dummy, b["block_tables"][:, :1] * 0)
+            b["glue_cl"].fill_(self.K + 2)
+
+            # ---- glue graph ----
+            self._set_glue_ctx(bs)
+            r.run_model(b["glue_ids"], b["glue_pos"], is_prefill=False,
+                        last_only=False)  # warmup (allocs, triton variants)
+            torch.cuda.synchronize()
+            g = torch.cuda.CUDAGraph()
+            self._set_glue_ctx(bs)
+            with torch.cuda.graph(g, pool=self.pool):
+                out = r.run_model(b["glue_ids"], b["glue_pos"],
+                                  is_prefill=False, last_only=False)
+            if self.pool is None:
+                self.pool = g.pool()
+            self.glue_graphs[bs] = (g, out)
+            reset_context()
+
+            # ---- tree step graphs ----
+            for step in range(self.K):
+                set_context(is_prefill=False,
+                            flash_ssd=self._tree_payload(bs, step))
+                r.run_model(b["tree_ids"], b["tree_pos"], is_prefill=False,
+                            last_only=False, tree_decode_step=step)  # warmup
+                torch.cuda.synchronize()
+                g = torch.cuda.CUDAGraph()
+                set_context(is_prefill=False,
+                            flash_ssd=self._tree_payload(bs, step))
+                with torch.cuda.graph(g, pool=self.pool):
+                    out = r.run_model(b["tree_ids"], b["tree_pos"],
+                                      is_prefill=False, last_only=False,
+                                      tree_decode_step=step)
+                self.tree_graphs[(bs, step)] = (g, out)
+                reset_context()
+        torch.cuda.synchronize()
+        print(f"[Flash-SSD] captured {len(self.glue_graphs)} glue + "
+              f"{len(self.tree_graphs)} tree-step CUDA graphs "
+              f"(bs={self.bs_list})", flush=True)
+
+    # ---------------------------------------------------------------- replay
+
+    @torch.inference_mode()
+    def run_glue(self, B, input_ids, positions, slot_map, context_lens,
+                 block_tables):
+        bs = self.pick_bs(B)
+        b, G = self.bufs[bs], B * (self.K + 1)
+        b["glue_ids"][:G].copy_(input_ids)
+        b["glue_ids"][G:].zero_()
+        b["glue_pos"][:G].copy_(positions)
+        b["glue_pos"][G:].zero_()
+        # pad rows write to slot 0 of page 0 repeatedly: harmless scratch area?
+        # No — pad slots must not clobber live data: park them at slot -1,
+        # which store_kvcache skips explicitly.
+        b["glue_slot"][:G].copy_(slot_map)
+        b["glue_slot"][G:].fill_(-1)
+        b["glue_cl"][:B].copy_(context_lens)
+        b["glue_cl"][B:].fill_(self.K + 2)
+        b["block_tables"][:B, : block_tables.shape[1]].copy_(block_tables)
+        b["block_tables"][B:].zero_()
+        g, out = self.glue_graphs[bs]
+        g.replay()
+        return out[:G]
+
+    @torch.inference_mode()
+    def run_tree_step(self, B, step, input_ids, positions, parent_k):
+        bs = self.pick_bs(B)
+        b, N = self.bufs[bs], B * self.MQ
+        b["tree_ids"][:N].copy_(input_ids)
+        b["tree_ids"][N:].zero_()
+        b["tree_pos"][:N].copy_(positions)
+        b["tree_pos"][N:].zero_()
+        b["parent_k"][:N].copy_(parent_k)
+        b["parent_k"][N:].zero_()
+        g, out = self.tree_graphs[(bs, step)]
+        g.replay()
+        return out[:N]
