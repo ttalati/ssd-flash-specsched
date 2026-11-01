@@ -29,6 +29,24 @@ Legend: origin B# = the project blueprint, D# = audit correction
 | 6 | **CUDA-graph capture of the flash path** (glue graph per bs; tree-step graph per (bs, step) with baked Triton constexpr; graph-mode Stage-1 wrapper; slot −1 padding) | I | hit-round 487→36.2 ms (tree 71→4.8 ms/step, glue 54→5.6 ms); parity with vanilla's graphed rounds at B=1 | prerequisite for every other win to be visible |
 | 7 | **Dynamic-counts padding to graph batch size** (bug fix) | I | fixed a crash (IndexError→NCCL abort) whenever a sequence finished mid-batch at B>1 | correctness |
 
+## Measured deltas of landed changes (regression audit, 2026-11-01)
+
+No retroactive per-commit reruns needed: all features are flag-gated, so the
+HEAD perf gate reproduces the ablation. Verdicts for everything landed so far:
+
+| Landed change | Before → after (measured) | Verdict |
+|---|---|---|
+| Vanilla path integrity (all our infra edits with flags OFF) | 557.9 → 555.9 tok/s (B=8 fast, days apart) | **no regression** (0.4% = noise) |
+| SpecSched++ intra_seq | p_hit 0.78→0.84 (B=1), 0.80→0.85 (B=8 fast); tok/s 110.7→107.2 (B=1 jit), 557.9→541.4 (B=8 fast) | **objective improved; −3% tok/s known cost**, attributed to legacy-mask-path overhead (+2.8 ms/step) — recovered by running on flash (ledger 3–6) + items 17–18 |
+| D1 EMA fix | estimator converges to α (naive: 0.70 when α=0.9) | **improvement** (correctness; unit-tested) |
+| Flash-SSD kernel + wiring (eager v1) | step 47→71 ms vs vanilla-eager | transitional state, superseded same-day by graphs; never benchmarked as a result |
+| CUDA-graph capture of flash path | hit-round 487→36.2 ms; byte-identical output | **improvement** (13×); vs vanilla-graphed ~29–33 ms rounds: **parity-to-slightly-behind at B=1 jit, pending items 9, 15–18** — tracked, not hidden |
+| Batch padding fix + batch-dim slice fix | crash → clean completion at B>1 | **improvement** (correctness) |
+| Hardened wrapper + GPU pre-sweep + watchdog | wedged/zombie runs → bounded, self-cleaning | **improvement** (operational; no engine-path impact) |
+
+First `perf_gate.sh` run at HEAD seeds perf_history.csv as the baseline; every
+subsequent change diffs against it per commit.
+
 ## Designed, not yet implemented (sequenced, none skipped)
 
 | # | Optimization | Origin | Expected impact | Where it scales |
