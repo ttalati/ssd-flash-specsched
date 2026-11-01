@@ -87,7 +87,17 @@ class FlashSSDGraphs:
                 # host-side staging for the per-round stage-1 plan
                 plan_qo=torch.arange(bs + 1, dtype=torch.int32) * self.MQ,
             )
-            if os.environ.get("SSD_STAGE1", "triton") == "fi":
+            # Stage-1 dispatch per batch bucket (shape is baked per graph, so
+            # this decides at capture time). Measured crossovers (graph-timed,
+            # A100, MQ=21/13/42, L=320/1024 — see OPTIMIZATIONS.md):
+            # Triton wins the SSD envelope (B 2-16 x MQ 13-42, L <~ 1k, up to
+            # 2.6x); FlashInfer wins B=1 long-context and B*MQ >~ 600
+            # (serving-scale tiles). "auto" applies that table; SSD_STAGE1=
+            # triton|fi forces one side.
+            _s1 = os.environ.get("SSD_STAGE1", "auto")
+            if _s1 == "auto":
+                _s1 = "fi" if (bs == 1 or bs * self.MQ > 600) else "triton"
+            if _s1 == "fi":
                 self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
                     runner.workspace_buffer, "NHD",
                     use_cuda_graph=True,
