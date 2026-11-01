@@ -12,9 +12,14 @@ tok, B=8, greedy; draft round 9.46 ms << verify ⇒ now verify-bound):
 | vanilla @ its best K (4) | 760.2 | round 24.6 ms |
 | vanilla @ paper-standard K=6 | 588.6 | |
 
-Best-vs-best: **+24.6%**; vs the paper's default config: **+60.9%**. With the
-draft now verify-bound at K=4, remaining draft headroom converts into budget
-(K/F ↑) rather than latency — the tuning pass charts that frontier.
+Best-vs-best: **+24.6%**; vs the paper's default config: **+60.9%**.
+
+**Budget sweep at the verify-bound point** (full stack, 131k): (K=4, F=3) is
+the measured optimum — K4F4 919.2 (hit 0.86), K4F6 875.2 (hit 0.90), K5F3
+817.4, K5F4 811.0, all with draft rounds flat ~9.5 ms. Extra budget raises
+hit rate but net throughput falls even though the draft is "free" —
+second-order target-side cost per step; needs target-section data to fully
+attribute (open note for the tuning pass).
 
 ## HEADLINE 3 (2026-11-01, Triton Stage-1 landed): +26.7% over the paper
 
