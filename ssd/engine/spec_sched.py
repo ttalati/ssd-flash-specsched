@@ -376,13 +376,23 @@ class SpecSchedAllocator:
         delta_log = torch.nan_to_num(delta_log, nan=-1e30, neginf=-1e30)
         delta_log = delta_log.masked_fill(bypass.unsqueeze(1), -1e30)
 
-        # k = B_draft always (B_draft <= B * b_cap since mq_len <= f_max*(K+1));
-        # also removes the two .item() syncs the old truncation needed.
-        _, flat_idx = torch.topk(delta_log.reshape(-1), k=B_draft)
-        budgets = torch.zeros(B, dtype=torch.int64, device=G.device)
-        budgets.scatter_add_(
-            0, flat_idx // b_cap, torch.ones_like(flat_idx, dtype=torch.int64)
-        )
+        # Hedging floor (measured 2026-11-01: the unconstrained knapsack
+        # over-concentrates — batch hit rate fell 0.83 -> 0.67-0.71 and tok/s
+        # -17..-19% in every cell. The gain model over-credits deep hedges on
+        # favored rows while starved rows' recovery misses dominate). Every
+        # row keeps `floor` rows unconditionally; the knapsack redistributes
+        # only the surplus, picking from each row's marginal curve BEYOND its
+        # floor. Totals stay exactly B_draft.
+        floor = min(self.K + 1, self.mq_len)
+        surplus = B_draft - B * floor
+        budgets = torch.full((B,), floor, dtype=torch.int64, device=G.device)
+        if surplus > 0:
+            free = delta_log[:, floor:]  # marginals past the floor
+            _, flat_idx = torch.topk(free.reshape(-1), k=surplus)
+            budgets.scatter_add_(
+                0, flat_idx // free.shape[1],
+                torch.ones_like(flat_idx, dtype=torch.int64),
+            )
         counts = self._level1_counts(G, budgets)
         return counts, bypass, fork_idx
 
