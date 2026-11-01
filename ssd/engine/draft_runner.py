@@ -756,6 +756,7 @@ class DraftRunner(ModelRunner):
         # --- SpecSched++: this round's dynamic fan-out from live glue logits ---
         counts_b = None
         if getattr(self, 'spec_sched', None) is not None:
+            _tk = self._sec_begin('alloc')
             # c_{i,j} = p_draft(s_j): draft probability of each glue spec token
             # (T=1 scale regardless of sampling temp). Ledger 17: gather+lse,
             # no [B,K,V] fp32 softmax materialization.
@@ -768,6 +769,7 @@ class DraftRunner(ModelRunner):
             # Recompute outcome indices / rope positions from this allocation.
             _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
             _pre_rope_positions = (partial_tree_decode_args["num_tokens"][_pre_b_flat] - 1 + pos_offset) + _pre_j_idx_flat + 1
+            self._sec_end(_tk)
         # Mask builders (eager + cudagraph paths) read this attribute per round.
         self.config._current_counts_b = counts_b
 
@@ -1031,9 +1033,38 @@ class DraftRunner(ModelRunner):
                         print(f"    k={k_idx}, rec={rec_token.item()} ('{rec_text}') -> {spec_text}", flush=True)
             print(f"{'='*80}\n", flush=True)
     # new one, with true asynchrony
+    def _sec_begin(self, name):
+        # Per-section timing: CPU wall (perf_counter) + GPU-true (CUDA events).
+        # Events are summed at exit after one sync, so rounds stay sync-free.
+        if not hasattr(self, '_sec'):
+            self._sec, self._sec_ev = {}, {}
+        e0 = torch.cuda.Event(enable_timing=True)
+        e0.record()
+        return (name, time.perf_counter(), e0)
+
+    def _sec_end(self, tok):
+        name, t0, e0 = tok
+        e1 = torch.cuda.Event(enable_timing=True)
+        e1.record()
+        s = self._sec.setdefault(name, [0.0, 0])
+        s[0] += time.perf_counter() - t0
+        s[1] += 1
+        self._sec_ev.setdefault(name, []).append((e0, e1))
+
+    def _sec_report(self):
+        if not getattr(self, '_sec', None):
+            return
+        torch.cuda.synchronize()
+        parts = []
+        for name, (cpu_s, n) in self._sec.items():
+            evs = self._sec_ev.get(name, [])
+            gpu_ms = sum(a.elapsed_time(b) for a, b in evs) / max(len(evs), 1)
+            parts.append(f"{name} cpu={cpu_s * 1000 / max(n, 1):.2f} gpu={gpu_ms:.2f}")
+        print(f"[metrics] Draft sections avg ms (n={n}): " + " | ".join(parts), flush=True)
+
     def draft_loop(self):
         """
-        Runs the asynchronous draft model loop. 
+        Runs the asynchronous draft model loop.
         Handles three commands:
           1 = prefill, 0 = spec request, 2 = exit.
         """
@@ -1041,7 +1072,9 @@ class DraftRunner(ModelRunner):
 
         while True:
             # 1) Wait for the next command (may be PREFILL, SPEC_REQUEST, or EXIT)
+            _tw = time.perf_counter()
             cmd = self.recv_cmd()
+            _idle_dt = time.perf_counter() - _tw
 
             # PREFILL: run the draft prefill and then loop back
             if cmd == 1:
@@ -1055,13 +1088,20 @@ class DraftRunner(ModelRunner):
 
             # SPECULATE request: serve out-of-cache or random speculations
             elif cmd == 0:
+                if not hasattr(self, '_sec'):
+                    self._sec, self._sec_ev = {}, {}
+                _s = self._sec.setdefault('idle', [0.0, 0])
+                _s[0] += _idle_dt
+                _s[1] += 1
                 _ds0 = time.perf_counter()
                 _prof = os.environ.get("SSD_PROFILE", "0") == "1"
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()
                     _d0 = time.perf_counter()
 
+                _tk = self._sec_begin('service')
                 glue_decode_input_ids, partial_tree_decode_args = self._service_spec_request()
+                self._sec_end(_tk)
 
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()
@@ -1069,21 +1109,27 @@ class DraftRunner(ModelRunner):
 
                 self._reset_tree_cache_tensors()
 
+                _tk = self._sec_begin('build')
                 tree_decode_args = self._build_tree_batch(partial_tree_decode_args, glue_decode_input_ids)
+                self._sec_end(_tk)
 
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()
                     _d2 = time.perf_counter()
 
                 # Decode the branch tree
+                _tk = self._sec_begin('decode')
                 tokens, logits, activations = self._decode_tree(tree_decode_args)
+                self._sec_end(_tk)
 
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()
                     _d3 = time.perf_counter()
 
                 # Populate the local cache so future spec-requests can hit
+                _tk = self._sec_begin('populate')
                 self._populate_tree_cache(tree_decode_args, tokens, logits, tree_decode_args["cache_hits"], activations)
+                self._sec_end(_tk)
                 self._draft_step_times.append(time.perf_counter() - _ds0)
 
                 if _prof or PROFILE_DRAFT:
@@ -1101,6 +1147,7 @@ class DraftRunner(ModelRunner):
                 if self._draft_step_times:
                     avg_ms = sum(self._draft_step_times) * 1000 / len(self._draft_step_times)
                     print(f"[metrics] Avg draft step time (ms): {avg_ms:.2f}", flush=True)
+                self._sec_report()
                 if getattr(self, '_prefill_times', None):
                     pf = self._prefill_times
                     print(f"[metrics] Draft prefill: n={len(pf)} total={sum(pf)*1000:.1f}ms avg={sum(pf)*1000/len(pf):.1f}ms", flush=True)
