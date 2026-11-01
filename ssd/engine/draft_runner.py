@@ -652,18 +652,9 @@ class DraftRunner(ModelRunner):
                 print(f"{'='*80}\n", flush=True)
 
         _tk_hit = self._sec_begin('svc_hit')
-        # Fork-win trunk fixup (AUDIT D11): re-ingest the committed beam
-        # tokens into the paged trunk KV BEFORE serving the request, so the
-        # jit chains below condition on the true committed prefix.
-        if _tree_b and fixup_any:
-            _tk_fx = self._sec_begin('svc_fixup')
-            self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
-            self._sec_end(_tk_fx)
-
         (out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations,
          branch_counts, branch_tokens, out_logits_w) = self.hit_cache_and_respond(
-            cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations,
-            fixup_mask=(fixup_len > 0) if (_tree_b and fixup_any) else None)
+            cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
         self._sec_end(_tk_hit)
 
         if self.config.verbose:
@@ -687,6 +678,17 @@ class DraftRunner(ModelRunner):
             dist.send(fused_response, dst=0, group=self.async_pg)
             dist.send(out_logits_w[:, :, :K, :].contiguous(), dst=0, group=self.async_pg)
             self._sec_end(_tk_send)
+            # Fork-win trunk fixup (AUDIT D11): re-ingest the committed beam
+            # tokens into the paged trunk KV — a CORRECTNESS requirement (the
+            # draft's trunk holds the rejected spine's KV at those positions).
+            # Post-send so the target's verify overlaps the replay; the trunk
+            # isn't read again until the glue decode. (The jit-chain fill for
+            # these rows was tried and measured NEGATIVE — ledger entry — so
+            # fork-win rows go back to the plain forced-miss backup.)
+            if fixup_any:
+                _tk_fx = self._sec_begin('svc_fixup')
+                self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
+                self._sec_end(_tk_fx)
         else:
             fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
