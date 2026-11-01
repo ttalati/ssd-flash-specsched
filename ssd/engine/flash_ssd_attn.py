@@ -63,11 +63,14 @@ if _HAS_TRITON:
     def _stage23_kernel(
         Q, KG, VG, KS, VS, O, LSE,
         PARENT_K, SEQ_SLOT,
+        O1, LSE1,              # Stage-1 outputs; used when FUSE_MERGE
         stride_qm, stride_qh,
         stride_kgb, stride_kgt, stride_kgh,
         stride_ksm, stride_kst, stride_ksh,
         stride_om, stride_oh,
         stride_lm,
+        stride_o1m, stride_o1h,
+        stride_l1m,
         t_cur,
         sm_scale_log2e,
         G: tl.constexpr,       # GQA group size = H_q // H_kv
@@ -75,6 +78,7 @@ if _HAS_TRITON:
         KP1: tl.constexpr,     # glue slots (K+1)
         GLUE_P2: tl.constexpr,
         SCR_P2: tl.constexpr,
+        FUSE_MERGE: tl.constexpr,  # ledger item 15: emit the final merged O
     ):
         m = tl.program_id(0)   # branch
         h = tl.program_id(1)   # query head
@@ -125,8 +129,22 @@ if _HAS_TRITON:
         ).to(tl.float32)
         acc = tl.sum(pg[:, None] * vg, axis=0) + tl.sum(ps[:, None] * vs, axis=0)
 
-        tl.store(O + m * stride_om + h * stride_oh + dvec, acc / denom)
-        tl.store(LSE + m * stride_lm + h, mx + tl.math.log2(denom))
+        if FUSE_MERGE:
+            # exact base-2 LSE merge with Stage 1, in registers (no O23/LSE23
+            # round-trip through HBM — AUDIT M4 math, ledger item 15)
+            o23 = acc / denom
+            lse23 = mx + tl.math.log2(denom)
+            o1 = tl.load(O1 + m * stride_o1m + h * stride_o1h + dvec).to(tl.float32)
+            l1 = tl.load(LSE1 + m * stride_l1m + h).to(tl.float32)
+            m_tot = tl.maximum(l1, lse23)
+            w1 = tl.math.exp2(l1 - m_tot)
+            w23 = tl.math.exp2(lse23 - m_tot)
+            merged = (w1 * o1 + w23 * o23) / (w1 + w23)
+            tl.store(O + m * stride_om + h * stride_oh + dvec,
+                     merged.to(O.dtype.element_ty))
+        else:
+            tl.store(O + m * stride_om + h * stride_oh + dvec, acc / denom)
+            tl.store(LSE + m * stride_lm + h, mx + tl.math.log2(denom))
 
 
 @torch.inference_mode()
@@ -151,17 +169,61 @@ def stage23_attention(
     _stage23_kernel[(M, Hq)](
         q, k_glue, v_glue, k_scratch, v_scratch, o, lse,
         parent_k, seq_slot,
+        o, lse,  # unused placeholders (FUSE_MERGE=False)
         q.stride(0), q.stride(1),
         k_glue.stride(0), k_glue.stride(1), k_glue.stride(2),
         k_scratch.stride(0), k_scratch.stride(1), k_scratch.stride(2),
+        o.stride(0), o.stride(1),
+        lse.stride(0),
         o.stride(0), o.stride(1),
         lse.stride(0),
         t_cur,
         sm_scale * LOG2E,
         G=G, D=D, KP1=KP1,
         GLUE_P2=_next_pow2(KP1), SCR_P2=_next_pow2(max(t_cur + 1, 1)),
+        FUSE_MERGE=False,
     )
     return o, lse
+
+
+@torch.inference_mode()
+def stage23_merged_attention(
+    q: torch.Tensor,          # [M, H_q, D]
+    k_glue: torch.Tensor, v_glue: torch.Tensor,
+    k_scratch: torch.Tensor, v_scratch: torch.Tensor,
+    parent_k: torch.Tensor, seq_slot: torch.Tensor,
+    t_cur: int, sm_scale: float,
+    o1: torch.Tensor,         # [M, H_q, D] Stage-1 output (any float dtype)
+    lse1: torch.Tensor,       # [M, H_q] Stage-1 base-2 LSE
+) -> torch.Tensor:
+    """Stage 2+3 with the exact LSE merge fused into the epilogue (ledger 15).
+
+    Returns the FINAL attention output [M, H_q, D] in q.dtype — O23/LSE23 never
+    touch HBM and no separate merge pass runs.
+    """
+    assert _HAS_TRITON and q.is_cuda
+    M, Hq, D = q.shape
+    _, KP1, Hkv, _ = k_glue.shape
+    o = torch.empty(M, Hq, D, dtype=q.dtype, device=q.device)
+    lse_dummy = torch.empty(1, 1, dtype=torch.float32, device=q.device)
+    _stage23_kernel[(M, Hq)](
+        q, k_glue, v_glue, k_scratch, v_scratch, o, lse_dummy,
+        parent_k, seq_slot,
+        o1, lse1,
+        q.stride(0), q.stride(1),
+        k_glue.stride(0), k_glue.stride(1), k_glue.stride(2),
+        k_scratch.stride(0), k_scratch.stride(1), k_scratch.stride(2),
+        o.stride(0), o.stride(1),
+        lse_dummy.stride(0),
+        o1.stride(0), o1.stride(1),
+        lse1.stride(0),
+        t_cur,
+        sm_scale * LOG2E,
+        G=Hq // Hkv, D=D, KP1=KP1,
+        GLUE_P2=_next_pow2(KP1), SCR_P2=_next_pow2(max(t_cur + 1, 1)),
+        FUSE_MERGE=True,
+    )
+    return o
 
 
 # --------------------------------------------------------------------------- #

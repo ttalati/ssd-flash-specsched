@@ -137,6 +137,34 @@ def test_triton_stage23_matches_reference_gpu():
                 assert torch.allclose(lse.cpu(), lse_ref, atol=atol), (dtype, seed, t_cur)
 
 
+@pytest.mark.skipif(not CUDA, reason="Triton kernel needs a CUDA GPU (run on the A100 box)")
+def test_fused_merge_matches_two_pass_gpu():
+    """Ledger 15: the in-kernel merge must equal stage23 + merge_lse exactly
+    (modulo one bf16 rounding of the final store)."""
+    from ssd.engine.flash_ssd_attn import (
+        stage23_attention, stage23_merged_attention)
+
+    for seed in range(3):
+        c = make_case(seed, M=32, Hq=8, Hkv=4, D=128, K=6, dtype=torch.bfloat16)
+        t_cur = 3
+        cu = {k: (v.cuda() if torch.is_tensor(v) else v) for k, v in c.items()}
+        # synthetic stage-1 result (bf16 O, fp32 base-2 LSE, like FlashInfer)
+        torch.manual_seed(seed + 100)
+        o1 = torch.randn(32, 8, 128, device="cuda", dtype=torch.bfloat16)
+        lse1 = (torch.randn(32, 8, device="cuda") * 2 + 4).float()
+
+        o23, lse23 = stage23_attention(
+            cu["q"], cu["k_glue"], cu["v_glue"], cu["k_scr"], cu["v_scr"],
+            cu["parent_k"], cu["seq_slot"], t_cur, c["sm_scale"])
+        two_pass = merge_lse(o1.float(), lse1, o23, lse23)
+
+        fused = stage23_merged_attention(
+            cu["q"], cu["k_glue"], cu["v_glue"], cu["k_scr"], cu["v_scr"],
+            cu["parent_k"], cu["seq_slot"], t_cur, c["sm_scale"], o1, lse1)
+        assert torch.allclose(fused.float(), two_pass, atol=2e-2), (
+            seed, (fused.float() - two_pass).abs().max().item())
+
+
 @pytest.mark.skipif(not CUDA, reason="FlashInfer + CUDA required (run on the A100 box)")
 def test_flashinfer_lse_is_base2_gpu():
     """D8: assert FlashInfer's returned LSE is base-2 by merging against the

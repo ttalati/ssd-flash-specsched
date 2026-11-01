@@ -79,7 +79,7 @@ class Attention(nn.Module):
         step's K/V into scratch slot `fssd.step`, then merges Stage 1 (paged
         prefix, planned once per round) with the fused Stage 2+3 kernel.
         """
-        from ssd.engine.flash_ssd_attn import merge_lse, stage23_attention
+        from ssd.engine.flash_ssd_attn import stage23_merged_attention
 
         sp = fssd.scratchpad
         li = self.layer_idx
@@ -87,15 +87,17 @@ class Attention(nn.Module):
 
         o1, lse1 = fssd.stage1_wrapper.run(
             q, (self.k_cache, self.v_cache), return_lse=True)
-        o23, lse23 = stage23_attention(
+        # merge fused into the kernel epilogue (ledger 15): no O23/LSE23 HBM
+        # round-trip, no fp32 copy of o1, output directly in q.dtype
+        o = stage23_merged_attention(
             q,
             sp.k_glue[li], sp.v_glue[li],
             sp.k_scratch[li], sp.v_scratch[li],
             fssd.parent_k, fssd.seq_slot,
             fssd.step, self.scale,
+            o1, lse1,
         )
-        o = merge_lse(o1.float(), lse1.float(), o23, lse23)
-        return o.to(q.dtype).view(-1, self.num_heads * self.head_dim)
+        return o.view(-1, self.num_heads * self.head_dim)
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor):
         o: torch.Tensor
