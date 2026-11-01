@@ -33,6 +33,20 @@ Legend: origin B# = the project blueprint, D# = audit correction
 | 13 | **Allocator tuning pass** (f_max, EMA βs, confidence calibration, CDF table) | B1 | unknown; deferred to the end by project decision | — |
 | 14 | **K / branch-budget scaling study** (flash should let K and MQ_LEN grow at near-flat cost where vanilla's mask path degrades) | B2 thesis | the headline scaling figure for the paper | K, budget |
 
+### Memory-efficiency audit of the hot paths (2026-11-01) — tuning-pass items
+
+Already right: replay slicing is view-only (no copies); all replay inputs are
+in-place writes to static buffers; graph capture pools every allocation on the
+hot path (replays do zero mallocs); kernel reads are row-contiguous by design.
+Found suboptimal, with estimated cost at B=8/K=6/28 layers:
+
+| # | Item | Cost today | Fix |
+|---|---|---|---|
+| 15 | **Merge not fused into the kernel**: O1/LSE1 and O23/LSE23 round-trip HBM (write 4 tensors, read 4, write final; ~4 MB/layer/step fp32 ≈ 0.4–0.5 ms/round of pure traffic), plus FlashInfer's bf16 O1 is `.float()`-copied | ~0.5 ms/round | pass O1/LSE1 into the Stage 2+3 kernel and emit the merged O directly; drop the fp32 copy |
+| 16 | **GQA-duplicate KV loads in the kernel**: grid is (branch, q-head), so the 2 q-heads sharing a kv-head each load the same K/V rows | 2× KV traffic (small absolute: ≤13 rows × 256 B) | grid (branch, kv-head), process the GQA group per program; also tune num_warps for the tiny block |
+| 17 | **Allocator does two full-vocab fp32 passes per round**: softmax over [B,K,V] for confidences, then a `clone()`+scatter+logsumexp over [B,K+1,V] for gains — ~100 MB of fp32 temporaries and duplicated reads of nearly the same logits (eager, outside graphs) | ~1–2 ms/round | one shared pass: topk+logsumexp in bf16, fp32 only on the [B,K+1,f_max] gather; mask without clone (scatter into a reused buffer) |
+| 18 | **Stage-1 plan staging reallocates CPU tensors each round** (cpu() syncs for num_tokens/dbt, boolean-index allocs) | ~1–2 ms/round | persistent pinned CPU buffers + incremental page counts, same trick as upstream's cudagraph_helpers |
+
 ## Methodology findings worth reporting
 
 - **Backup choice masks allocator gains**: under jit backup a miss still yields

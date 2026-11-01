@@ -212,6 +212,10 @@ class FlashSSDGraphs:
                  block_tables):
         bs = self.pick_bs(B)
         b, G = self.bufs[bs], B * (self.K + 1)
+        if input_ids.shape[0] != G:
+            raise RuntimeError(
+                f"run_glue shape mismatch: B={B}, K={self.K}, expected ids "
+                f"{G}, got {tuple(input_ids.shape)}; bs={bs}")
         b["glue_ids"][:G].copy_(input_ids)
         b["glue_ids"][G:].zero_()
         b["glue_pos"][:G].copy_(positions)
@@ -227,7 +231,9 @@ class FlashSSDGraphs:
         b["block_tables"][B:].zero_()
         g, out = self.glue_graphs[bs]
         g.replay()
-        return out[:G]
+        # run_model may return [bs*(K+1), V] or [bs, K+1, V]; slice ROWS, not
+        # whatever dim 0 happens to be (dim 0 = batch leaked pad rows through).
+        return out.reshape(-1, out.shape[-1])[:G]
 
     @torch.inference_mode()
     def run_tree_step(self, B, step, input_ids, positions, parent_k):
@@ -241,4 +247,5 @@ class FlashSSDGraphs:
         b["parent_k"][N:].zero_()
         g, out = self.tree_graphs[(bs, step)]
         g.replay()
-        return out[:N]
+        # same row-vs-batch-dim trap as run_glue: flatten to rows, then slice
+        return out.reshape(-1, out.shape[-1])[:N]
