@@ -262,7 +262,7 @@ class LLMEngine:
                     print(f"[metrics] {_lbl}: {sum(METRICS[_k]) * 1000 / len(METRICS[_k]):.2f}", flush=True)
             if self.config.draft_async:
                 print(
-                    f"[metrics] Avg Cache Hits: {sum(METRICS['cache_hits']) / len(METRICS['cache_hits']):.2f}", flush=True)
+                    f"[metrics] Avg Cache Hits: {sum(METRICS['cache_hits']) / len(METRICS['cache_hits']):.4f}", flush=True)
                 if METRICS.get('ngram_fills'):
                     _nf = sum(METRICS['ngram_fills'])
                     _nn = len(METRICS['ngram_fills'])

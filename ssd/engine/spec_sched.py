@@ -41,6 +41,8 @@ Losslessness notes:
 
 from __future__ import annotations
 
+import os
+
 import torch
 
 ALPHA_CLIP_LO = 0.01
@@ -375,6 +377,20 @@ class SpecSchedAllocator:
         # runs short — never excluded in a way that shrinks the total.
         delta_log = torch.nan_to_num(delta_log, nan=-1e30, neginf=-1e30)
         delta_log = delta_log.masked_fill(bypass.unsqueeze(1), -1e30)
+
+        if os.environ.get("SSD_BG_OBJ") == "flat":
+            # ABLATION: flat-sum objective — one global topk over the raw
+            # per-slot gains (optimal for sum-of-hit-value IF cross-row gain
+            # calibration held; contrast with log [bgL2 cells] and log+floor
+            # [bgF cells/default]). Picks (row, k, rank) slots directly;
+            # prefix-closed within each k-block by the gains' ordering.
+            _, flat_idx = torch.topk(G.reshape(-1), k=B_draft)
+            counts = torch.zeros(B, Kp1, dtype=torch.int64, device=G.device)
+            rows_f = flat_idx // G.shape[1]
+            k_f = (flat_idx % G.shape[1]) // self.f_max
+            counts.index_put_((rows_f, k_f),
+                              torch.ones_like(rows_f), accumulate=True)
+            return counts, bypass, fork_idx
 
         # Hedging floor (measured 2026-11-01: the unconstrained knapsack
         # over-concentrates — batch hit rate fell 0.83 -> 0.67-0.71 and tok/s

@@ -218,6 +218,18 @@ def load_all_dataset_token_ids(
                 input_len)] for _ in range(num_prompts_per_dataset)]
             all_prompts.extend(random_prompts)
 
+    if os.environ.get("SSD_INTERLEAVE", "0") == "1":
+        # Round-robin across datasets so every BATCH mixes all four
+        # acceptance profiles. Default (sequential) keeps batches
+        # dataset-homogeneous — which is also what every pre-2026-11-01
+        # --all measurement used; cross-request allocators (batch_global)
+        # only have heterogeneity to harvest when this is on.
+        n, d = num_prompts_per_dataset, len(datasets)
+        if len(all_prompts) == n * d:
+            all_prompts = [all_prompts[j * n + i]
+                           for i in range(n) for j in range(d)]
+            print("Interleaved prompts across datasets (SSD_INTERLEAVE=1)")
+
     print(f"Total prompts loaded: {len(all_prompts)}")
     return all_prompts
 
