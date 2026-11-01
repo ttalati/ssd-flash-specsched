@@ -34,6 +34,42 @@ Draft decode comparison vs the paper's system (perf-gate workload, GPU-true):
 vanilla masked-attention decode 31.8 ms vs flash tree decode 24.5 ms (−23%);
 vanilla's draft CPU is pinned (idle 4.5 ms/round) vs flash idle 29.5 ms.
 
+## NIGHT SWEEP (2026-11-01, 31 runs, 32-prompt × 256-tok iteration workload)
+
+**K-scaling — the keystone figure.** Vanilla's draft round explodes with K
+(mask build/read cost); flash stays flat. fi = flash+intra:
+
+| K | van tok/s (round ms) | flash (round) | fi (round) | fi vs van |
+|---|---|---|---|---|
+| 4 | 710.9 (24.2) | 793.0 (11.2) | **821.8** (11.1) | +15.6% |
+| 8 | 445.8 (**50.5**) | 488.9 (12.0) | **510.7** (12.9) | +14.6% |
+| 10 | 344.6 (**69.9**) | 374.5 (12.9) | **391.8** (14.4) | +13.7% |
+
+Round-time advantage grows 2.2× → 4.2× → **5.4×** with K; end-to-end optimum
+K on this short workload is 4 for every config (acceptance decay beats depth);
+flash's flat rounds are what let K grow when workloads warrant it.
+
+**Temperature (K=6, B=8).** intra's regime appears at mid-T as predicted:
+
+| T | van | flash | fi | note |
+|---|---|---|---|---|
+| 0.3 | 501.7 | **574.0** | 571.5 | fi hit 0.86 vs 0.80 |
+| 0.7 | 486.6 | 552.3 | **569.7** | **fi +3.1% over flash**, +17.1% over van |
+| 1.0 | 468.2 | **522.7** | 516.6 | hit 0.81 vs 0.77 |
+
+**Batch scaling (K=6, T=0).** fi > flash > van at every B:
+
+| B | van | flash | fi |
+|---|---|---|---|
+| 2 | 181.2 | 212.0 | **220.0** (+21.4% vs van) |
+| 4 | 322.5 | 379.3 | **385.9** |
+| 16 | 874.4 | 992.6 | **1010.3** (+15.5%) |
+
+**Saguaro-x (T=0.7, x ∈ {2, 4}):** both x values REDUCED throughput vs plain
+T=0.7 (flash 440/439 vs 552; fi 449/445 vs 570) with hit rates unchanged —
+needs analysis before the #19 interaction study (x may belong target-side /
+paired with --dtemp); intra keeps its edge over flash under x. Recorded, open.
+
 ## HEADLINE (2026-11-01): Flash-SSD beats vanilla Saguaro end-to-end
 
 Full workload (4 datasets × 32 prompts, 256 tok, B=8, fast backup, byte-identical
