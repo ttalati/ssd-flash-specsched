@@ -14,9 +14,7 @@ from ssd.engine.spec_sched import (
 )
 from ssd.engine.flash_ssd_attn import FlashSSDPayload, FlashSSDScratchpad
 from ssd.layers.attention import Attention
-from ssd.engine.helpers.cudagraph_helpers import (
-    flush_draft_profile, capture_cudagraph, run_decode_cudagraph,
-)
+from ssd.engine.helpers.cudagraph_helpers import flush_draft_profile
 
 PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
 
@@ -98,18 +96,19 @@ class DraftRunner(ModelRunner):
                 if not self._orig_enforce_eager:
                     from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
                     self.flash_graphs = FlashSSDGraphs(self)
+            self._jit_graph = None
             if (getattr(self.config, 'flash_ssd', False)
-                    and not self._orig_enforce_eager
-                    and "decode" not in self.graphs):
+                    and not self._orig_enforce_eager):
                 # Ledger #9: the flash draft runs with enforce_eager, so the
                 # jit fallback had no decode graphs and paid the ~46 ms eager
-                # dispatch tax PER STEP. Capture them here like vanilla does.
-                dec_vars, dec_pool, dec_graphs, dec_bs = capture_cudagraph(self)
-                self.graph_vars["decode"] = dec_vars
-                self.graph_pools["decode"] = dec_pool
-                self.graphs["decode"] = dec_graphs
-                self.graph_bs_list["decode"] = dec_bs
-                print(f'[draft] decode graphs captured for jit path (flash mode)', flush=True)
+                # dispatch tax PER STEP. jit only ever runs at bs <= max_num_seqs,
+                # so ONE fixed-shape graph suffices — the full 13-bucket
+                # capture_cudagraph took seconds INSIDE the timed window (the
+                # draft initializes concurrently with generation start) and
+                # showed up as a fake -8..-43% regression.
+                self._capture_jit_decode_graph()
+                print(f'[draft] jit decode graph captured '
+                      f'(bs={self.config.max_num_seqs}, flash mode)', flush=True)
             self._fx_graph = None
             if self.config.dynamic_mode == "tree_reject":
                 if not self._orig_enforce_eager:
@@ -253,11 +252,11 @@ class DraftRunner(ModelRunner):
                 logits, prenorm = self.run_model(input_ids, positions, is_prefill=False, last_only=True, hidden_states=hidden_states)
                 spec_activations[:, i] = prenorm
                 hidden_states = prenorm
-            elif "decode" in self.graphs:
+            elif getattr(self, '_jit_graph', None) is not None:
                 # Graphed single-token decode even when the runner is in
                 # enforce_eager (flash) mode — run_model would route eager.
-                logits = run_decode_cudagraph(
-                    self, input_ids, positions, True, self.graph_vars["decode"])
+                logits = self._run_jit_decode_graph(
+                    input_ids, positions, slot_map, context_lens, draft_block_tables)
             else:
                 logits = self.run_model(input_ids, positions, is_prefill=False, last_only=True)
             
@@ -437,6 +436,49 @@ class DraftRunner(ModelRunner):
 
         return (out_tokens, out_logits, make_glue_decode_input_ids(out_tokens, rec_toks),
                 cache_hits, out_activations, branch_counts, branch_tokens, out_logits_w)
+
+    @torch.inference_mode()
+    def _capture_jit_decode_graph(self):
+        """One fixed-shape single-token decode graph at bs = max_num_seqs for
+        the jit path (flash mode; vanilla mode has the full bucket family).
+        Same buffer discipline as the fixup graph: everything the captured
+        kernels read lives on self."""
+        cfg = self.config
+        Bm = cfg.max_num_seqs
+        d = self.device
+        self._jd_ids = torch.zeros(Bm, dtype=torch.int64, device=d)
+        self._jd_pos = torch.zeros(Bm, dtype=torch.int64, device=d)
+        self._jd_slots = torch.full((Bm,), -1, dtype=torch.int32, device=d)
+        self._jd_ctx = torch.ones(Bm, dtype=torch.int32, device=d)
+        self._jd_bt = torch.zeros(Bm, cfg.max_blocks, dtype=torch.int32, device=d)
+        self._jd_out = torch.zeros(Bm, self.hf_config.hidden_size,
+                                   dtype=self.hf_config.torch_dtype, device=d)
+        set_context(is_prefill=False, slot_mapping=self._jd_slots,
+                    context_lens=self._jd_ctx, block_tables=self._jd_bt,
+                    is_jit=True)
+        self._jd_out[:] = self.model(self._jd_ids, self._jd_pos)  # warmup
+        torch.cuda.synchronize()
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            self._jd_out[:] = self.model(self._jd_ids, self._jd_pos)
+        torch.cuda.synchronize()
+        reset_context()
+        self._jit_graph = g
+
+    def _run_jit_decode_graph(self, input_ids, positions, slot_map, context_lens, dbt):
+        """Replay the jit decode graph for B <= max_num_seqs rows (pads are
+        slot -1 / page 0, outputs sliced away). Returns logits [B, V]."""
+        Bm = self.config.max_num_seqs
+        B = input_ids.shape[0]
+        self._jd_ids.zero_(); self._jd_pos.zero_()
+        self._jd_slots.fill_(-1); self._jd_ctx.fill_(1); self._jd_bt.zero_()
+        self._jd_ids[:B] = input_ids
+        self._jd_pos[:B] = positions
+        self._jd_slots[:B] = slot_map.to(torch.int32)
+        self._jd_ctx[:B] = context_lens.to(torch.int32)
+        self._jd_bt[:B, :dbt.shape[1]] = dbt
+        self._jit_graph.replay()
+        return self.model.compute_logits(self._jd_out[:B], True)
 
     @torch.inference_mode()
     def _capture_fixup_graph(self):
