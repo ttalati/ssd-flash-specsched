@@ -72,6 +72,8 @@ class Verifier(VerifierBase):
 
         logits_flat = self.target_model_runner.call(
             "run_tree_verify", seqs, speculate_result.branch_rows_cpu)
+        self.metrics.setdefault("verify_fwd_times", []).append(perf_counter() - _tv0)
+        _tvp = perf_counter()
         for s in seqs:
             s.num_cached_tokens += self.lookahead + 1
 
@@ -183,6 +185,7 @@ class Verifier(VerifierBase):
         self.metrics.setdefault("fork_wins", []).append(fork_wins)
         self.metrics.setdefault("fork_extra_tokens", []).append(fork_extra)
         self.metrics["target_verify_times"].append(perf_counter() - _tv0)
+        self.metrics.setdefault("verify_post_times", []).append(perf_counter() - _tvp)
 
         self.metrics["accepted_suffix_lens_with_recovery"].extend(
             [len(s) for s in new_suffixes])
@@ -216,6 +219,12 @@ class Verifier(VerifierBase):
         _pt = os.environ.get("SSD_PROFILE_TARGET", "0") == "1"
         _tv0 = perf_counter()
         result = self.target_model_runner.call("run", seqs, False, False, True)
+        # Target-side section split (mirrors the draft's _sec discipline):
+        # forward-call wall vs the verify python after it. The fwd time is the
+        # CPU wall of the call (enqueue + any syncs inside), which is what
+        # sits on the step's critical path.
+        self.metrics.setdefault("verify_fwd_times", []).append(perf_counter() - _tv0)
+        _tvp = perf_counter()
 
         if _prof:
             torch.cuda.synchronize()
@@ -259,6 +268,7 @@ class Verifier(VerifierBase):
         )
 
         self.metrics["target_verify_times"].append(perf_counter() - _tv0)
+        self.metrics.setdefault("verify_post_times", []).append(perf_counter() - _tvp)
 
         if _prof:
             torch.cuda.synchronize()

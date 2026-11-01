@@ -254,6 +254,10 @@ class LLMEngine:
             if METRICS['target_verify_times']:
                 print(
                     f"[metrics] Avg target verify time (ms): {sum(METRICS['target_verify_times']) * 1000 / len(METRICS['target_verify_times']):.2f}", flush=True)
+            for _k, _lbl in (('verify_fwd_times', 'Avg verify forward (ms)'),
+                             ('verify_post_times', 'Avg verify python (ms)')):
+                if METRICS.get(_k):
+                    print(f"[metrics] {_lbl}: {sum(METRICS[_k]) * 1000 / len(METRICS[_k]):.2f}", flush=True)
             if self.config.draft_async:
                 print(
                     f"[metrics] Avg Cache Hits: {sum(METRICS['cache_hits']) / len(METRICS['cache_hits']):.2f}", flush=True)
