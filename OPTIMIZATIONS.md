@@ -80,6 +80,8 @@ subsequent change diffs against it per commit.
 | num_warps sweep (#21) | tile too small for 4 warps' barriers | **WIN 7.3×**: 9.2µs at 1 warp — kernel now at its roofline-predicted floor |
 | num_stages sweep (GPU-3 lane) | pipelining depth matters | **NEUTRAL**: 9.22–9.24µs flat across 1/2/3 |
 | allocator single-pass (#17) | two full-V fp32 passes were the intra overhead | **small WIN**: long flash+intra 611.2→614.7 tok/s; math-equivalent (10 tests); remaining ~2.2ms/round is the irreducible-ish topk+lse at V=152k — revisit only if T>0 results warrant |
+| Mode A v1 (tau=0.5, convert ranks>=1) | hypothesis: dominant outcomes gain more from depth than sibling guesses | **LOSS — two causes isolated**: populate's boolean-index filter = 24.9ms CPU block/round (drained decode queue; idle 22.6→0.25ms, draft CPU became pipeline bottleneck) AND 38% slot conversion cost hit rate 0.90→0.77; 643 vs 745.6 tok/s. Fixes in v2: sentinel keys (sync-free) + ranks>=2 of counts>=3 only, tau 0.25 |
+| Mode A v2 (sync-free, conservative) | same hypothesis, engineering costs removed | **LOSS at T=0 — parked as a measured negative**: 691.1 vs 745.6 (−7.3%), hit 0.87→0.85 even at ~12% conversion (102k beam rows); machinery adds ~2.5ms/round GPU (winner-lse 1.67 + step-0 topk) on a saturated draft. Reading: at T=0 with a strong draft the greedy rollout usually IS the best path — draft-side best-of-W can't pay for itself; tree value requires the VERIFIER to see all paths (Mode B, core math done & MC-verified in ssd/utils/tree_verify.py). Flag + code stay for the T>0/Mode-B follow-up |
 
 ### End-to-end standings (full workload, B=8, fast backup, 2026-11-01)
 
