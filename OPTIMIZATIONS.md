@@ -1,0 +1,47 @@
+# Optimization Ledger
+
+Every optimization in this project: where it came from, its status, the
+measured impact, and the scaling axis where it matters. The paper's ablation
+section is assembled from this file. Measurement context unless noted:
+4×A100-SXM4-40GB, Qwen3-14B TP=2 target + Qwen3-0.6B draft, K=6, F=3
+(MQ_LEN=21). "Paper/vanilla" = Saguaro as published (tanishqkumar/ssd).
+
+Legend: origin B# = the project blueprint, D# = audit correction
+(AUDIT_AND_DEVIATIONS.md), I = found during implementation.
+
+## Implemented & measured
+
+| # | Optimization | Origin | Measured impact | Where it scales |
+|---|---|---|---|---|
+| 1 | **SpecSched++ intra_seq**: per-round, per-request, per-position fan-out by exact two-level topk on concave hit curves | B1 | +5–6 pts cache-hit rate in every head-to-head (0.78→0.84 B=1; 0.80→0.85 B=8 fast); ≈+4% tokens/round under fast backup | high temperature, heterogeneous batches, costly-miss regimes (fast backup, B≥2) |
+| 2 | **Per-token acceptance EMA** (numerator/denominator over accepted/attempted) replacing EMA of k/K | D1 | correctness of the prior: naive estimator converges to ~0.70 when true α=0.9 (K=6); ours to α±0.03 (unit test) | everywhere the allocator runs |
+| 3 | **Mask-free 3-stage split attention** (ragged prefix + fused glue-staircase/branch-history Triton kernel + exact base-2 LSE merge) | B2 | byte-identical output to vanilla; removes mask materialization, 2D mask packing, and strided step-major KV reads from the draft critical path | batch size, lookahead K, branch budget — mask/pack/strided costs grow on all three in vanilla; flat for flash |
+| 4 | **Stage-1 planned once per round** (prefix frozen during the K-step rollout) vs vanilla's per-step replan | B2 | 1 plan/round vs K plans/round; plan metadata staged on CPU | K, batch size |
+| 5 | **Branch-major KV scratchpad; no paged writes for tree steps** | B2 | coalesced ≤(2K+1)-vector reads per branch vs 1-in-MQ_LEN strided gathers; tree steps no longer touch the page table | branch budget, K |
+| 6 | **CUDA-graph capture of the flash path** (glue graph per bs; tree-step graph per (bs, step) with baked Triton constexpr; graph-mode Stage-1 wrapper; slot −1 padding) | I | hit-round 487→36.2 ms (tree 71→4.8 ms/step, glue 54→5.6 ms); parity with vanilla's graphed rounds at B=1 | prerequisite for every other win to be visible |
+| 7 | **Dynamic-counts padding to graph batch size** (bug fix) | I | fixed a crash (IndexError→NCCL abort) whenever a sequence finished mid-batch at B>1 | correctness |
+
+## Designed, not yet implemented (sequenced, none skipped)
+
+| # | Optimization | Origin | Expected impact | Where it scales |
+|---|---|---|---|---|
+| 8 | **Almost-zero-prefill commit**: on a cache hit, scratchpad→glue/paged copies + 1-token glue decode instead of the K+1-token pass; other K fork-logit rows replayed from the round-T cache | B2, corrected by D2 (the blueprint's "100% elimination" is impossible — s_K's KV and its logits don't exist yet) | saves K/(K+1) of glue compute (86% at K=6) and (K+1)→1 prefix reads on hit rounds; ~4–5 ms today | **draft model size** (linear), **context length** (glue attention reads prefix K+1 times), **K**; prerequisite for the EAGLE variant |
+| 9 | **JIT-path graph capture** (single-token decode graph per bs) | I | miss rounds ~238→~10 ms under jit backup; makes jit-backup benchmarks fair for flash | miss rate (low acceptance, high temperature, small caches) |
+| 10 | **batch_global allocation + n-gram bypass** with one-hot q-logits for losslessness | B1 + D4 | cross-request budget sharing (Level-2 log-utility is exactly optimal); bypassed stragglers stop wasting draft compute | batch size, heterogeneous prompts |
+| 11 | **Tree-of-Trees Mode A** (beam inside a dominant outcome), greedy-gated | B3, gated by D3 (best-of-W path selection breaks losslessness at T>0) | raises E_hit on cache hits | high-confidence outcomes, T=0 workloads |
+| 12 | **Tree-of-Trees Mode B** (true tree verification, multi-round rejection) | B3 | lossless tree gains at all temperatures | T>0 |
+| 13 | **Allocator tuning pass** (f_max, EMA βs, confidence calibration, CDF table) | B1 | unknown; deferred to the end by project decision | — |
+| 14 | **K / branch-budget scaling study** (flash should let K and MQ_LEN grow at near-flat cost where vanilla's mask path degrades) | B2 thesis | the headline scaling figure for the paper | K, budget |
+
+## Methodology findings worth reporting
+
+- **Backup choice masks allocator gains**: under jit backup a miss still yields
+  2.8–3.0 tokens vs ~3.7 on a hit, so hit-rate improvements move throughput
+  ≤1.5%; under fast backup (paper-optimal at B≥2) a miss yields 1.0. All
+  vanilla-vs-dynamic comparisons must use fast backup. (RESULTS_QUICK.md)
+- **B=1 step time is weight-bound**: the draft forward's matmuls dominate at
+  tiny token counts, so attention-path improvements are invisible at B=1 —
+  parity there is the expected result of a correct implementation; the deltas
+  live at larger B, K, and budgets.
+- Cross-hardware comparisons are ratios-only: A100-40GB/14B absolute tok/s is
+  not comparable to the paper's H100/32B numbers.
