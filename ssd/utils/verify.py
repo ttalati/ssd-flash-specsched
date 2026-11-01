@@ -13,6 +13,7 @@ def verify(
     async_fan_out: int | None = None,
     jit_speculate: bool = False,
     return_residual: bool = False,
+    timings: dict | None = None,
 ) -> tuple[list[list[int]], list[int]]:
     """
     Speculative‐decoding verification:
@@ -28,6 +29,9 @@ def verify(
        continue from this residual, so the composed law stays exactly p.
     """
 
+    if timings is not None:
+        from time import perf_counter as _pc0
+        timings["_t0"] = _pc0()
     device = logits_p.device
     B, Kp1, V = logits_p.shape
     K = Kp1 - 1
@@ -185,16 +189,28 @@ def verify(
 
     # 4) Materialize ragged accepted_suffixes
     # ---------------------------------------
+    if timings is not None:
+        from time import perf_counter as _pc
+        timings.setdefault("v_enqueue", []).append(_pc() - timings.pop("_t0"))
+        _t1 = _pc()
     accepted_suffixes: list[list[int]] = []
     # previous recovery
-    starts = speculations[:, 0].tolist()
-    counts = accept_until.tolist()
-
+    # One fused D2H instead of 2 + B tolist() syncs: the first sync absorbs
+    # the whole GPU drain (lm head + argmax + any ratio math); the rest were
+    # serial round-trips of ~0.2-1 ms each on the step critical path.
+    payload = torch.cat(
+        [speculations[:, :1], rec_final.unsqueeze(1), accept_until.unsqueeze(1),
+         draft_tokens], dim=1).cpu()
+    payload_l = payload.tolist()
+    rec_list: list[int] = []
     for b in range(B):
-        n = counts[b]
-        suffix = [starts[b]] + draft_tokens[b, :n].tolist()
-        accepted_suffixes.append(suffix)
+        row = payload_l[b]
+        n = row[2]
+        accepted_suffixes.append([row[0]] + row[3:3 + n])
+        rec_list.append(row[1])
+    if timings is not None:
+        timings.setdefault("v_lists", []).append(_pc() - _t1)
 
     if return_residual:
-        return accepted_suffixes, rec_final.tolist(), accept_until, resid
-    return accepted_suffixes, rec_final.tolist()
+        return accepted_suffixes, rec_list, accept_until, resid
+    return accepted_suffixes, rec_list

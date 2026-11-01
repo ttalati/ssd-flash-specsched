@@ -265,6 +265,7 @@ class Verifier(VerifierBase):
             sampler_x=self.sampler_x,
             async_fan_out=self.async_fan_out,
             jit_speculate=self.jit_speculate,
+            timings=self.metrics,
         )
 
         self.metrics["target_verify_times"].append(perf_counter() - _tv0)
