@@ -38,6 +38,13 @@ class Config:
     f_max: int = 8              # max branches per (request, outcome position)
     ngram_fallback: bool = False
     flash_ssd: bool = False
+    # tree_beam (Pillar 3 Mode A): when an outcome holds W>=2 slots and its
+    # top candidate dominates (2nd gain < beam_tau * 1st), slots 2..W become a
+    # beam under the top candidate (shared root, ranked 2nd tokens) instead of
+    # sibling guesses; winner by cumulative draft log-prob at populate time.
+    # Greedy-gated per AUDIT D3 (lossless at T=0 only; T>0 rows fall back to
+    # intra_seq behavior).
+    beam_tau: float = 0.5
 
     # eagle3
     use_eagle: bool = False 
@@ -76,13 +83,12 @@ class Config:
                 assert sum(self.fan_out_list_miss) == sum(self.fan_out_list), "ERROR in Config: fan_out_list_miss must be the same as fan_out_list"
                 assert self.dynamic_mode in ("none", "intra_seq", "batch_global", "tree_beam"), \
                     f"ERROR in Config: unknown dynamic_mode {self.dynamic_mode}"
-                if self.dynamic_mode in ("batch_global", "tree_beam"):
+                if self.dynamic_mode == "batch_global":
                     raise NotImplementedError(
-                        f"dynamic_mode={self.dynamic_mode} requires the Flash-SSD ragged "
+                        "dynamic_mode=batch_global requires the Flash-SSD ragged "
                         "Stage-1 path (per-request budgets change row counts); the allocator "
                         "itself is implemented and tested (ssd/engine/spec_sched.py). "
-                        "Use dynamic_mode=intra_seq for now. tree_beam is additionally "
-                        "gated to temperature==0 requests (AUDIT_AND_DEVIATIONS.md D3).")
+                        "Use dynamic_mode=intra_seq for now.")
                 if self.flash_ssd:
                     assert not self.use_eagle, \
                         "flash_ssd v1 supports non-EAGLE drafts only (AUDIT D2: EAGLE " \

@@ -63,6 +63,35 @@ def _row_repeat_index(counts: torch.Tensor, out_len: int) -> torch.Tensor:
     return torch.searchsorted(csum, q, right=True)
 
 
+@torch.inference_mode()
+def beam_ranks(counts_b: torch.Tensor, k_flat: torch.Tensor, mq_len: int) -> torch.Tensor:
+    """Within-outcome-block rank of each branch row (0 = the greedy sibling).
+
+    counts_b: [B, K+1] int64; k_flat: [B, MQ] outcome index per row (from
+    _row_repeat_index on the same counts). Returns [B, MQ] int64, sync-free.
+    """
+    csum = counts_b.cumsum(dim=1)
+    block_start = csum.gather(1, k_flat) - counts_b.gather(1, k_flat)
+    return torch.arange(mq_len, device=counts_b.device).unsqueeze(0) - block_start
+
+
+@torch.inference_mode()
+def beam_winner_keep(group_id: torch.Tensor, in_beam: torch.Tensor,
+                     cum_logp: torch.Tensor, rank: torch.Tensor,
+                     num_groups: int) -> torch.Tensor:
+    """Keep mask over rows: every non-beam row, plus the best-cum-logp row of
+    each beam group (Pillar 3 Mode A commit rule; ties -> lowest rank, i.e.
+    the greedy path). group_id: [N] int64 in [0, num_groups); in_beam: [N]
+    bool; cum_logp: [N] float; rank: [N] int64. Sync-free.
+    """
+    score = cum_logp - rank.to(cum_logp.dtype) * 1e-6
+    neg = torch.finfo(score.dtype).min
+    s = torch.where(in_beam, score, torch.full_like(score, neg))
+    best = torch.full((num_groups,), neg, dtype=s.dtype, device=s.device)
+    best.scatter_reduce_(0, group_id, s, reduce="amax", include_self=True)
+    return (~in_beam) | (s >= best.gather(0, group_id))
+
+
 class SpecSchedAllocator:
     """Two-level exact vectorized allocator. All state and compute on-device.
 
@@ -70,7 +99,11 @@ class SpecSchedAllocator:
       - "intra_seq":     fixed budget per request (mq_len), dynamic over k.
       - "batch_global":  fixed total budget (B * mq_len), dynamic over (i, k),
                          with low-acceptance bypass (budget 0 + n-gram fill).
-    Both keep sum of each row's counts static-shaped for the NCCL protocol and
+      - "tree_beam":     intra_seq allocation, plus Pillar 3 Mode A: dominant
+                         outcomes convert sibling slots into a beam under the
+                         top candidate (per-round mask in self._beam_convert;
+                         greedy-gating is the caller's job, AUDIT D3).
+    All keep sum of each row's counts static-shaped for the NCCL protocol and
     scratch buffers; batch_global rows may sum to anything in [0, F_max*(K+1)]
     while the batch total is exactly B * mq_len.
     """
@@ -90,8 +123,11 @@ class SpecSchedAllocator:
         cdf_table: torch.Tensor | None = None,
         cdf_blend: float = 0.5,
         cold_start_alpha: float = 0.7,
+        beam_tau: float = 0.5,
     ):
-        assert mode in ("intra_seq", "batch_global"), f"unknown mode {mode}"
+        assert mode in ("intra_seq", "batch_global", "tree_beam"), f"unknown mode {mode}"
+        self.beam_tau = beam_tau
+        self._beam_convert = None  # [B, K+1] bool, set per round in tree_beam
         assert 1 <= mq_len <= f_max * (K + 1), (
             f"mq_len={mq_len} cannot exceed f_max*(K+1)={f_max * (K + 1)}"
         )
@@ -291,12 +327,22 @@ class SpecSchedAllocator:
         P = self.stopping_distribution(alpha_hat)  # [B, K+1]
         G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * self.f_max)
 
-        if self.mode == "intra_seq":
+        if self.mode in ("intra_seq", "tree_beam"):
             # Uniform budget: pass the Python int so no .item() sync is needed
             # (the old torch.full + budgets.max().item() drained the stream
             # every round — ~3.6 ms CPU block measured in the alloc section).
             counts = self._level1_counts(G, None, uniform_budget=self.mq_len)
             bypass = torch.zeros(B, dtype=torch.bool, device=G.device)
+            if self.mode == "tree_beam":
+                # Pillar 3 Mode A: outcomes holding W>=2 slots whose top
+                # candidate dominates (2nd gain < tau * 1st) convert slots
+                # 2..W from sibling guesses into a beam under candidate 1
+                # (shared root, ranked 2nd tokens). Stored as per-round state
+                # (same idiom as config._current_counts_b); the caller must
+                # AND it with its per-request greedy mask (AUDIT D3).
+                g3 = G.view(B, Kp1, self.f_max)
+                self._beam_convert = (counts >= 2) & (
+                    g3[:, :, 1] < self.beam_tau * g3[:, :, 0])
             return counts, bypass, fork_idx
 
         # batch_global: Level 1 curves + Level 2 log-utility knapsack.

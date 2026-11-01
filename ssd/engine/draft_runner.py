@@ -9,7 +9,9 @@ from ssd.config import Config
 from ssd.utils.context import set_context, reset_context
 from ssd.utils.async_helpers.async_spec_helpers import get_forked_recovery_tokens_from_logits, make_glue_decode_input_ids
 from ssd.utils.async_helpers.nccl_pack import recv_int64
-from ssd.engine.spec_sched import SpecSchedAllocator, _row_repeat_index
+from ssd.engine.spec_sched import (
+    SpecSchedAllocator, _row_repeat_index, beam_ranks, beam_winner_keep,
+)
 from ssd.engine.flash_ssd_attn import FlashSSDPayload, FlashSSDScratchpad
 from ssd.layers.attention import Attention
 from ssd.engine.helpers.cudagraph_helpers import flush_draft_profile
@@ -56,16 +58,18 @@ class DraftRunner(ModelRunner):
             self.flash_graphs = None
             # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
             self.spec_sched = None
-            if getattr(self.config, 'dynamic_mode', 'none') == 'intra_seq':
+            _dyn = getattr(self.config, 'dynamic_mode', 'none')
+            if _dyn in ('intra_seq', 'tree_beam'):
                 self.spec_sched = SpecSchedAllocator(
                     max_seqs=4096,
                     K=self.config.speculate_k,
                     mq_len=self.config.MQ_LEN,
                     device=self.device,
-                    mode='intra_seq',
+                    mode=_dyn,
                     f_max=getattr(self.config, 'f_max', 8),
+                    beam_tau=getattr(self.config, 'beam_tau', 0.5),
                 )
-                print(f'[SpecSched++] intra_seq allocator on, MQ_LEN={self.config.MQ_LEN}, '
+                print(f'[SpecSched++] {_dyn} allocator on, MQ_LEN={self.config.MQ_LEN}, '
                       f'f_max={self.spec_sched.f_max}', flush=True)
 
             # Flash-SSD: branch-major scratchpad + mask-free 3-stage tree decode
@@ -756,6 +760,7 @@ class DraftRunner(ModelRunner):
         # --- SpecSched++: this round's dynamic fan-out from live glue logits ---
         counts_b = None
         _fork_idx = None
+        self._beam_rank_flat = None
         if getattr(self, 'spec_sched', None) is not None:
             _tk = self._sec_begin('alloc')
             # Token confidences c_{i,j} = p_draft(s_j) are computed inside
@@ -768,6 +773,25 @@ class DraftRunner(ModelRunner):
             # Recompute outcome indices / rope positions from this allocation.
             _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
             _pre_rope_positions = (partial_tree_decode_args["num_tokens"][_pre_b_flat] - 1 + pos_offset) + _pre_j_idx_flat + 1
+            if self.spec_sched.mode == "tree_beam":
+                # Pillar 3 Mode A: converted outcomes spend ranks 1..W-1 as a
+                # beam under candidate 0 (greedy-gated per request, AUDIT D3).
+                MQ = self.config.MQ_LEN
+                bc = self.spec_sched._beam_convert  # [B, K+1]
+                greedy = (partial_tree_decode_args["temperatures"] == 0).unsqueeze(1)
+                bc = bc & greedy
+                k2 = _pre_j_idx_flat.view(B, MQ)
+                rank2 = beam_ranks(counts_b, k2, MQ)
+                in_beam2 = bc.gather(1, k2)                 # whole converted blocks
+                beam_row2 = in_beam2 & (rank2 >= 1)         # the non-greedy members
+                self._beam_rank_flat = torch.where(
+                    beam_row2, rank2, torch.zeros_like(rank2)).flatten()
+                self._beam_in_flat = in_beam2.flatten()
+                self._beam_k2 = k2  # [B, MQ] outcome index per row
+                self._beam_group_flat = (
+                    torch.arange(B, device=k2.device).unsqueeze(1) * (K + 1) + k2
+                ).flatten()
+                self._beam_num_groups = B * (K + 1)
             self._sec_end(_tk)
         # Mask builders (eager + cudagraph paths) read this attribute per round.
         self.config._current_counts_b = counts_b
@@ -801,6 +825,12 @@ class DraftRunner(ModelRunner):
             counts_b=counts_b,
             fork_topk_idx=_fork_idx,
         ).view(-1)
+        if self._beam_rank_flat is not None:
+            # Beam members share candidate 0's root token (and thus its cache
+            # key); their diversity comes from ranked step-0 tokens instead.
+            cand0 = _fork_idx[:, :, 0].gather(1, self._beam_k2).flatten()
+            forked_rec_tokens = torch.where(
+                self._beam_rank_flat > 0, cand0, forked_rec_tokens)
 
         tree_decode_args = {
             "metadata_ints": _pre_metadata_ints,
@@ -811,6 +841,7 @@ class DraftRunner(ModelRunner):
             "temps": _pre_temperatures,
             "rec_flat": forked_rec_tokens,
             "seq_ids_expanded": _pre_seq_ids_expanded,
+            "beam_rank": self._beam_rank_flat,  # [N] or None (Mode A)
             "cache_hits": cache_hits,
             "cache_hits_list": cache_hits_list,
             "counts_b": counts_b,
@@ -929,8 +960,17 @@ class DraftRunner(ModelRunner):
         spec_logits[:, depth, :] = logits_flat
         # Inline greedy: payload["_all_greedy"] checked once in _decode_tree
         next_tokens = logits_flat.argmax(dim=-1) if payload["_all_greedy"] else self.sampler(logits_flat, payload["temps"], is_tree=True)
+        _br = payload.get("beam_rank")
+        if _br is not None and depth == 0:
+            # Mode A: at the first tree step, beam member w takes the (w+1)-th
+            # ranked token under the shared root; rank-0 rows keep next_tokens.
+            # Eager (post-replay), static shapes; rows with rank 0 unchanged.
+            _fm = self.spec_sched.f_max
+            _, _topi = logits_flat.topk(_fm, dim=-1)
+            _ranked = _topi.gather(1, _br.clamp(max=_fm - 1).unsqueeze(1)).squeeze(1)
+            next_tokens = torch.where(_br > 0, _ranked, next_tokens)
         spec_tokens[:, depth] = next_tokens
-        
+
         return next_tokens
 
     def _decode_tree(self, payload):
@@ -1001,6 +1041,23 @@ class DraftRunner(ModelRunner):
         assert k_flat.shape[0] == payload["block_tables"].shape[0] * self.config.MQ_LEN, f"ERROR in _populate_tree_cache: k_flat should be {payload['block_tables'].shape[0] * self.config.MQ_LEN}, got {k_flat.shape[0]}"
         
         keys = torch.stack([seq_ids_expanded, k_flat, rec_flat], dim=1).contiguous()  # [N,3]
+
+        beam_rank_flat = payload.get("beam_rank")
+        if beam_rank_flat is not None:
+            # Mode A commit rule: beam members share a cache key with their
+            # rank-0 sibling; keep only the root-to-leaf path with the highest
+            # cumulative draft log-prob per group (ties -> the greedy path).
+            # bf16 logsumexp: ranking-grade precision, no [N,K,V] fp32 copy.
+            lse = torch.logsumexp(logits, dim=-1).float()          # [N, K]
+            chosen = logits.gather(2, tokens.unsqueeze(2)).squeeze(2).float()
+            cum = (chosen - lse).sum(dim=1)                        # [N]
+            keep = beam_winner_keep(self._beam_group_flat, self._beam_in_flat,
+                                    cum, beam_rank_flat, self._beam_num_groups)
+            keys = keys[keep]
+            tokens = tokens[keep]
+            logits = logits[keep]
+            if activations is not None:
+                activations = activations[keep]
 
         assert self.tree_cache_keys.numel() == 0
         self.tree_cache_keys = keys

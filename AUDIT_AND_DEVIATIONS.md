@@ -209,6 +209,34 @@ The mask packing, tree decode, per-step plan, and KV writes live in
 
 ---
 
+### D10 — Byte-identity at T=0 is tie-conditional, not an invariant (2026-11-01)
+
+The perf gate's byte-compare (flash text == vanilla text, greedy) FAILED for
+the first time when the Triton Stage-1 kernel replaced FlashInfer — one of 10
+generations diverged at char 690/721, both continuations coherent. Forensics:
+
+- **Margin probe**: the target's top-2 logits at the divergence point are
+  EXACTLY equal (42.7500 == 42.7500 bf16; margin 0.000000) — a literal fp tie.
+- **AR control**: pure AR greedy differs from VANILLA itself in 3/10
+  generations (4/10 vs flash) on this workload — the paper's own system never
+  byte-matched true greedy either.
+- **Determinism**: flash and flash+intra (same draft numerics) are
+  byte-identical to each other; reruns reproduce exactly.
+
+Mechanism: at T=0 verification is exact argmax-compare (ssd/utils/verify.py),
+so the committed text is the target's greedy path — but the target's logits
+carry last-bit noise that depends on the acceptance trajectory (verify-batch
+KV-length profile → attention scheduling), and at an exact tie the argmax can
+break either way. Any change to draft numerics (here: a faster Stage-1 kernel
+with different rounding) shifts trajectories and can surface a tie.
+
+Amended criterion: at T=0 a config is LOSSLESS iff its outputs are
+(a) deterministic across reruns, and (b) byte-identical to the reference
+except at positions where the target's top-2 logit margin is 0 (verified fp
+tie). The gate still byte-compares (strictest-first); a FAIL is adjudicated
+with the margin probe before any revert. Rows in perf_history.csv marked FAIL
+with a ledger PASS-TIES note went through this adjudication.
+
 ## 3. A100 benchmarking notes (vs the paper's H100 numbers)
 - Paper baselines (H100): Llama-70B TP=4 AR 54.7 tok/s, SD ~162, SSD ~256;
   Qwen3-32B AR 88.8, SD ~137, SSD ~204. These are NOT comparable to 4×A100
