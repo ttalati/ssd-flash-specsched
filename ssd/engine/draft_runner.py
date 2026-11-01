@@ -106,7 +106,12 @@ class DraftRunner(ModelRunner):
                     self.flash_graphs = FlashSSDGraphs(self)
             self._jit_graph = None
             if (getattr(self.config, 'flash_ssd', False)
-                    and not self._orig_enforce_eager):
+                    and not self._orig_enforce_eager
+                    and self.config.jit_speculate):
+                # Captured ONLY under --backup jit: even one capture (~1-2 s)
+                # lands inside the timed window (draft init is concurrent with
+                # generation) — the flags-off gate caught it as a fake -5..-10%
+                # flash regression on short workloads.
                 # Ledger #9: the flash draft runs with enforce_eager, so the
                 # jit fallback had no decode graphs and paid the ~46 ms eager
                 # dispatch tax PER STEP. jit only ever runs at bs <= max_num_seqs,
