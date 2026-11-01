@@ -545,3 +545,142 @@ class Stage1Prefix:
     def run(self, q, paged_kv):
         """Returns (O_1, LSE_1) with LSE in base 2 (FlashInfer convention)."""
         return self._wrapper.run(q, paged_kv, return_lse=True)
+
+
+# --------------------------------------------------------------------------- #
+# Stage 1 (Triton): tiny-tile paged-prefix attention                          #
+# --------------------------------------------------------------------------- #
+# Census + microbench (ledger): FlashInfer's prefill kernel is fixed-cost
+# bound at our shapes (43-44 µs flat from L=320 to L=704 vs a 12-18 µs KV-read
+# floor; ~20 CTAs on 108 SMs). This kernel uses the stage23 recipe instead:
+# one small program per (request, kv-head, q-tile), GQA pair handled in-tile,
+# online base-2 softmax over BLOCK_N-sized paged chunks. Same output contract
+# as Stage1Prefix.run: O1 in q.dtype, LSE1 fp32 base-2 incl. sm_scale.
+
+if _HAS_TRITON:
+
+    @triton.jit
+    def _stage1_prefix_kernel(
+        Q, KC, VC, DBT, PLEN, O1, LSE1,
+        stride_qm, stride_qh,
+        stride_kb, stride_kt, stride_kh,
+        stride_vb, stride_vt, stride_vh,
+        stride_dbt,
+        stride_o1m, stride_o1h,
+        stride_l1m,
+        sm_scale_log2e,
+        MQ: tl.constexpr,        # branch rows per request
+        TQ: tl.constexpr,        # branch rows per q-tile
+        G: tl.constexpr,         # GQA group size = H_q // H_kv
+        TQG: tl.constexpr,       # TQ * G (tl.dot M-dim, >= 16)
+        D: tl.constexpr,
+        PAGE: tl.constexpr,      # KV page size; BLOCK_N must divide PAGE
+        BLOCK_N: tl.constexpr,
+    ):
+        b = tl.program_id(0)
+        hk = tl.program_id(1)
+        qt = tl.program_id(2)
+
+        i = tl.arange(0, TQG)
+        br = qt * TQ + i // G            # branch row within the request
+        gh = hk * G + i % G              # query head
+        qmask = br < MQ
+        mrow = b * MQ + br               # row in Q / O1 / LSE1
+        dvec = tl.arange(0, D)
+
+        qoff = mrow * stride_qm + gh * stride_qh
+        q = tl.load(Q + qoff[:, None] + dvec[None, :],
+                    mask=qmask[:, None], other=0.0).to(tl.bfloat16)
+
+        plen = tl.load(PLEN + b)
+        nchunk = tl.cdiv(plen, BLOCK_N)
+
+        m_i = tl.full((TQG,), float("-inf"), tl.float32)
+        l_i = tl.zeros((TQG,), tl.float32)
+        acc = tl.zeros((TQG, D), tl.float32)
+        nvec = tl.arange(0, BLOCK_N)
+
+        for c in range(0, nchunk):
+            t0 = c * BLOCK_N
+            page = tl.load(DBT + b * stride_dbt + t0 // PAGE)
+            tin = t0 % PAGE + nvec
+            tmask = (t0 + nvec) < plen
+            k = tl.load(KC + page * stride_kb + tin[:, None] * stride_kt
+                        + hk * stride_kh + dvec[None, :],
+                        mask=tmask[:, None], other=0.0)
+            v = tl.load(VC + page * stride_vb + tin[:, None] * stride_vt
+                        + hk * stride_vh + dvec[None, :],
+                        mask=tmask[:, None], other=0.0)
+            s = tl.dot(q, tl.trans(k)).to(tl.float32) * sm_scale_log2e
+            s = tl.where(tmask[None, :], s, float("-inf"))
+            m_new = tl.maximum(m_i, tl.max(s, axis=1))
+            alpha = tl.math.exp2(m_i - m_new)
+            p = tl.math.exp2(s - m_new[:, None])
+            l_i = l_i * alpha + tl.sum(p, axis=1)
+            acc = acc * alpha[:, None] + tl.dot(p.to(tl.bfloat16),
+                                                v.to(tl.bfloat16)).to(tl.float32)
+            m_i = m_new
+
+        o = acc / l_i[:, None]
+        lse = m_i + tl.math.log2(l_i)
+        tl.store(O1 + qoff[:, None] + dvec[None, :],
+                 o.to(O1.dtype.element_ty), mask=qmask[:, None])
+        tl.store(LSE1 + mrow * stride_l1m + gh, lse, mask=qmask)
+
+
+class TritonStage1:
+    """Drop-in replacement for Stage1Prefix at Flash-SSD's fixed shapes.
+
+    Duck-typed to the FlashInfer wrapper call in attention.py:
+    `run(q, (k_cache, v_cache), return_lse=True) -> (o1, lse1)`.
+    plan_round() is two async H2D buffer copies (no FlashInfer plan).
+    Graph-capturable: fixed grid, loop bound read from a device tensor.
+    """
+
+    # Sweep (graph-timed, GPU-true; eager timing is dispatch-bound at ~65us):
+    # (64,2,2) 15.8us @ L=320 / 34.7us @ L=704 vs FlashInfer 41/40us flat.
+    # (128,4,3) is 31.5us at L=704; split-KV is the next iteration for long L.
+    TQ = 8          # branch rows per tile; TQ*G must be >= 16 for tl.dot
+    BLOCK_N = 64    # KV rows per chunk; must divide the page size
+    NUM_WARPS = 2
+    NUM_STAGES = 2
+
+    def __init__(self, bs, mq, num_qo_heads, num_kv_heads, head_dim,
+                 page_size, max_blocks, device, dtype):
+        assert page_size % self.BLOCK_N == 0
+        self.bs, self.mq = bs, mq
+        self.hq, self.hkv, self.d = num_qo_heads, num_kv_heads, head_dim
+        self.g = num_qo_heads // num_kv_heads
+        assert self.TQ * self.g >= 16, "tl.dot needs M >= 16"
+        self.page = page_size
+        self.sm_scale = head_dim ** -0.5
+        self.plen = torch.ones(bs, dtype=torch.int32, device=device)
+        self.dbt = torch.zeros(bs, max_blocks, dtype=torch.int32, device=device)
+        self.o1 = torch.empty(bs * mq, num_qo_heads, head_dim,
+                              dtype=dtype, device=device)
+        self.lse1 = torch.empty(bs * mq, num_qo_heads,
+                                dtype=torch.float32, device=device)
+
+    def plan_round(self, prefix_cpu: torch.Tensor, dbt_cpu: torch.Tensor):
+        """prefix_cpu: [bs] int32 prefix lengths; dbt_cpu: [bs, <=max_blocks]."""
+        self.plen.copy_(prefix_cpu, non_blocking=True)
+        self.dbt[:, : dbt_cpu.shape[1]].copy_(dbt_cpu, non_blocking=True)
+
+    @torch.inference_mode()
+    def run(self, q, paged_kv, return_lse=True):
+        kc, vc = paged_kv
+        grid = (self.bs, self.hkv, triton.cdiv(self.mq, self.TQ))
+        _stage1_prefix_kernel[grid](
+            q, kc, vc, self.dbt, self.plen, self.o1, self.lse1,
+            q.stride(0), q.stride(1),
+            kc.stride(0), kc.stride(1), kc.stride(2),
+            vc.stride(0), vc.stride(1), vc.stride(2),
+            self.dbt.stride(0),
+            self.o1.stride(0), self.o1.stride(1),
+            self.lse1.stride(0),
+            self.sm_scale * LOG2E,
+            MQ=self.mq, TQ=self.TQ, G=self.g, TQG=self.TQ * self.g,
+            D=self.d, PAGE=self.page, BLOCK_N=self.BLOCK_N,
+            num_warps=self.NUM_WARPS, num_stages=self.NUM_STAGES,
+        )
+        return self.o1, self.lse1

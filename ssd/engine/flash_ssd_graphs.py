@@ -26,9 +26,11 @@ path with --backup fast (also the SpecSched++ regime; AUDIT/RESULTS notes).
 
 from __future__ import annotations
 
+import os
+
 import torch
 
-from ssd.engine.flash_ssd_attn import FlashSSDPayload
+from ssd.engine.flash_ssd_attn import FlashSSDPayload, TritonStage1
 from ssd.utils.context import reset_context, set_context
 
 
@@ -85,15 +87,22 @@ class FlashSSDGraphs:
                 # host-side staging for the per-round stage-1 plan
                 plan_qo=torch.arange(bs + 1, dtype=torch.int32) * self.MQ,
             )
-            self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
-                runner.workspace_buffer, "NHD",
-                use_cuda_graph=True,
-                qo_indptr_buf=torch.zeros(bs + 1, dtype=torch.int32, device=d),
-                paged_kv_indptr_buf=torch.zeros(bs + 1, dtype=torch.int32, device=d),
-                paged_kv_indices_buf=torch.zeros(bs * self.max_blocks,
-                                                 dtype=torch.int32, device=d),
-                paged_kv_last_page_len_buf=torch.zeros(bs, dtype=torch.int32, device=d),
-            )
+            if os.environ.get("SSD_STAGE1", "triton") == "fi":
+                self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
+                    runner.workspace_buffer, "NHD",
+                    use_cuda_graph=True,
+                    qo_indptr_buf=torch.zeros(bs + 1, dtype=torch.int32, device=d),
+                    paged_kv_indptr_buf=torch.zeros(bs + 1, dtype=torch.int32, device=d),
+                    paged_kv_indices_buf=torch.zeros(bs * self.max_blocks,
+                                                     dtype=torch.int32, device=d),
+                    paged_kv_last_page_len_buf=torch.zeros(bs, dtype=torch.int32, device=d),
+                )
+            else:
+                # Triton tiny-tile stage-1 (graph-timed 15.8us @ L=320 vs
+                # FlashInfer 41us; see TritonStage1). Same run() contract.
+                nqo, nkv, hd, ps, dt = self._plan_cfg
+                self.stage1[bs] = TritonStage1(
+                    bs, self.MQ, nqo, nkv, hd, ps, self.max_blocks, d, dt)
 
         self._capture_all()
 
@@ -117,6 +126,10 @@ class FlashSSDGraphs:
             prefix = torch.cat([prefix, torch.ones(bs - B, dtype=torch.int32)])
             pad_rows = torch.zeros(bs - B, dbt_cpu.shape[1], dtype=dbt_cpu.dtype)
             dbt_cpu = torch.cat([dbt_cpu, pad_rows], dim=0)
+        if isinstance(self.stage1[bs], TritonStage1):
+            # Two async H2D buffer copies; no FlashInfer plan at all.
+            self.stage1[bs].plan_round(prefix, dbt_cpu.to(torch.int32))
+            return bs
         counts = (prefix + self.block_size - 1) // self.block_size
         kv_indptr = torch.zeros(bs + 1, dtype=torch.int32)
         kv_indptr[1:] = counts.cumsum(0)
