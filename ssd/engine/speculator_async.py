@@ -7,6 +7,7 @@ from ssd.engine.helpers.runner_helpers import prepare_prefill_payload
 from ssd.engine.sequence import Sequence
 from ssd.utils.misc import decode_tokens
 from ssd.utils.async_helpers.nccl_pack import send_int64
+from ssd.utils.async_helpers.async_spec_helpers import ngram_lookup_fill
 
 
 class SpeculatorAsync(SpeculatorBase):
@@ -27,11 +28,16 @@ class SpeculatorAsync(SpeculatorBase):
         verbose: bool,
         metrics: dict | None = None,
         tree_w: int | None = None,
+        ngram_fallback: bool = False,
     ):
         super().__init__(lookahead, device)
         self.async_fan_out = async_fan_out
         # Mode B (AUDIT D11): None = off; else W paths per request on the wire.
         self.tree_w = tree_w
+        # Ledger #10: replace miss rows' random chains with prompt-lookup
+        # proposals + one-hot q (AUDIT D4), target-side (the draft has no
+        # token history). Off under jit (misses already get real chains).
+        self.ngram_fallback = ngram_fallback
         self.max_blocks = max_blocks
         self.vocab_size = vocab_size
         self.draft_dtype = draft_dtype
@@ -126,6 +132,35 @@ class SpeculatorAsync(SpeculatorBase):
         eagle = verify_result.eagle_acts is not None
         speculations_tokens, logits_q, cache_hits, branch_counts, branch_tokens = \
             self._speculation_request(seqs, eagle)
+
+        if self.ngram_fallback:
+            # Prompt-lookup fill for miss rows (ledger #10, D4 one-hot q).
+            # The small hits D2H rides just ahead of the batch spec sync below.
+            ch_cpu = cache_hits.cpu()
+            rows, fills = [], []
+            for i, seq in enumerate(seqs):
+                if int(ch_cpu[i]) == 0:
+                    f = ngram_lookup_fill(seq.token_ids, self.K)
+                    if f is not None:
+                        rows.append(i)
+                        fills.append(f)
+            if rows:
+                rows_t = torch.tensor(rows, dtype=torch.int64, device=self.device)
+                fill_t = torch.tensor(fills, dtype=torch.int64, device=self.device)
+                speculations_tokens[rows_t] = fill_t
+                V = self._logits_q.shape[-1]
+                onehot = torch.full((len(rows), self.K, V), -1e4,
+                                    dtype=self._logits_q.dtype, device=self.device)
+                onehot.scatter_(2, fill_t.unsqueeze(-1), 1e4)
+                if self.tree_w is None:
+                    self._logits_q[rows_t] = onehot
+                else:
+                    self._logits_q[rows_t, 0] = onehot
+                # One-hot q rides the ratio path exactly (D4) — mark as hits;
+                # true hit rate is kept honest via the ngram_fills metric.
+                cache_hits[rows_t] = 1
+            if self.metrics is not None:
+                self.metrics.setdefault('ngram_fills', []).append(len(rows))
 
         # Build speculations using pre-allocated buffers (avoids torch.tensor(device=cuda) sync)
         B = len(seqs)

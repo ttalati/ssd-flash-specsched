@@ -97,6 +97,11 @@ class FlashSSDGraphs:
             _s1 = os.environ.get("SSD_STAGE1", "auto")
             if _s1 == "auto":
                 _s1 = "fi" if (bs == 1 or bs * self.MQ > 600) else "triton"
+            if cfg.dynamic_mode == "batch_global":
+                # Ledger #10: ragged per-request query counts — the Triton
+                # stage-1 tiles assume MQ rows per request; FlashInfer takes a
+                # ragged qo_indptr natively. (Triton ragged tiling: later.)
+                _s1 = "fi"
             if _s1 == "fi":
                 self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
                     runner.workspace_buffer, "NHD",
@@ -125,9 +130,12 @@ class FlashSSDGraphs:
         raise ValueError(f"batch {B} exceeds captured max {self.max_graph_bs}")
 
     @torch.inference_mode()
-    def plan_stage1_round(self, B: int, num_tokens: torch.Tensor, dbt: torch.Tensor):
+    def plan_stage1_round(self, B: int, num_tokens: torch.Tensor, dbt: torch.Tensor,
+                          row_totals_cpu: torch.Tensor | None = None):
         """Per-round Stage-1 plan (verified prefix only), on CPU tensors to
-        avoid device syncs inside plan. Pads dead rows with page 0 / length 1."""
+        avoid device syncs inside plan. Pads dead rows with page 0 / length 1.
+        row_totals_cpu (ledger #10, batch_global): ragged per-request query
+        counts summing to B*MQ_LEN; pad requests get 0 queries."""
         bs = self.pick_bs(B)
         pos_offset = -1 if self.r.config.use_eagle else 0
         prefix = (num_tokens + pos_offset - 1).to(torch.int32).cpu()
@@ -137,6 +145,8 @@ class FlashSSDGraphs:
             pad_rows = torch.zeros(bs - B, dbt_cpu.shape[1], dtype=dbt_cpu.dtype)
             dbt_cpu = torch.cat([dbt_cpu, pad_rows], dim=0)
         if isinstance(self.stage1[bs], TritonStage1):
+            assert row_totals_cpu is None, \
+                "ragged stage-1 requires the FlashInfer wrapper (batch_global forces fi)"
             # Two async H2D buffer copies; no FlashInfer plan at all.
             self.stage1[bs].plan_round(prefix, dbt_cpu.to(torch.int32))
             return bs
@@ -148,8 +158,19 @@ class FlashSSDGraphs:
         lpl = prefix % self.block_size
         lpl = torch.where(lpl == 0, torch.full_like(lpl, self.block_size), lpl)
         nqo, nkv, hd, ps, dt = self._plan_cfg
+        if row_totals_cpu is not None:
+            # The captured q tensor always has bs*MQ rows, so the plan total
+            # must match: real requests get their ragged counts (sum B*MQ),
+            # pad requests absorb MQ each against the page-0 dummy KV.
+            qo = torch.zeros(bs + 1, dtype=torch.int32)
+            qo[1:B + 1] = row_totals_cpu.to(torch.int32).cumsum(0)
+            if bs > B:
+                qo[B + 1:] = qo[B] + torch.arange(
+                    1, bs - B + 1, dtype=torch.int32) * self.MQ
+        else:
+            qo = self.bufs[bs]["plan_qo"]
         self.stage1[bs].plan(
-            self.bufs[bs]["plan_qo"], kv_indptr, kv_indices, lpl.to(torch.int32),
+            qo, kv_indptr, kv_indices, lpl.to(torch.int32),
             nqo, nkv, hd, ps, causal=False, q_data_type=dt, kv_data_type=dt,
         )
         return bs
@@ -259,7 +280,7 @@ class FlashSSDGraphs:
         return out.reshape(-1, out.shape[-1])[:G]
 
     @torch.inference_mode()
-    def run_tree_step(self, B, step, input_ids, positions, parent_k):
+    def run_tree_step(self, B, step, input_ids, positions, parent_k, seq_slot=None):
         bs = self.pick_bs(B)
         b, N = self.bufs[bs], B * self.MQ
         b["tree_ids"][:N].copy_(input_ids)
@@ -268,6 +289,13 @@ class FlashSSDGraphs:
         b["tree_pos"][N:].zero_()
         b["parent_k"][:N].copy_(parent_k)
         b["parent_k"][N:].zero_()
+        if seq_slot is not None:
+            # Ledger #10 (batch_global): ragged row->seq map changes per round;
+            # the captured kernels read this buffer per element. Pad rows point
+            # at seq 0 — their outputs are discarded and their scratch rows
+            # (m >= N) are never committed.
+            b["seq_slot"][:N].copy_(seq_slot)
+            b["seq_slot"][N:].zero_()
         g, out = self.tree_graphs[(bs, step)]
         g.replay()
         # same row-vs-batch-dim trap as run_glue: flatten to rows, then slice

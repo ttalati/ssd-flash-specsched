@@ -257,6 +257,11 @@ class LLMEngine:
             if self.config.draft_async:
                 print(
                     f"[metrics] Avg Cache Hits: {sum(METRICS['cache_hits']) / len(METRICS['cache_hits']):.2f}", flush=True)
+                if METRICS.get('ngram_fills'):
+                    _nf = sum(METRICS['ngram_fills'])
+                    _nn = len(METRICS['ngram_fills'])
+                    print(f"[metrics] n-gram fills: {_nf} ({_nf/max(_nn,1):.2f}/step) — "
+                          f"counted as hits in the rate above", flush=True)
                 if METRICS.get('fork_rounds'):
                     _fr = sum(METRICS['fork_rounds'])
                     _fw = sum(METRICS.get('fork_wins', [0]))
@@ -311,6 +316,7 @@ class LLMEngine:
                     verbose=config.verbose,
                     metrics=METRICS,
                     tree_w=(config.tree_w if config.dynamic_mode == "tree_reject" else None),
+                    ngram_fallback=(config.ngram_fallback and not config.jit_speculate),
                 )
             else:
                 speculator = SpeculatorSync(

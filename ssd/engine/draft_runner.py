@@ -59,7 +59,15 @@ class DraftRunner(ModelRunner):
             # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
             self.spec_sched = None
             _dyn = getattr(self.config, 'dynamic_mode', 'none')
-            if _dyn in ('intra_seq', 'tree_beam', 'tree_reject'):
+            if _dyn == 'batch_global':
+                # Ledger #10: ragged rows ride the flash path only; the stage-1
+                # plan needs host-side row totals, staged via pinned D2H.
+                assert getattr(self.config, 'flash_ssd', False), \
+                    "batch_global requires --flash-ssd (ragged tree rows)"
+                self._bg_row_totals_pin = torch.empty(
+                    self.config.max_num_seqs, dtype=torch.int64, pin_memory=True)
+                self._bg_row_totals_ev = torch.cuda.Event()
+            if _dyn in ('intra_seq', 'tree_beam', 'tree_reject', 'batch_global'):
                 self.spec_sched = SpecSchedAllocator(
                     max_seqs=4096,
                     K=self.config.speculate_k,
@@ -465,6 +473,7 @@ class DraftRunner(ModelRunner):
         reset_context()
         self._jit_graph = g
 
+    @torch.inference_mode()
     def _run_jit_decode_graph(self, input_ids, positions, slot_map, context_lens, dbt):
         """Replay the jit decode graph for B <= max_num_seqs rows (pads are
         slot -1 / page 0, outputs sliced away). Returns logits [B, V]."""
@@ -1030,11 +1039,39 @@ class DraftRunner(ModelRunner):
             # allocate from the same full-V lse as the gains (one pass), and
             # fork_idx is the fork helper's topk — both were separate full-V
             # passes before. Sync-free: no .item()/.max() on this path.
-            counts_b, _, _fork_idx = self.spec_sched.allocate(
+            counts_b, _bypass, _fork_idx = self.spec_sched.allocate(
                 glue_decode_logits, gd_for_fork, None,
                 partial_tree_decode_args["seq_ids"])
-            # Recompute outcome indices / rope positions from this allocation.
-            _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
+            if self.spec_sched.mode == "batch_global":
+                # Ledger #10: ragged rows. Row b holds counts_b[b].sum() tree
+                # rows (bypassed rows hold 0); the BATCH total is exactly
+                # B*MQ_LEN, so N, graph shapes and the scratchpad layout are
+                # unchanged. output_size keeps repeat_interleave sync-free.
+                MQ = self.config.MQ_LEN
+                row_totals = counts_b.sum(dim=1)                       # [B]
+                _pre_b_flat = torch.repeat_interleave(
+                    torch.arange(B, device=self.device, dtype=torch.int64),
+                    row_totals, output_size=B * MQ)
+                _pre_j_idx_flat = torch.repeat_interleave(
+                    self._arange_kp1.repeat(B), counts_b.reshape(-1),
+                    output_size=B * MQ)
+                # Within-row slot index (vanilla paged slots only; the flash
+                # path ignores it but the compiled step prep still wants it).
+                row_offsets = row_totals.cumsum(0) - row_totals
+                _pre_fkp1_flat = (torch.arange(B * MQ, device=self.device, dtype=torch.int64)
+                                  - torch.repeat_interleave(row_offsets, row_totals,
+                                                            output_size=B * MQ))
+                _pre_positions = (partial_tree_decode_args["num_tokens"][_pre_b_flat]
+                                  - 1 + pos_offset) + (K + 1) + _pre_fkp1_flat
+                _pre_seq_ids_expanded = partial_tree_decode_args["seq_ids"][_pre_b_flat]
+                _pre_temperatures = partial_tree_decode_args["temperatures"][_pre_b_flat]
+                # Stage-1 ragged plan needs per-row totals host-side; start the
+                # D2H early and consume it at plan time (see _plan_flash_ssd_stage1).
+                self._bg_row_totals_pin.copy_(row_totals, non_blocking=True)
+                self._bg_row_totals_ev.record()
+            else:
+                # Recompute outcome indices / rope positions from this allocation.
+                _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
             _pre_rope_positions = (partial_tree_decode_args["num_tokens"][_pre_b_flat] - 1 + pos_offset) + _pre_j_idx_flat + 1
             if self.spec_sched.mode in ("tree_beam", "tree_reject"):
                 # Pillar 3: converted outcomes spend ranks >=2 as a beam under
@@ -1100,6 +1137,8 @@ class DraftRunner(ModelRunner):
             tokenizer=self.tokenizer,
             counts_b=counts_b,
             fork_topk_idx=_fork_idx,
+            ragged=(getattr(self, 'spec_sched', None) is not None
+                    and self.spec_sched.mode == "batch_global"),
         ).view(-1)
         if self._beam_rank_flat is not None:
             # Beam members share candidate 0's root token (and thus its cache
@@ -1129,8 +1168,16 @@ class DraftRunner(ModelRunner):
         # per-step context. No masks, no per-step replan, no paged tree writes.
         tree_decode_args["flash_fssd"] = None
         if self.flash_ssd_pad is not None:
+            _bg_totals = None
+            if (getattr(self, 'spec_sched', None) is not None
+                    and self.spec_sched.mode == "batch_global"):
+                # Consume the early D2H of this round's row totals (ledger
+                # #10): the stage-1 plan is host-side and needs the ragged
+                # per-request query counts.
+                self._bg_row_totals_ev.synchronize()
+                _bg_totals = self._bg_row_totals_pin[:B]
             self._plan_flash_ssd_stage1(
-                partial_tree_decode_args["num_tokens"], dbt, B)
+                partial_tree_decode_args["num_tokens"], dbt, B, row_totals_cpu=_bg_totals)
             tree_decode_args["flash_fssd"] = FlashSSDPayload(
                 mode="tree",
                 scratchpad=self.flash_ssd_pad,
@@ -1140,16 +1187,18 @@ class DraftRunner(ModelRunner):
             )
         return tree_decode_args
 
-    def _plan_flash_ssd_stage1(self, num_tokens, dbt, B):
+    def _plan_flash_ssd_stage1(self, num_tokens, dbt, B, row_totals_cpu=None):
         """Plan the ragged prefix attention for all of this round's draft steps.
 
-        Queries: MQ_LEN branches per sequence. KV: the verified prefix only
+        Queries: MQ_LEN branches per sequence (or ragged per-request counts in
+        batch_global, via row_totals_cpu). KV: the verified prefix only
         ([0 .. num_tokens-2]); glue and branch history are served by the fused
         Stage 2+3 kernel, so causal=False and no custom mask.
         """
         if self.flash_graphs is not None:
             # graph-mode wrapper with fixed buffers; replayed by the step graphs
-            self.flash_graphs.plan_stage1_round(B, num_tokens, dbt)
+            self.flash_graphs.plan_stage1_round(B, num_tokens, dbt,
+                                                row_totals_cpu=row_totals_cpu)
             return
         pos_offset = -1 if self.config.use_eagle else 0
         prefix_lens = (num_tokens + pos_offset - 1).to(torch.int32)
@@ -1161,7 +1210,12 @@ class DraftRunner(ModelRunner):
         kv_lpl = prefix_lens % self.block_size
         kv_lpl = torch.where(kv_lpl == 0,
                              torch.full_like(kv_lpl, self.block_size), kv_lpl)
-        cu_q = torch.arange(B + 1, device=self.device, dtype=torch.int32) * self.config.MQ_LEN
+        if row_totals_cpu is not None:
+            cu_q = torch.zeros(B + 1, dtype=torch.int32)
+            cu_q[1:] = row_totals_cpu.to(torch.int32).cumsum(0)
+            cu_q = cu_q.to(self.device)
+        else:
+            cu_q = torch.arange(B + 1, device=self.device, dtype=torch.int32) * self.config.MQ_LEN
         self.only_prefill_wrapper.plan(
             cu_q,
             kv_indptr,
@@ -1204,7 +1258,7 @@ class DraftRunner(ModelRunner):
             B = payload["metadata_ints"][0]
             logits = self.flash_graphs.run_tree_step(
                 B, depth, current_input_ids, step_rope_positions[depth],
-                fssd.parent_k)
+                fssd.parent_k, seq_slot=fssd.seq_slot)
         else:
             if fssd is not None:
                 # Flash-SSD eager: KV goes to the scratchpad (no slot mapping),
@@ -1309,7 +1363,13 @@ class DraftRunner(ModelRunner):
         rec_flat = payload["rec_flat"].to(torch.int64)
 
         counts_b = payload.get("counts_b")
-        if counts_b is not None:
+        if counts_b is not None and self.config.dynamic_mode == "batch_global":
+            # Ledger #10 ragged rows: outcome index per flat row, sync-free.
+            B_pop = counts_b.shape[0]
+            k_flat = torch.repeat_interleave(
+                self._arange_kp1.repeat(B_pop), counts_b.reshape(-1),
+                output_size=B_pop * self.config.MQ_LEN)
+        elif counts_b is not None:
             k_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
         else:
             k_flat = torch.cat([self._fan_idx_hit if hit else self._fan_idx_miss for hit in payload["cache_hits_list"]])

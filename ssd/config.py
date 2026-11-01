@@ -95,11 +95,13 @@ class Config:
                     assert self.tree_w >= 2, \
                         "tree_reject needs tree_w >= 2 (1 spine + >=1 beam path)"
                 if self.dynamic_mode == "batch_global":
-                    raise NotImplementedError(
-                        "dynamic_mode=batch_global requires the Flash-SSD ragged "
-                        "Stage-1 path (per-request budgets change row counts); the allocator "
-                        "itself is implemented and tested (ssd/engine/spec_sched.py). "
-                        "Use dynamic_mode=intra_seq for now.")
+                    # Ledger #10: ragged tree rows ride the Flash-SSD path
+                    # (flat row/seq_slot addressing; stage-1 forced to the
+                    # FlashInfer wrapper with a ragged qo_indptr).
+                    assert self.flash_ssd, \
+                        "dynamic_mode=batch_global requires --flash-ssd (ragged tree rows)"
+                    assert not self.use_eagle, \
+                        "batch_global v1 is non-EAGLE only (rides the flash path)"
                 if self.flash_ssd:
                     assert not self.use_eagle, \
                         "flash_ssd v1 supports non-EAGLE drafts only (AUDIT D2: EAGLE " \

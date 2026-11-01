@@ -23,7 +23,31 @@ def make_glue_decode_input_ids(
     
     return out 
 
-def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor, cache_hits: torch.Tensor, returned_tokens: torch.Tensor, tokenizer: AutoTokenizer, counts_b: torch.Tensor | None = None, fork_topk_idx: torch.Tensor | None = None):
+def ngram_lookup_fill(token_ids: list[int], K: int, ngram: int = 3,
+                      window: int = 2048) -> list[int] | None:
+    """Prompt-lookup speculation for cache misses (ledger #10; the paper's own
+    suggested non-neural backup). Finds the most recent earlier occurrence of
+    the sequence's final `ngram` tokens within the trailing `window` and
+    returns the K tokens that followed it (repeat-padded near the end).
+    Deterministic proposal => the caller ships one-hot q (AUDIT D4) so the
+    ratio rule stays exactly lossless. Returns None when no match."""
+    n = len(token_ids)
+    if n < ngram + 1:
+        return None
+    tail = token_ids[-ngram:]
+    lo = max(0, n - window)
+    for i in range(n - ngram - 1, lo - 1, -1):
+        if token_ids[i:i + ngram] == tail:
+            cont = list(token_ids[i + ngram: i + ngram + K])
+            if not cont:
+                return None
+            while len(cont) < K:
+                cont.append(cont[-1])
+            return cont
+    return None
+
+
+def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor, cache_hits: torch.Tensor, returned_tokens: torch.Tensor, tokenizer: AutoTokenizer, counts_b: torch.Tensor | None = None, fork_topk_idx: torch.Tensor | None = None, ragged: bool = False):
     """
     logits: Float[Tensor] of shape [B, K+1, V]
     fan_out_list: list[int] of length K+1 with per-position topk, or int to use for all positions
@@ -51,10 +75,16 @@ def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor,
         # SpecSched++ fast path: reuse the allocator's sorted candidates.
         # counts_b[b, k] <= f_max by construction (each k-block holds f_max
         # candidates), so the mask never requests more than is available.
+        # masked_select is row-major, so the flat order is (b, k, rank) —
+        # exactly tree-row order, for uniform AND ragged (batch_global) rows.
         k_lim = fork_topk_idx.shape[-1]
         ar = torch.arange(k_lim, device=logits.device)
         mask = ar.view(1, 1, -1) < counts_b.view(B, K + 1, 1)
-        idxs_flat = fork_topk_idx.masked_select(mask).view(B, -1)
+        idxs_sel = fork_topk_idx.masked_select(mask)
+        if ragged:
+            # batch_global: per-row totals vary (batch total fixed) — return flat.
+            return idxs_sel
+        idxs_flat = idxs_sel.view(B, -1)
         assert idxs_flat.shape == (B, sum(fan_out_list)), f"idxs_flat should be (B, MQ_LEN), got {idxs_flat.shape}"
         return idxs_flat
 
