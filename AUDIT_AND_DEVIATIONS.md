@@ -309,5 +309,15 @@ the forward cost is near-flat — measured numbers go in OPTIMIZATIONS.md.
   paper's Qwen ratios (~2.3×); absolute tok/s will be lower. A slower verifier
   (TP=2 A100 vs TP=4 H100) *lowers* T_p (draft time relative to verify), which per
   Theorem 7 slightly favors SSD — don't be surprised if ratios look a bit better.
-- Ablation ladder (5 configs, as blueprint §8): vanilla → +Flash-SSD kernel →
-  +SpecSched++ intra-seq → +batch-global+n-gram → +tree-beam (T=0 only, per D3).
+- Ablation ladder (as blueprint §8): vanilla → +Flash-SSD kernel →
+  +SpecSched++ intra-seq → +batch-global+n-gram → +tree modes (A per D3 /
+  B per D11, reported win or loss).
+- BASELINE RULE (user-set, 2026-11-01): every headline/showcase table carries
+  BOTH static baselines — (a) constant-F, the authors' released-code default,
+  and (b) the best Thm-12 geometric list at the same budget, the paper's
+  theoretical static optimum. Measured so far (K=6, T=0, B=8, 32k): geometric
+  never beats constant (flash 669.6-675.6 vs 681.1; vanilla flat at 553.4-.6),
+  so reporting both shows we beat the theory-optimal static AND that the
+  theory-optimal static underperforms the shipped default (power-law hit-curve
+  assumption, Def 11, doesn't hold). Replicate the geometric rows at the final
+  grid's headline cells (K=4; T=0.7; 131k instrument) before printing.
