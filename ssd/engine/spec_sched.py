@@ -1,0 +1,368 @@
+"""SpecSched++: two-level, GPU-native, non-stationary dynamic fan-out allocator.
+
+Replaces the static ``config.fan_out_list`` with a per-round, per-request,
+per-position allocation of bonus-token branches, computed entirely on the draft
+GPU from tensors that are already resident (glue logits, sampled-token
+confidences, verifier feedback carried in the spec-request handshake).
+
+Math summary (audited against the Saguaro paper, see AUDIT_AND_DEVIATIONS.md):
+  - Per-token acceptance prior alpha_hat_{i,j} = clip(gamma_i * c_{i,j}, lo, hi)
+    where c_{i,j} is the draft's live confidence in its j-th sampled token and
+    gamma_i = alpha_bar_i / mean_j(c_{i,j}) calibrates it to the request's
+    historical per-token acceptance rate alpha_bar_i.
+    DEVIATION D1: alpha_bar_i is a ratio of numerator/denominator EMAs over
+    (k_accepted, tokens_attempted=min(k+1, K)) — NOT an EMA of k/K, which lives
+    on a different scale than per-token acceptance and systematically deflates
+    the prior (E[k/K] ~= 0.70 when true per-token alpha = 0.9 at K = 6).
+  - Stopping distribution over verification outcomes k in {0..K}:
+      P_i(k) = (1 - alpha_hat_{i,k+1}) * prod_{j<=k} alpha_hat_{i,j}   (k < K)
+      P_i(K) = prod_{j<=K} alpha_hat_{i,j}
+    which telescopes to exactly 1.
+  - Branch hit curve: candidate m at position k has marginal gain
+      G[i,k,m] = P_i(k) * g_{i,k}(m),
+    where g_{i,k}(m) is the m-th largest masked, renormalized draft probability
+    at glue position k (optionally blended with an offline rank-CDF table that
+    must be isotonically non-increasing in m). g is non-increasing in m, so the
+    per-request hit curve (cumsum of sorted gains) is concave and greedy
+    selection by topk is EXACTLY optimal.
+  - Level 1 (intra_seq): one topk over [B, (K+1)*F_max] grabs the mq_len best
+    marginals per request — exact integer allocation.
+  - Level 2 (batch_global): request budgets maximize sum_i log(eps + P_hit_i(b))
+    s.t. sum_i b_i = B_draft. log of a concave increasing curve is concave, so
+    the per-branch log-marginals are decreasing and one global topk is exact.
+
+Losslessness notes:
+  - The rejected token s_{i,k+1} is masked from candidates at positions k < K
+    (its residual probability is exactly 0); at k = K all tokens are eligible.
+    The repo's fork helper already enforces this; the gain model must match it.
+  - DEVIATION D4: n-gram fallback tokens must be declared to the verifier with
+    one-hot q logits (see ``ngram_lookup`` docstring) to stay lossless at T > 0.
+"""
+
+from __future__ import annotations
+
+import torch
+
+ALPHA_CLIP_LO = 0.01
+ALPHA_CLIP_HI = 0.999
+EPS_LOG = 1e-4
+
+
+@torch.inference_mode()
+def _row_repeat_index(counts: torch.Tensor, out_len: int) -> torch.Tensor:
+    """Per-row repeat_interleave(arange(K+1), counts[b]) without a Python loop.
+
+    counts: [B, K+1] int64, each row summing to out_len.
+    Returns [B, out_len] int64: for each row, position q maps to the outcome
+    index k whose block of counts[b, k] slots contains q.
+    """
+    csum = counts.cumsum(dim=1)  # [B, K+1]
+    q = torch.arange(out_len, device=counts.device)  # [out_len]
+    # row_idx[b, q] = number of cumsum entries <= q  == searchsorted(csum, q, right)
+    q = q.unsqueeze(0).expand(counts.shape[0], out_len).contiguous()
+    return torch.searchsorted(csum, q, right=True)
+
+
+class SpecSchedAllocator:
+    """Two-level exact vectorized allocator. All state and compute on-device.
+
+    Modes:
+      - "intra_seq":     fixed budget per request (mq_len), dynamic over k.
+      - "batch_global":  fixed total budget (B * mq_len), dynamic over (i, k),
+                         with low-acceptance bypass (budget 0 + n-gram fill).
+    Both keep sum of each row's counts static-shaped for the NCCL protocol and
+    scratch buffers; batch_global rows may sum to anything in [0, F_max*(K+1)]
+    while the batch total is exactly B * mq_len.
+    """
+
+    def __init__(
+        self,
+        max_seqs: int,
+        K: int,
+        mq_len: int,
+        device: torch.device,
+        mode: str = "intra_seq",
+        f_max: int = 8,
+        bypass_threshold: float = 0.25,
+        warmup_rounds: int = 3,
+        beta_warmup: float = 0.3,
+        beta_steady: float = 0.85,
+        cdf_table: torch.Tensor | None = None,
+        cdf_blend: float = 0.5,
+        cold_start_alpha: float = 0.7,
+    ):
+        assert mode in ("intra_seq", "batch_global"), f"unknown mode {mode}"
+        assert 1 <= mq_len <= f_max * (K + 1), (
+            f"mq_len={mq_len} cannot exceed f_max*(K+1)={f_max * (K + 1)}"
+        )
+        self.K = K
+        self.mq_len = mq_len  # per-request budget (and per-request row length)
+        self.mode = mode
+        self.f_max = min(f_max, mq_len)
+        self.device = device
+        self.bypass_threshold = bypass_threshold
+        self.warmup_rounds = warmup_rounds
+        self.beta_warmup = beta_warmup
+        self.beta_steady = beta_steady
+        self.cdf_blend = cdf_blend
+        self.cold_start_alpha = cold_start_alpha
+
+        if cdf_table is not None:
+            # [num_entropy_bins, F_max] empirical rank-CDF. DEVIATION D9: project
+            # isotonically so increments are non-increasing in F — concavity of
+            # the blended h is what makes greedy/topk exact.
+            cdf_table = self._isotonic_concave(cdf_table.to(device))
+        self.cdf_table = cdf_table
+
+        # Per-sequence-slot acceptance state, keyed by seq_id % max_seqs slot.
+        self.max_seqs = max_seqs
+        self._ema_num = torch.full((max_seqs,), cold_start_alpha, device=device)
+        self._ema_den = torch.ones(max_seqs, device=device)
+        self._rounds = torch.zeros(max_seqs, dtype=torch.int64, device=device)
+
+    # ------------------------------------------------------------------ state
+
+    @staticmethod
+    def _isotonic_concave(table: torch.Tensor) -> torch.Tensor:
+        """Force non-increasing increments along the last dim (keeps monotone)."""
+        inc = torch.diff(table, dim=-1, prepend=torch.zeros_like(table[..., :1]))
+        inc = torch.cummin(inc.clamp(min=0.0), dim=-1).values
+        return inc.cumsum(dim=-1)
+
+    def reset_slot(self, slots: torch.Tensor):
+        self._ema_num[slots] = self.cold_start_alpha
+        self._ema_den[slots] = 1.0
+        self._rounds[slots] = 0
+
+    @torch.inference_mode()
+    def update_acceptance(self, seq_ids: torch.Tensor, k_accepted: torch.Tensor):
+        """Update per-token acceptance EMAs from verifier feedback.
+
+        k_accepted: number of draft tokens the verifier accepted this round, in
+        [0, K]. The round exposed min(k_accepted + 1, K) Bernoulli trials
+        (k acceptances then one rejection, unless all K were accepted).
+        """
+        slots = seq_ids.long() % self.max_seqs
+        k = k_accepted.to(self._ema_num.dtype).clamp_(0, self.K)
+        attempted = torch.clamp(k + 1.0, max=float(self.K))
+        beta = torch.where(
+            self._rounds[slots] < self.warmup_rounds,
+            torch.full_like(k, self.beta_warmup),
+            torch.full_like(k, self.beta_steady),
+        )
+        self._ema_num[slots] = beta * self._ema_num[slots] + (1 - beta) * k
+        self._ema_den[slots] = beta * self._ema_den[slots] + (1 - beta) * attempted
+        self._rounds[slots] += 1
+
+    def alpha_bar(self, seq_ids: torch.Tensor) -> torch.Tensor:
+        slots = seq_ids.long() % self.max_seqs
+        return (self._ema_num[slots] / self._ema_den[slots]).clamp(
+            ALPHA_CLIP_LO, ALPHA_CLIP_HI
+        )
+
+    # ------------------------------------------------------------ probability
+
+    @torch.inference_mode()
+    def stopping_distribution(
+        self, alpha_hat: torch.Tensor
+    ) -> torch.Tensor:
+        """alpha_hat: [B, K] per-token acceptance priors -> P [B, K+1].
+
+        P[:, k] = (1 - a_{k+1}) * prod_{j<=k} a_j for k < K; P[:, K] = prod a_j.
+        Telescopes to exactly 1 per row.
+        """
+        B, K = alpha_hat.shape
+        assert K == self.K
+        cum = torch.cumprod(alpha_hat, dim=1)  # [B, K], prod_{j<=k}
+        ones = torch.ones(B, 1, device=alpha_hat.device, dtype=alpha_hat.dtype)
+        cum_incl0 = torch.cat([ones, cum], dim=1)  # [B, K+1], prod_{j<=k}, k=0..K
+        stop = cum_incl0[:, :-1] * (1.0 - alpha_hat)  # k = 0..K-1
+        return torch.cat([stop, cum_incl0[:, -1:]], dim=1)  # [B, K+1]
+
+    @torch.inference_mode()
+    def calibrated_alpha(
+        self, token_confidences: torch.Tensor, seq_ids: torch.Tensor
+    ) -> torch.Tensor:
+        """token_confidences: [B, K] draft probability of each sampled token."""
+        abar = self.alpha_bar(seq_ids)  # [B]
+        mean_c = token_confidences.mean(dim=1).clamp_min(1e-6)  # [B]
+        gamma = (abar / mean_c).unsqueeze(1)  # [B, 1]
+        return (gamma * token_confidences).clamp(ALPHA_CLIP_LO, ALPHA_CLIP_HI)
+
+    @torch.inference_mode()
+    def candidate_gains(
+        self,
+        glue_logits: torch.Tensor,  # [B, K+1, V] logits after each glue token
+        returned_tokens: torch.Tensor,  # [B, K+1] (recovery + K sampled tokens)
+    ) -> torch.Tensor:
+        """Per-candidate conditional hit gains g[i, k, m], sorted desc in m.
+
+        Masks the would-be-rejected token s_{i,k+1} at positions k < K (residual
+        probability is exactly 0 there) — mirrors the fork helper's masking so
+        the gain model scores the same candidate set that gets cached.
+        Returns [B, K+1, f_max], non-increasing in m (=> concave hit curves).
+        """
+        logits = glue_logits.float().clone()
+        logits[:, :-1, :] = logits[:, :-1, :].scatter(
+            dim=2,
+            index=returned_tokens[:, 1:].unsqueeze(2),
+            value=float("-inf"),
+        )
+        # Normalized top-f_max probability mass of the masked distribution.
+        topv, _ = torch.topk(logits, self.f_max, dim=-1)  # [B, K+1, f_max]
+        lse = torch.logsumexp(logits, dim=-1, keepdim=True)  # [B, K+1, 1]
+        live = torch.exp(topv - lse)  # sorted desc => non-increasing in m
+
+        if self.cdf_table is None:
+            return live
+
+        # Blend with offline rank-CDF table indexed by step entropy bin.
+        probs = torch.exp(logits - lse)
+        ent = -(probs * torch.where(probs > 0, probs.log(), probs)).sum(-1)
+        nbins = self.cdf_table.shape[0]
+        bins = (ent / (ent.max().clamp_min(1e-6)) * (nbins - 1)).long().clamp(0, nbins - 1)
+        table_h = self.cdf_table[bins][..., : self.f_max]  # [B, K+1, f_max] CDF
+        table_g = torch.diff(
+            table_h, dim=-1, prepend=torch.zeros_like(table_h[..., :1])
+        )
+        return self.cdf_blend * table_g + (1 - self.cdf_blend) * live
+
+    # -------------------------------------------------------------- allocation
+
+    @torch.inference_mode()
+    def allocate(
+        self,
+        glue_logits: torch.Tensor,  # [B, K+1, V]
+        returned_tokens: torch.Tensor,  # [B, K+1]
+        token_confidences: torch.Tensor,  # [B, K]
+        seq_ids: torch.Tensor,  # [B]
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Compute this round's fan-out.
+
+        Returns (counts, bypass):
+          counts: [B, K+1] int64 branches per outcome position. In intra_seq
+                  mode every row sums to mq_len. In batch_global mode the batch
+                  total sums to B * mq_len and bypassed rows sum to 0.
+          bypass: [B] bool — rows that should be filled by n-gram fallback.
+        """
+        B = glue_logits.shape[0]
+        Kp1 = self.K + 1
+
+        alpha_hat = self.calibrated_alpha(token_confidences, seq_ids)  # [B, K]
+        P = self.stopping_distribution(alpha_hat)  # [B, K+1]
+        g = self.candidate_gains(glue_logits, returned_tokens)  # [B, K+1, f_max]
+        G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * self.f_max)
+
+        if self.mode == "intra_seq":
+            counts = self._level1_counts(G, torch.full((B,), self.mq_len,
+                                                       dtype=torch.int64,
+                                                       device=G.device))
+            bypass = torch.zeros(B, dtype=torch.bool, device=G.device)
+            return counts, bypass
+
+        # batch_global: Level 1 curves + Level 2 log-utility knapsack.
+        bypass = self.alpha_bar(seq_ids) < self.bypass_threshold  # [B]
+        B_draft = B * self.mq_len
+        b_cap = min(self.f_max * Kp1, B_draft)
+
+        vals, _ = torch.sort(G, dim=1, descending=True)  # [B, (K+1)*f_max]
+        vals = vals[:, :b_cap]
+        hit_curve = EPS_LOG + torch.cumsum(vals, dim=1)  # [B, b_cap], concave
+        log_curve = torch.log(
+            torch.cat([torch.full((B, 1), EPS_LOG, device=G.device), hit_curve], dim=1)
+        )  # [B, b_cap+1], log_curve[:, b] at budget b
+        delta_log = torch.diff(log_curve, dim=1)  # [B, b_cap], decreasing in b
+        delta_log = delta_log.masked_fill(bypass.unsqueeze(1), float("-inf"))
+
+        k_total = min(B_draft, int((~bypass).sum().item()) * b_cap)
+        budgets = torch.zeros(B, dtype=torch.int64, device=G.device)
+        if k_total > 0:
+            _, flat_idx = torch.topk(delta_log.reshape(-1), k=k_total)
+            budgets.scatter_add_(
+                0, flat_idx // b_cap, torch.ones_like(flat_idx, dtype=torch.int64)
+            )
+        counts = self._level1_counts(G, budgets)
+        return counts, bypass
+
+    @torch.inference_mode()
+    def _level1_counts(self, G: torch.Tensor, budgets: torch.Tensor) -> torch.Tensor:
+        """Exact per-request allocation of `budgets[i]` branches by marginal gain.
+
+        G: [B, (K+1)*f_max] flattened marginal gains; within each k-block gains
+        are non-increasing in m, so taking the top-b entries per row yields a
+        valid (prefix-closed) allocation. Returns counts [B, K+1].
+        """
+        B = G.shape[0]
+        Kp1 = self.K + 1
+        b_max = int(budgets.max().item()) if budgets.numel() else 0
+        counts = torch.zeros(B, Kp1, dtype=torch.int64, device=G.device)
+        if b_max == 0:
+            return counts
+        _, idx = torch.topk(G, k=min(b_max, G.shape[1]), dim=1)  # [B, b_max]
+        keep = (
+            torch.arange(idx.shape[1], device=G.device).unsqueeze(0)
+            < budgets.unsqueeze(1)
+        )
+        k_of_idx = idx // self.f_max  # outcome position of each selected branch
+        ones = torch.ones_like(k_of_idx)
+        counts.scatter_add_(1, k_of_idx.masked_fill(~keep, 0),
+                            ones.masked_fill(~keep, 0))
+        return counts
+
+
+@torch.inference_mode()
+def ngram_lookup(
+    token_ids: torch.Tensor,  # [B, L] verified token history (left-aligned)
+    lens: torch.Tensor,  # [B] valid lengths
+    suffix_last: torch.Tensor,  # [B] the newly verified bonus token t*
+    K: int,
+    max_n: int = 4,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Zero-stall n-gram prompt-lookup fallback (vectorized, draft GPU).
+
+    Finds the longest n-gram (n in {max_n..1}) equal to the history suffix
+    ending at t*, earlier in the history, and copies the following K tokens.
+    Returns (tokens [B, K], found [B] bool). Rows with found=False should keep
+    whatever other fallback the caller uses.
+
+    Losslessness (DEVIATION D4): tokens produced here are a DETERMINISTIC
+    proposal, so the verifier must treat q as one-hot at these tokens — then
+    acceptance prob is min(1, p(s)/1) = p(s) and the residual is p with s
+    masked, which composes to exactly p_target. Callers must emit one-hot
+    q-logits for n-gram-filled rows (greedy/T=0 ignores q entirely).
+    """
+    B, L = token_ids.shape
+    device = token_ids.device
+    out = torch.zeros(B, K, dtype=token_ids.dtype, device=device)
+    found = torch.zeros(B, dtype=torch.bool, device=device)
+
+    # Append t* logically: history_b = token_ids[b, :lens[b]] + [t*_b].
+    hist = torch.cat([token_ids, torch.zeros(B, 1, dtype=token_ids.dtype, device=device)], dim=1)
+    hist[torch.arange(B, device=device), lens] = suffix_last
+    hlens = lens + 1
+
+    for n in range(max_n, 0, -1):
+        todo = (~found) & (hlens >= n + 1)
+        if not todo.any():
+            continue
+        rows = todo.nonzero(as_tuple=True)[0]
+        for b in rows.tolist():  # bounded loop; B is small and this is the slow-path
+            hl = int(hlens[b])
+            h = hist[b, :hl]
+            pat = h[hl - n:]
+            # candidate start positions strictly before the suffix occurrence
+            starts = torch.arange(0, hl - n, device=device)
+            if starts.numel() == 0:
+                continue
+            windows = h.unfold(0, n, 1)[: hl - n]  # [hl-n, n]
+            match = (windows == pat.unsqueeze(0)).all(dim=1)
+            if match.any():
+                # latest match wins (most recent context)
+                s = int(match.nonzero(as_tuple=True)[0][-1]) + n
+                take = min(K, hl - s)
+                if take > 0:
+                    out[b, :take] = h[s: s + take]
+                    if take < K:
+                        out[b, take:] = h[hl - 1]  # pad with last token
+                    found[b] = True
+    return out, found

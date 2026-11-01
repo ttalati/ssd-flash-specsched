@@ -30,8 +30,14 @@ class Config:
     async_fan_out: int = 3
     fan_out_list: list[int] | None = None
     fan_out_list_miss: list[int] | None = None
-    sampler_x: float | None = None 
-    jit_speculate: bool = False 
+    sampler_x: float | None = None
+    jit_speculate: bool = False
+
+    # SpecSched++ / Flash-SSD (see AUDIT_AND_DEVIATIONS.md)
+    dynamic_mode: str = "none"  # none | intra_seq | batch_global | tree_beam
+    f_max: int = 8              # max branches per (request, outcome position)
+    ngram_fallback: bool = False
+    flash_ssd: bool = False
 
     # eagle3
     use_eagle: bool = False 
@@ -66,8 +72,24 @@ class Config:
                     self.fan_out_list = [self.async_fan_out] * (self.speculate_k + 1)
                     self.MQ_LEN = sum(self.fan_out_list)
                 if self.fan_out_list_miss is None:
-                    self.fan_out_list_miss = self.fan_out_list 
+                    self.fan_out_list_miss = self.fan_out_list
                 assert sum(self.fan_out_list_miss) == sum(self.fan_out_list), "ERROR in Config: fan_out_list_miss must be the same as fan_out_list"
+                assert self.dynamic_mode in ("none", "intra_seq", "batch_global", "tree_beam"), \
+                    f"ERROR in Config: unknown dynamic_mode {self.dynamic_mode}"
+                if self.dynamic_mode in ("batch_global", "tree_beam"):
+                    raise NotImplementedError(
+                        f"dynamic_mode={self.dynamic_mode} requires the Flash-SSD ragged "
+                        "Stage-1 path (per-request budgets change row counts); the allocator "
+                        "itself is implemented and tested (ssd/engine/spec_sched.py). "
+                        "Use dynamic_mode=intra_seq for now. tree_beam is additionally "
+                        "gated to temperature==0 requests (AUDIT_AND_DEVIATIONS.md D3).")
+                if self.flash_ssd:
+                    raise NotImplementedError(
+                        "flash_ssd=True: the Stage 2+3 Triton kernel, LSE merge, and "
+                        "scratchpad live in ssd/engine/flash_ssd_attn.py with GPU unit "
+                        "tests (tests/test_flash_ssd_attn.py), but the draft tree-decode "
+                        "rewiring must be validated on an A100 box first — do that before "
+                        "flipping this on (AUDIT_AND_DEVIATIONS.md D7/D8).")
                 
         if self.use_eagle:
             if self.eagle_layers is None:

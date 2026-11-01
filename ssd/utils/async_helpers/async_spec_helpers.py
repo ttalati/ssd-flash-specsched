@@ -23,10 +23,12 @@ def make_glue_decode_input_ids(
     
     return out 
 
-def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor, cache_hits: torch.Tensor, returned_tokens: torch.Tensor, tokenizer: AutoTokenizer):
+def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor, cache_hits: torch.Tensor, returned_tokens: torch.Tensor, tokenizer: AutoTokenizer, counts_b: torch.Tensor | None = None):
     """
     logits: Float[Tensor] of shape [B, K+1, V]
     fan_out_list: list[int] of length K+1 with per-position topk, or int to use for all positions
+    counts_b: optional [B, K+1] int64 per-round dynamic fan-out (SpecSched++),
+        each row summing to config.MQ_LEN; overrides the static hit/miss lists.
 
     Returns:
         idxs: [B, sum(fan_out_list)]
@@ -51,18 +53,23 @@ def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor,
     )
     
     # Compute top-k once at max fanout, then mask per row/position
-    k_max = max(max(fan_out_list), max(fan_out_list_miss))
-    _, topk_idx = torch.topk(logits, k_max, dim=-1)  # [B, K+1, k_max]
-    
-    # Build per-b, per-(K+1) counts depending on cache_hits
-    hit_counts = torch.as_tensor(
-        fan_out_list, device=logits.device, dtype=torch.int64)           # [K+1]
-    miss_counts = torch.as_tensor(
-        fan_out_list_miss, device=logits.device, dtype=torch.int64)     # [K+1]
-    ch_bool = cache_hits.to(torch.bool).view(
-        B, 1)                                                # [B,1]
-    counts_b = torch.where(ch_bool, hit_counts.view(1, -1).expand(B, -1),
-                           miss_counts.view(1, -1).expand(B, -1))                                  # [B, K+1]
+    if counts_b is not None:
+        assert counts_b.shape == (B, K + 1), f"counts_b must be [B, K+1], got {counts_b.shape}"
+        k_max = int(counts_b.max().item())
+        _, topk_idx = torch.topk(logits, k_max, dim=-1)  # [B, K+1, k_max]
+    else:
+        k_max = max(max(fan_out_list), max(fan_out_list_miss))
+        _, topk_idx = torch.topk(logits, k_max, dim=-1)  # [B, K+1, k_max]
+
+        # Build per-b, per-(K+1) counts depending on cache_hits
+        hit_counts = torch.as_tensor(
+            fan_out_list, device=logits.device, dtype=torch.int64)           # [K+1]
+        miss_counts = torch.as_tensor(
+            fan_out_list_miss, device=logits.device, dtype=torch.int64)     # [K+1]
+        ch_bool = cache_hits.to(torch.bool).view(
+            B, 1)                                                # [B,1]
+        counts_b = torch.where(ch_bool, hit_counts.view(1, -1).expand(B, -1),
+                               miss_counts.view(1, -1).expand(B, -1))                                  # [B, K+1]
 
     # [k_max]
     ar = torch.arange(k_max, device=logits.device)

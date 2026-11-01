@@ -9,6 +9,7 @@ from ssd.config import Config
 from ssd.utils.context import set_context, reset_context
 from ssd.utils.async_helpers.async_spec_helpers import get_forked_recovery_tokens_from_logits, make_glue_decode_input_ids
 from ssd.utils.async_helpers.nccl_pack import recv_int64
+from ssd.engine.spec_sched import SpecSchedAllocator, _row_repeat_index
 from ssd.engine.helpers.cudagraph_helpers import flush_draft_profile
 
 PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
@@ -45,6 +46,19 @@ class DraftRunner(ModelRunner):
             self._reset_tree_cache_tensors()
             self._init_prealloc_buffers()
             self._draft_step_times = []
+            # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
+            self.spec_sched = None
+            if getattr(self.config, 'dynamic_mode', 'none') == 'intra_seq':
+                self.spec_sched = SpecSchedAllocator(
+                    max_seqs=4096,
+                    K=self.config.speculate_k,
+                    mq_len=self.config.MQ_LEN,
+                    device=self.device,
+                    mode='intra_seq',
+                    f_max=getattr(self.config, 'f_max', 8),
+                )
+                print(f'[SpecSched++] intra_seq allocator on, MQ_LEN={self.config.MQ_LEN}, '
+                      f'f_max={self.spec_sched.f_max}', flush=True)
             print(f'DraftRunner set up, starting draft_loop', flush=True)
             self.draft_loop()
 
@@ -308,6 +322,14 @@ class DraftRunner(ModelRunner):
         off += B
         assert off == fused_total
         temperatures = temps_as_int64.to(torch.int32).view(torch.float32)
+
+        # SpecSched++: cache_keys[:, 1] is this round's verified outcome index
+        # k_accepted (number of accepted draft tokens; negative on first round).
+        if getattr(self, 'spec_sched', None) is not None:
+            k_acc = cache_keys[:, 1]
+            valid = k_acc >= 0
+            if bool(valid.any()):
+                self.spec_sched.update_acceptance(cache_keys[valid, 0], k_acc[valid])
 
         target_recovery_activations = torch.zeros(
             B, 3 * self.config.d_model_target, dtype=self.hf_config.torch_dtype, device=self.device
@@ -663,29 +685,47 @@ class DraftRunner(ModelRunner):
             if glue_prenorm is not None:
                 glue_prenorm_kp1 = glue_prenorm.view(B, K + 1, -1)
 
+        # --- Fork input ids (rec + spec tokens), needed by the allocator too ---
+        if self.config.use_eagle:
+            gd_for_fork = gd_view  # [B, K+1] already computed above
+        else:
+            gd_for_fork = glue_decode_input_ids.reshape(B, K + 1)
+
+        # --- SpecSched++: this round's dynamic fan-out from live glue logits ---
+        counts_b = None
+        if getattr(self, 'spec_sched', None) is not None:
+            # c_{i,j} = p_draft(s_j): draft probability of each glue spec token
+            # (T=1 softmax as the confidence scale regardless of sampling temp).
+            spec_conf = torch.softmax(glue_decode_logits[:, :K, :].float(), dim=-1).gather(
+                2, gd_for_fork[:, 1:].unsqueeze(2)).squeeze(2)  # [B, K]
+            counts_b, _ = self.spec_sched.allocate(
+                glue_decode_logits, gd_for_fork, spec_conf,
+                partial_tree_decode_args["seq_ids"])
+            # Recompute outcome indices / rope positions from this allocation.
+            _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
+            _pre_rope_positions = (partial_tree_decode_args["num_tokens"][_pre_b_flat] - 1 + pos_offset) + _pre_j_idx_flat + 1
+        # Mask builders (eager + cudagraph paths) read this attribute per round.
+        self.config._current_counts_b = counts_b
+
         # --- Build tree hidden states from K+1 prenorms ---
         tree_hidden_states = None
         if glue_prenorm is not None:
             # Vectorized: for each (b, depth), repeat prenorm by fan_out[depth]
             # fan_out_t[depth] for hits, fan_out_t_miss[depth] for misses
-            fan_hit = self.config.fan_out_t  # [K+1]
-            fan_miss = self.config.fan_out_t_miss  # [K+1]
-            # Per-batch fan_out: [B, K+1]
-            per_batch_fan = torch.where(
-                cache_hits.bool().unsqueeze(1).expand(B, K + 1),
-                fan_hit.unsqueeze(0).expand(B, K + 1),
-                fan_miss.unsqueeze(0).expand(B, K + 1),
-            )  # [B, K+1]
+            if counts_b is not None:
+                per_batch_fan = counts_b  # [B, K+1] dynamic allocation
+            else:
+                fan_hit = self.config.fan_out_t  # [K+1]
+                fan_miss = self.config.fan_out_t_miss  # [K+1]
+                # Per-batch fan_out: [B, K+1]
+                per_batch_fan = torch.where(
+                    cache_hits.bool().unsqueeze(1).expand(B, K + 1),
+                    fan_hit.unsqueeze(0).expand(B, K + 1),
+                    fan_miss.unsqueeze(0).expand(B, K + 1),
+                )  # [B, K+1]
             reps_flat = per_batch_fan.reshape(-1)  # [B*(K+1)]
             prenorms_flat = glue_prenorm_kp1.reshape(B * (K + 1), -1)  # [B*(K+1), d]
             tree_hidden_states = torch.repeat_interleave(prenorms_flat, reps_flat, dim=0)
-
-        # --- Fork tokens from K+1 logits ---
-        # Need [B, K+1] input_ids for forking (rec + spec tokens)
-        if self.config.use_eagle:
-            gd_for_fork = gd_view  # [B, K+1] already computed above
-        else:
-            gd_for_fork = glue_decode_input_ids.reshape(B, K + 1)
 
         forked_rec_tokens = get_forked_recovery_tokens_from_logits(
             self.config,
@@ -693,6 +733,7 @@ class DraftRunner(ModelRunner):
             cache_hits,
             gd_for_fork,
             tokenizer=self.tokenizer,
+            counts_b=counts_b,
         ).view(-1)
 
         tree_decode_args = {
@@ -706,6 +747,7 @@ class DraftRunner(ModelRunner):
             "seq_ids_expanded": _pre_seq_ids_expanded,
             "cache_hits": cache_hits,
             "cache_hits_list": cache_hits_list,
+            "counts_b": counts_b,
         }
         tree_decode_args["hidden_states"] = tree_hidden_states
         return tree_decode_args
@@ -817,7 +859,11 @@ class DraftRunner(ModelRunner):
         seq_ids_expanded = payload["seq_ids_expanded"].to(torch.int64)
         rec_flat = payload["rec_flat"].to(torch.int64)
 
-        k_flat = torch.cat([self._fan_idx_hit if hit else self._fan_idx_miss for hit in payload["cache_hits_list"]])
+        counts_b = payload.get("counts_b")
+        if counts_b is not None:
+            k_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
+        else:
+            k_flat = torch.cat([self._fan_idx_hit if hit else self._fan_idx_miss for hit in payload["cache_hits_list"]])
 
         assert k_flat.shape[0] == payload["block_tables"].shape[0] * self.config.MQ_LEN, f"ERROR in _populate_tree_cache: k_flat should be {payload['block_tables'].shape[0] * self.config.MQ_LEN}, got {k_flat.shape[0]}"
         

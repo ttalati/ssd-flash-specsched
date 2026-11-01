@@ -278,6 +278,13 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
         _glue_miss = cache["glue_miss_np"]
         _rows_np = np.arange(MQ_LEN)
 
+        # SpecSched++ dynamic fan-out: this round's per-request glue staircases.
+        # One small D2H per round (counts are [B, K+1] int64); masks are rebuilt
+        # at step 0 of every round anyway, so only the glue rows change.
+        _counts_dyn = getattr(model_runner.config, '_current_counts_b', None)
+        _counts_np = _counts_dyn.cpu().numpy() if _counts_dyn is not None else None
+        _tril_np = np.tril(np.ones((K + 1, K + 1), dtype=np.uint8))
+
         cache["cpu_packed_masks"] = []
         cache["cpu_packed_indptrs"] = []
 
@@ -292,7 +299,10 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
 
                 mask_b = np.zeros((MQ_LEN, cols_b), dtype=np.uint8)
                 mask_b[:, :prefix_len_b] = 1
-                glue = _glue_hit if int(cache_hits_list[b]) == 1 else _glue_miss
+                if _counts_np is not None:
+                    glue = np.repeat(_tril_np, _counts_np[b], axis=0)
+                else:
+                    glue = _glue_hit if int(cache_hits_list[b]) == 1 else _glue_miss
                 mask_b[:, prefix_len_b:prefix_len_b + K + 1] = glue
                 diag_start = prefix_len_b + K + 1
                 for blk in range(s + 1):

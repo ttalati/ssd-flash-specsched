@@ -245,7 +245,54 @@ def get_custom_mask_vectorized(config, context_lens, step: int, K: int, B: int, 
 
 
 @torch.inference_mode()
+def get_custom_mask_dynamic(config, context_lens, step: int, K: int, B: int, device: torch.device, counts_b: torch.Tensor):
+    """Mask build for SpecSched++ dynamic fan-out: per-request glue staircases.
+
+    counts_b: [B, K+1] int64, row sums == config.MQ_LEN. Same layout as the
+    static masks (prefix ones | glue staircase | step diagonals), but the glue
+    row->outcome mapping comes from this round's allocation instead of
+    config.fan_out_list. Structure mirrors get_custom_mask_vectorized.
+    """
+    MQ_LEN = config.MQ_LEN
+    assert counts_b.shape == (B, K + 1), f"counts_b must be [B, K+1], got {counts_b.shape}"
+
+    # Per-row repeat_interleave(arange(K+1), counts_b[b]) via searchsorted.
+    csum = counts_b.cumsum(dim=1)
+    q = torch.arange(MQ_LEN, device=device).expand(B, MQ_LEN)
+    row_idx = torch.searchsorted(csum, q, right=True)  # [B, MQ_LEN]
+
+    tril = torch.tril(torch.ones(K + 1, K + 1, device=device)).to(torch.bool)
+    glue_b = tril[row_idx]  # [B, MQ_LEN, K+1]
+    eye = torch.eye(MQ_LEN, device=device, dtype=torch.bool)
+    diag = eye.repeat(1, step + 1).unsqueeze(0).expand(B, -1, -1)
+    M_b = torch.cat([glue_b, diag], dim=2)  # [B, MQ_LEN, K+1 + (step+1)*MQ_LEN]
+
+    glue_added = K + 1
+    ttl_added = (step + 1) * MQ_LEN + glue_added
+    prefix_lens = (context_lens - ttl_added).to(torch.long)
+    assert torch.all(prefix_lens >= 0), f"prefix_lens must be non-negative, got {prefix_lens}"
+
+    # Pack: per request b, flatten [MQ_LEN, prefix_len_b (ones) | M_b] and cat.
+    y = M_b.shape[2]
+    cols_per_block = prefix_lens + y
+    total_cols = int(cols_per_block.sum().item())
+    T = torch.ones((MQ_LEN, total_cols), device=device, dtype=M_b.dtype)
+    offs = torch.cat([torch.zeros(1, device=device, dtype=torch.long),
+                      cols_per_block.cumsum(0)[:-1]])
+    pos = torch.arange(total_cols, device=device)
+    blk = torch.repeat_interleave(torch.arange(B, device=device), cols_per_block)
+    within = pos - offs[blk]
+    tail = within.ge(prefix_lens[blk])  # last y columns of each block
+    T[:, tail] = M_b.permute(1, 0, 2).reshape(MQ_LEN, B * y)
+    blocks = T.split(cols_per_block.tolist(), dim=1)
+    return torch.cat([b.reshape(-1) for b in blocks], dim=0).to(torch.bool)
+
+
+@torch.inference_mode()
 def get_custom_mask(config, context_lens, step: int, K: int, F: int, B: int, device: torch.device, cache_hits: torch.Tensor):
+    counts_b = getattr(config, '_current_counts_b', None)
+    if counts_b is not None:
+        return get_custom_mask_dynamic(config, context_lens, step, K, B, device, counts_b)
     if B <= 8:
         return get_custom_mask_cached(config, context_lens, step, K, F, B, device, fan_out_list=config.fan_out_list, fan_out_list_miss=config.fan_out_list_miss, cache_hits=cache_hits)
     else:

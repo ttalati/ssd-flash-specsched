@@ -32,6 +32,9 @@ scripts = [
     "datasets",
     "huggingface_hub",
 ]
+test = [
+    "pytest",
+]
 
 [project.urls]
 Homepage="https://github.com/tanishqkumar/ssd"
