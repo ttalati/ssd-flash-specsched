@@ -102,10 +102,14 @@ flash's flat rounds are what let K grow when workloads warrant it.
 | 4 | 322.5 | 379.3 | **385.9** |
 | 16 | 874.4 | 992.6 | **1010.3** (+15.5%) |
 
-**Saguaro-x (T=0.7, x ∈ {2, 4}):** both x values REDUCED throughput vs plain
-T=0.7 (flash 440/439 vs 552; fi 449/445 vs 570) with hit rates unchanged —
-needs analysis before the #19 interaction study (x may belong target-side /
-paired with --dtemp); intra keeps its edge over flash under x. Recorded, open.
+**Saguaro-x (T=0.7, x ∈ {2, 4}): SWEEP RAN THE KNOB BACKWARDS.** The paper's
+coefficient (Definition 14, "C") lives in [0, 1] and DOWNWEIGHTS the top-F
+draft tokens so the recovery residual concentrates on the cached candidates
+(Theorem 15: hit rate rises as C -> 0, acceptance falls). We swept x > 1 —
+outside the paper's domain, worsening BOTH sides of the trade — hence the
+uniform loss (flash 440/439 vs 552; fi 449/445 vs 570) with flat hit rates.
+Caught by a reading of the paper on 2026-11-01 (user). #19 redo queued:
+x ∈ {0.25, 0.5, 0.75} on fi + a vanilla control, same workload.
 
 ## HEADLINE (2026-11-01): Flash-SSD beats vanilla Saguaro end-to-end
 

@@ -14,7 +14,9 @@ from ssd.engine.spec_sched import (
 )
 from ssd.engine.flash_ssd_attn import FlashSSDPayload, FlashSSDScratchpad
 from ssd.layers.attention import Attention
-from ssd.engine.helpers.cudagraph_helpers import flush_draft_profile
+from ssd.engine.helpers.cudagraph_helpers import (
+    flush_draft_profile, capture_cudagraph, run_decode_cudagraph,
+)
 
 PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
 
@@ -96,6 +98,18 @@ class DraftRunner(ModelRunner):
                 if not self._orig_enforce_eager:
                     from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
                     self.flash_graphs = FlashSSDGraphs(self)
+            if (getattr(self.config, 'flash_ssd', False)
+                    and not self._orig_enforce_eager
+                    and "decode" not in self.graphs):
+                # Ledger #9: the flash draft runs with enforce_eager, so the
+                # jit fallback had no decode graphs and paid the ~46 ms eager
+                # dispatch tax PER STEP. Capture them here like vanilla does.
+                dec_vars, dec_pool, dec_graphs, dec_bs = capture_cudagraph(self)
+                self.graph_vars["decode"] = dec_vars
+                self.graph_pools["decode"] = dec_pool
+                self.graphs["decode"] = dec_graphs
+                self.graph_bs_list["decode"] = dec_bs
+                print(f'[draft] decode graphs captured for jit path (flash mode)', flush=True)
             self._fx_graph = None
             if self.config.dynamic_mode == "tree_reject":
                 if not self._orig_enforce_eager:
@@ -239,6 +253,11 @@ class DraftRunner(ModelRunner):
                 logits, prenorm = self.run_model(input_ids, positions, is_prefill=False, last_only=True, hidden_states=hidden_states)
                 spec_activations[:, i] = prenorm
                 hidden_states = prenorm
+            elif "decode" in self.graphs:
+                # Graphed single-token decode even when the runner is in
+                # enforce_eager (flash) mode — run_model would route eager.
+                logits = run_decode_cudagraph(
+                    self, input_ids, positions, True, self.graph_vars["decode"])
             else:
                 logits = self.run_model(input_ids, positions, is_prefill=False, last_only=True)
             
@@ -258,7 +277,7 @@ class DraftRunner(ModelRunner):
 
         return spec_activations
 
-    def hit_cache_and_respond(self, request_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations=None):
+    def hit_cache_and_respond(self, request_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations=None, fixup_mask=None):
         """Hits the cache (tensor-backed) and returns tensors to respond to the spec request."""
         global ttl, ttl_hit
         # Draft model now returns full target vocab size logits (after d2t expansion)
@@ -381,6 +400,21 @@ class DraftRunner(ModelRunner):
             if self.config.use_eagle:
                 out_activations = jit_acts
             
+        if fixup_mask is not None and not self.config.jit_speculate:
+            # Mode B fork-win rows (AUDIT D11): their key is a forced miss
+            # (k=-9), but the trunk KV was just fixed up, so a REAL jit chain
+            # conditioned on the committed prefix replaces the garbage backup
+            # — the chain is q-sampled, so it rides the ratio path as a hit.
+            # (jit mode already jits all misses; this is the fast-backup case.)
+            tmp_logits = torch.empty_like(out_logits)
+            tmp_tokens = torch.empty_like(out_tokens)
+            self.jit_speculate(request_keys, num_tokens, tmp_logits, tmp_tokens,
+                               temperatures, draft_block_tables, None)
+            fm = fixup_mask.unsqueeze(1)
+            out_tokens = torch.where(fm, tmp_tokens, out_tokens)
+            out_logits = torch.where(fm.unsqueeze(2), tmp_logits, out_logits)
+            cache_hits = (cache_hits.to(torch.bool) | fixup_mask).to(torch.int64)
+
         rec_toks = request_keys[:, 2]
 
         branch_tokens = None
@@ -567,9 +601,18 @@ class DraftRunner(ModelRunner):
                 print(f"{'='*80}\n", flush=True)
 
         _tk_hit = self._sec_begin('svc_hit')
+        # Fork-win trunk fixup (AUDIT D11): re-ingest the committed beam
+        # tokens into the paged trunk KV BEFORE serving the request, so the
+        # jit chains below condition on the true committed prefix.
+        if _tree_b and fixup_any:
+            _tk_fx = self._sec_begin('svc_fixup')
+            self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
+            self._sec_end(_tk_fx)
+
         (out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations,
          branch_counts, branch_tokens, out_logits_w) = self.hit_cache_and_respond(
-            cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
+            cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations,
+            fixup_mask=(fixup_len > 0) if (_tree_b and fixup_any) else None)
         self._sec_end(_tk_hit)
 
         if self.config.verbose:
@@ -593,14 +636,6 @@ class DraftRunner(ModelRunner):
             dist.send(fused_response, dst=0, group=self.async_pg)
             dist.send(out_logits_w[:, :, :K, :].contiguous(), dst=0, group=self.async_pg)
             self._sec_end(_tk_send)
-            # Fork-win trunk fixup (AUDIT D11): re-ingest the committed beam
-            # tokens into the paged trunk KV. Runs AFTER the response send so
-            # the target's verify forward overlaps this eager pass; the trunk
-            # isn't read again until the glue decode, which follows this call.
-            if fixup_any:
-                _tk_fx = self._sec_begin('svc_fixup')
-                self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
-                self._sec_end(_tk_fx)
         else:
             fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
