@@ -11,7 +11,13 @@ times, commit 6417dd6):
 | **flash+intra (Pillars 1+2)** | **697.7** | **+18.5%** | 0.86 | 27.3 ms |
 | flash (Pillar 2) | 685.4 | +16.5% | 0.81 | 27.3 ms |
 | flash+intra before sync-free allocator | 672.8 | +14.3% | 0.86 | 27.3 ms |
+| vanilla+intra (Pillar 1 alone) | 594.2 | +1.0% | 0.86 | 35.4 ms |
 | vanilla (paper's Saguaro) | 588.6 | — | 0.81 | 35.2 ms |
+
+Full 2×2 (same workload, byte-identical outputs): intra now wins on BOTH
+attention paths after the sync-free allocator (ledger 17b) — +1.0% on
+vanilla, +1.8% on flash — and the pillars compound: flash removes the
+mask-path tax that used to make vanilla+intra a net loss.
 
 Vanilla on this workload is draft-CPU-pinned (idle 4.8 ms/round vs our 24.9) and
 its decode is 35.2 vs our 27.3 ms GPU; its per-step profile: dstep0 8.5 ms (mask

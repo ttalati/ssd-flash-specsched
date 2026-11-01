@@ -118,8 +118,18 @@ One round = 30.8 ms self-CUDA. The decode whale (26.8 ms here) decomposes:
 | argmax/sampling + reduces | ~1.0 | 8+7 | [B,K+1,V] argmax 66 µs ×8 |
 
 Reading: our custom kernel is 4% of the round; the recoverable meat is
-Stage-1's 10× launch overhead (→ ~1-2 ms), the eager elementwise soup
-(→ fuse, ~2 ms back), and tiny-M GEMM efficiency (gate+up fusion etc.).
+Stage-1's fixed-cost overhead, the eager elementwise soup (→ fuse, ~2 ms
+back), and tiny-M GEMM efficiency (gate+up already fused; rest is tile
+quantization).
+
+**Stage-1 microbench** (GPU 3, exact shapes B=8 × MQ=21, page 256, fi 0.5.2):
+prefill-as-used 43.3 µs (L=320) / 44.2 µs (L=704) vs KV-read floor 12.2/18.2 µs
+— FLAT in L ⇒ fixed-cost/occupancy-bound (~20 CTAs on 108 SMs), ~2.4× floor,
+not 10× (census floor estimate corrected). Decode-shaped alternative (168×
+qlen-1 requests): 98/203 µs — WORSE (re-reads KV per query) — falsified, closed.
+Remaining Stage-1 plan: custom tiny-tile Triton paged-prefix kernel in the
+stage23 style (num_warps=1, program per (req, kv-head), GQA pair per program),
+est. 44 → ~20-25 µs ⇒ ~3-4 ms/round.
 Draft round floor ≈ service 2 + build ~4 + gemm floor ~8 + attn ~2 ≈ 16-18 ms
 vs 33.5 today, with the step target-bound at ~22 ms → est. ceiling ≈ 1.6×
 current aggregate tok/s before K-scaling/Pillar 3.
