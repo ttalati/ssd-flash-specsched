@@ -1043,7 +1043,12 @@ class DraftRunner(ModelRunner):
 
             # PREFILL: run the draft prefill and then loop back
             if cmd == 1:
+                _pf0 = time.perf_counter()
                 self.draft_async_prefill()
+                torch.cuda.synchronize()
+                if not hasattr(self, '_prefill_times'):
+                    self._prefill_times = []
+                self._prefill_times.append(time.perf_counter() - _pf0)
                 continue
 
             # SPECULATE request: serve out-of-cache or random speculations
@@ -1094,6 +1099,9 @@ class DraftRunner(ModelRunner):
                 if self._draft_step_times:
                     avg_ms = sum(self._draft_step_times) * 1000 / len(self._draft_step_times)
                     print(f"[metrics] Avg draft step time (ms): {avg_ms:.2f}", flush=True)
+                if getattr(self, '_prefill_times', None):
+                    pf = self._prefill_times
+                    print(f"[metrics] Draft prefill: n={len(pf)} total={sum(pf)*1000:.1f}ms avg={sum(pf)*1000/len(pf):.1f}ms", flush=True)
                 self.exit()
                 break
 

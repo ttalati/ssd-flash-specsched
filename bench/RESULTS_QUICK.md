@@ -1,4 +1,24 @@
-# Quick-sweep results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
+# Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
+
+## HEADLINE (2026-11-01): Flash-SSD beats vanilla Saguaro end-to-end
+
+Full workload (4 datasets × 32 prompts, 256 tok, B=8, fast backup, byte-identical
+outputs; all numbers same-session, synchronized where stated):
+
+| | vanilla (paper's SSD) | flash (ours) | delta |
+|---|---|---|---|
+| Throughput | 556.2 tok/s | **629.1 tok/s** | **+13.1%** |
+| Target full step | 43.1 ms | 38.0 ms | −12% |
+| Draft round (sync'd) | 31.5 ms | **27.0 ms** (10.2 CPU-side) | −14% |
+| stage23 kernel | — | 9.2 µs (50.5% of ceiling) | 7.3× vs its v1 |
+| Target wait on draft | 0.25 ms | 0.24 ms | parity |
+| Draft prefill (one-time) | 1,183 ms | 125 ms | −89% |
+
+Note on the perf-gate workload: its short GSM-only runs amortize vanilla's
+1.2 s one-time draft-prefill cost poorly and understate flash by ~8–10%; the
+gate remains the REGRESSION instrument (same-run deltas), the full workload is
+the COMPARISON instrument. flash+intra long-run measurement in flight.
+
 
 32 prompts/dataset × 4 datasets × 256 decode tokens, K=6, F=3 (MQ_LEN=21),
 f_max=8. Iteration-grade numbers (noisy); reportable numbers come from the full
