@@ -757,9 +757,11 @@ class DraftRunner(ModelRunner):
         counts_b = None
         if getattr(self, 'spec_sched', None) is not None:
             # c_{i,j} = p_draft(s_j): draft probability of each glue spec token
-            # (T=1 softmax as the confidence scale regardless of sampling temp).
-            spec_conf = torch.softmax(glue_decode_logits[:, :K, :].float(), dim=-1).gather(
-                2, gd_for_fork[:, 1:].unsqueeze(2)).squeeze(2)  # [B, K]
+            # (T=1 scale regardless of sampling temp). Ledger 17: gather+lse,
+            # no [B,K,V] fp32 softmax materialization.
+            _lg = glue_decode_logits[:, :K, :]
+            _tok_logit = _lg.gather(2, gd_for_fork[:, 1:].unsqueeze(2)).squeeze(2).float()
+            spec_conf = torch.exp(_tok_logit - torch.logsumexp(_lg.float(), dim=-1))  # [B, K]
             counts_b, _ = self.spec_sched.allocate(
                 glue_decode_logits, gd_for_fork, spec_conf,
                 partial_tree_decode_args["seq_ids"])

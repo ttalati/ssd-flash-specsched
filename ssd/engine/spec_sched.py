@@ -201,17 +201,34 @@ class SpecSchedAllocator:
         probability is exactly 0 there) — mirrors the fork helper's masking so
         the gain model scores the same candidate set that gets cached.
         Returns [B, K+1, f_max], non-increasing in m (=> concave hit curves).
+
+        Ledger 17: single full-vocab pass. Instead of clone + scatter(-inf) +
+        a second logsumexp over the masked tensor, take topk(f_max+1) and the
+        unmasked logsumexp ONCE, then correct analytically:
+          lse_masked = lse + log1p(-exp(logit_s - lse))
+        and drop the masked token from the candidate list where it appears.
         """
-        logits = glue_logits.float().clone()
-        logits[:, :-1, :] = logits[:, :-1, :].scatter(
-            dim=2,
-            index=returned_tokens[:, 1:].unsqueeze(2),
-            value=float("-inf"),
-        )
-        # Normalized top-f_max probability mass of the masked distribution.
-        topv, _ = torch.topk(logits, self.f_max, dim=-1)  # [B, K+1, f_max]
-        lse = torch.logsumexp(logits, dim=-1, keepdim=True)  # [B, K+1, 1]
-        live = torch.exp(topv - lse)  # sorted desc => non-increasing in m
+        logits = glue_logits  # no clone, no full-V fp32 materialization
+        topv, topi = torch.topk(logits, self.f_max + 1, dim=-1)  # [B,K+1,f+1]
+        topv = topv.float()
+        lse = torch.logsumexp(logits.float(), dim=-1, keepdim=True)  # [B,K+1,1]
+
+        # masked token per position: s_{k+1} at k<K; nothing at k=K
+        Bq, Kp1, _ = topv.shape
+        s_tok = returned_tokens[:, 1:]  # [B, K]
+        s_logit = logits[:, :-1, :].gather(2, s_tok.unsqueeze(2)).float()  # [B,K,1]
+        lse_masked = lse.clone()
+        delta = (s_logit - lse[:, :-1]).clamp(max=-1e-7)
+        lse_masked[:, :-1] = lse[:, :-1] + torch.log1p(-torch.exp(delta))
+
+        # drop s from candidates where present (k<K): mark -inf then re-sort
+        is_s = torch.zeros_like(topv, dtype=torch.bool)
+        is_s[:, :-1] = topi[:, :-1] == s_tok.unsqueeze(2)
+        topv = topv.masked_fill(is_s, float("-inf"))
+        topv, _ = torch.sort(topv, dim=-1, descending=True)
+        topv = topv[..., : self.f_max]
+        live = torch.exp(topv - lse_masked)
+        live = torch.nan_to_num(live, nan=0.0, posinf=0.0, neginf=0.0)
 
         if self.cdf_table is None:
             return live
