@@ -6,11 +6,16 @@ Long workload (--all, 64 seqs × 512 tok = 131k tok, B=8, K=6, F=3, fast backup,
 greedy; byte-identical across configs; draft sections are GPU-true CUDA-event
 times, commit 6417dd6):
 
-| config | tok/s | hit | draft GPU adder vs flash |
-|---|---|---|---|
-| **flash+intra (Pillars 1+2)** | **697.7** | 0.86 | +0.23 ms/round |
-| flash (Pillar 2) | 685.4 | 0.81 | — |
-| flash+intra before sync-free allocator | 672.8 | 0.86 | +2.27 ms/round |
+| config | tok/s | vs vanilla | hit | draft decode GPU |
+|---|---|---|---|---|
+| **flash+intra (Pillars 1+2)** | **697.7** | **+18.5%** | 0.86 | 27.3 ms |
+| flash (Pillar 2) | 685.4 | +16.5% | 0.81 | 27.3 ms |
+| flash+intra before sync-free allocator | 672.8 | +14.3% | 0.86 | 27.3 ms |
+| vanilla (paper's Saguaro) | 588.6 | — | 0.81 | 35.2 ms |
+
+Vanilla on this workload is draft-CPU-pinned (idle 4.8 ms/round vs our 24.9) and
+its decode is 35.2 vs our 27.3 ms GPU; its per-step profile: dstep0 8.5 ms (mask
+build + plan on the step-0 path), dstep1-5 ≈ 5.2 ms each.
 
 Why it flipped: the draft GPU is SATURATED (busy ≈ the whole step period), so
 intra's round-time adder converts 1:1 into step time. The sync-free allocator +

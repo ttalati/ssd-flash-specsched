@@ -103,6 +103,27 @@ Found suboptimal, with estimated cost at B=8/K=6/28 layers:
 | 17 | **Allocator does two full-vocab fp32 passes per round**: softmax over [B,K,V] for confidences, then a `clone()`+scatter+logsumexp over [B,K+1,V] for gains — ~100 MB of fp32 temporaries and duplicated reads of nearly the same logits (eager, outside graphs) | ~1–2 ms/round | one shared pass: topk+logsumexp in bf16, fp32 only on the [B,K+1,f_max] gather; mask without clone (scatter into a reused buffer) |
 | 18 | **Stage-1 plan staging reallocates CPU tensors each round** (cpu() syncs for num_tokens/dbt, boolean-index allocs) | ~1–2 ms/round | persistent pinned CPU buffers + incremental page counts, same trick as upstream's cudagraph_helpers |
 
+### Decode kernel census (SSD_KPROF round 51, flash, B=8 — 2026-11-01)
+
+One round = 30.8 ms self-CUDA. The decode whale (26.8 ms here) decomposes:
+
+| group | ms/round | calls | note |
+|---|---|---|---|
+| GEMMs (qkv/o/mlp, ampere_bf16 tiles) | ~13.8 | 364+168+168+28×3 | tiny-M (21 rows) tiles at ~55% of weight floor; incl. lm_head 2.18 ms / 6 calls (364 µs, 61% of its 311 MB read floor) |
+| **Stage-1 FlashInfer prefix attention** | **5.6** | 168 + 168 merge | **27.2 µs/call vs ~3 µs bandwidth floor — 10× off**, launch/occupancy-bound at 21 queries; biggest single target |
+| elementwise soup (aten eager) | ~3.2 | 736 @ 4.3 µs | residual adds / rope applies / casts — unfused eager aten |
+| rmsnorm (torch.compile triton) | 2.0 | 791 @ 2.5 µs | already compiled, fine |
+| cast+cat + silu·mul glue | ~1.7 | 196×3 | per layer-pass; fusion candidates |
+| _stage23_kernel (ours) | 1.3 | 168 @ 7.7 µs | already hill-climbed (ledger 21); NOT the bottleneck |
+| argmax/sampling + reduces | ~1.0 | 8+7 | [B,K+1,V] argmax 66 µs ×8 |
+
+Reading: our custom kernel is 4% of the round; the recoverable meat is
+Stage-1's 10× launch overhead (→ ~1-2 ms), the eager elementwise soup
+(→ fuse, ~2 ms back), and tiny-M GEMM efficiency (gate+up fusion etc.).
+Draft round floor ≈ service 2 + build ~4 + gemm floor ~8 + attn ~2 ≈ 16-18 ms
+vs 33.5 today, with the step target-bound at ~22 ms → est. ceiling ≈ 1.6×
+current aggregate tok/s before K-scaling/Pillar 3.
+
 ## Methodology findings worth reporting
 
 - **Backup choice masks allocator gains**: under jit backup a miss still yields
