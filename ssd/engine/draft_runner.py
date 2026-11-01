@@ -1074,7 +1074,11 @@ class DraftRunner(ModelRunner):
                 _pre_temperatures = partial_tree_decode_args["temperatures"][_pre_b_flat]
                 # Stage-1 ragged plan needs per-row totals host-side; start the
                 # D2H early and consume it at plan time (see _plan_flash_ssd_stage1).
-                self._bg_row_totals_pin.copy_(row_totals, non_blocking=True)
+                # [:B]: the batch SHRINKS when a sequence hits EOS early — the
+                # full-buffer copy_ was the root of every bg integration crash
+                # (shape error at the copy under launch blocking; async device
+                # asserts surfacing at later syncs without it).
+                self._bg_row_totals_pin[:B].copy_(row_totals, non_blocking=True)
                 self._bg_row_totals_ev.record()
             else:
                 # Recompute outcome indices / rope positions from this allocation.
