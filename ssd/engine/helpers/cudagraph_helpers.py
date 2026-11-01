@@ -284,6 +284,13 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
         _counts_dyn = getattr(model_runner.config, '_current_counts_b', None)
         _counts_np = _counts_dyn.cpu().numpy() if _counts_dyn is not None else None
         _tril_np = np.tril(np.ones((K + 1, K + 1), dtype=np.uint8))
+        # The graph path pads the batch up to the captured graph size; counts
+        # only cover live rows. Pad dead rows with the static fan-out so their
+        # (unused) masks stay shape-valid.
+        if _counts_np is not None and _counts_np.shape[0] < B:
+            _pad = np.tile(np.asarray(model_runner.config.fan_out_list, dtype=_counts_np.dtype),
+                           (B - _counts_np.shape[0], 1))
+            _counts_np = np.concatenate([_counts_np, _pad], axis=0)
 
         cache["cpu_packed_masks"] = []
         cache["cpu_packed_indptrs"] = []

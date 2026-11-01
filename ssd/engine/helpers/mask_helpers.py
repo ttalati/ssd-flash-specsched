@@ -292,6 +292,11 @@ def get_custom_mask_dynamic(config, context_lens, step: int, K: int, B: int, dev
 def get_custom_mask(config, context_lens, step: int, K: int, F: int, B: int, device: torch.device, cache_hits: torch.Tensor):
     counts_b = getattr(config, '_current_counts_b', None)
     if counts_b is not None:
+        if counts_b.shape[0] < B:  # batch padded past live rows (graph sizes)
+            pad = torch.as_tensor(config.fan_out_list, dtype=counts_b.dtype,
+                                  device=counts_b.device).unsqueeze(0).expand(
+                                      B - counts_b.shape[0], -1)
+            counts_b = torch.cat([counts_b, pad], dim=0)
         return get_custom_mask_dynamic(config, context_lens, step, K, B, device, counts_b)
     if B <= 8:
         return get_custom_mask_cached(config, context_lens, step, K, F, B, device, fan_out_list=config.fan_out_list, fan_out_list_miss=config.fan_out_list_miss, cache_hits=cache_hits)
