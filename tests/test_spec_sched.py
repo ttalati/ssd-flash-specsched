@@ -172,11 +172,23 @@ def test_allocate_intra_seq_shapes_and_budget():
     returned = torch.randint(0, V, (B, K + 1))
     conf = torch.rand(B, K).clamp(0.05, 0.95)
     seq_ids = torch.arange(B)
-    counts, bypass = a.allocate(logits, returned, conf, seq_ids)
+    counts, bypass, fork_idx = a.allocate(logits, returned, conf, seq_ids)
     assert counts.shape == (B, K + 1)
     assert (counts.sum(dim=1) == mq_len).all(), counts
     assert (counts <= a.f_max).all() and (counts >= 0).all()
     assert not bypass.any()
+    # fork_idx: desc-by-masked-logit candidate ids, s-token excluded at k < K
+    assert fork_idx.shape == (B, K + 1, a.f_max)
+    s = returned[:, 1:].unsqueeze(2)  # [B, K, 1]
+    assert not (fork_idx[:, :-1, :] == s).any(), "masked token leaked into fork candidates"
+    # confidences computed internally (None) give the same allocation when the
+    # explicit ones are the true draft probabilities of the returned tokens
+    lse = torch.logsumexp(logits.float(), dim=-1)  # [B, K+1]
+    s_logit = logits[:, :-1, :].gather(2, returned[:, 1:].unsqueeze(2)).squeeze(2).float()
+    true_conf = torch.exp(s_logit - lse[:, :-1])
+    c1, _, _ = a.allocate(logits, returned, true_conf, seq_ids)
+    c2, _, _ = a.allocate(logits, returned, None, seq_ids)
+    assert torch.equal(c1, c2)
 
 
 def test_allocate_batch_global_bypass_redistributes():
@@ -192,7 +204,7 @@ def test_allocate_batch_global_bypass_redistributes():
     logits = torch.randn(B, K + 1, V)
     returned = torch.randint(0, V, (B, K + 1))
     conf = torch.rand(B, K).clamp(0.05, 0.95)
-    counts, bypass = a.allocate(logits, returned, conf, torch.arange(B))
+    counts, bypass, _ = a.allocate(logits, returned, conf, torch.arange(B))
     assert bypass.tolist() == [False, True, False]
     assert counts[1].sum().item() == 0
     assert counts.sum().item() == B * mq_len  # bypassed budget redistributed
@@ -205,7 +217,7 @@ def test_rejected_token_is_masked_from_gains():
     logits = torch.zeros(1, K + 1, V)
     logits[0, :, 3] = 10.0  # token 3 dominates everywhere
     returned = torch.full((1, K + 1), 3)  # ...and is the returned token
-    g = a.candidate_gains(logits, returned)
+    g, _, _ = a.candidate_gains(logits, returned)
     # at k < K token 3 is masked and its mass redistributes: with V-1=10
     # remaining uniform tokens the top candidate holds exactly 1/10, nowhere
     # near the ~1.0 it would hold unmasked
@@ -214,6 +226,42 @@ def test_rejected_token_is_masked_from_gains():
     assert g[0, K, 0].item() > 0.9
     # gains non-increasing in m (concavity precondition for exactness)
     assert (g[:, :, :-1] >= g[:, :, 1:] - 1e-9).all()
+
+
+def test_fork_fast_path_matches_legacy_topk():
+    """fork_topk_idx reuse must pick the same tokens as the legacy
+    clone+scatter+topk path (unique logits -> identical order)."""
+    from types import SimpleNamespace
+    from ssd.utils.async_helpers.async_spec_helpers import (
+        get_forked_recovery_tokens_from_logits,
+    )
+    torch.manual_seed(7)
+    K, mq_len, B, V = 3, 6, 4, 97
+    a = make_alloc(K=K, mq_len=mq_len, f_max=4)
+    cfg = SimpleNamespace(speculate_k=K, fan_out_list=[3, 1, 1, 1],
+                          fan_out_list_miss=[3, 1, 1, 1], MQ_LEN=mq_len)
+    logits = torch.randn(B, K + 1, V)
+    returned = torch.randint(0, V, (B, K + 1))
+    counts, _, fork_idx = a.allocate(logits, returned, None, torch.arange(B))
+    hits = torch.ones(B, dtype=torch.int64)
+    legacy = get_forked_recovery_tokens_from_logits(
+        cfg, logits, hits, returned, tokenizer=None, counts_b=counts)
+    fast = get_forked_recovery_tokens_from_logits(
+        cfg, logits, hits, returned, tokenizer=None, counts_b=counts,
+        fork_topk_idx=fork_idx)
+    assert torch.equal(legacy, fast)
+
+
+def test_update_acceptance_masks_invalid_rows():
+    a = make_alloc(K=3)
+    before_num = a._ema_num.clone()
+    before_rounds = a._rounds.clone()
+    # row 0 invalid (first round, k=-1), row 1 valid
+    a.update_acceptance(torch.tensor([0, 1]), torch.tensor([-1, 2]))
+    assert torch.equal(a._ema_num[0], before_num[0])
+    assert a._rounds[0] == before_rounds[0]
+    assert a._rounds[1] == before_rounds[1] + 1
+    assert not torch.equal(a._ema_num[1], before_num[1])
 
 
 # ------------------------------------------------------------ index helper

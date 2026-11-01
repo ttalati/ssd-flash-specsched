@@ -359,10 +359,10 @@ class DraftRunner(ModelRunner):
         # SpecSched++: cache_keys[:, 1] is this round's verified outcome index
         # k_accepted (number of accepted draft tokens; negative on first round).
         if getattr(self, 'spec_sched', None) is not None:
-            k_acc = cache_keys[:, 1]
-            valid = k_acc >= 0
-            if bool(valid.any()):
-                self.spec_sched.update_acceptance(cache_keys[valid, 0], k_acc[valid])
+            # No .any()/boolean-index here: both force a D2H sync on the
+            # just-received feedback; update_acceptance masks invalid rows
+            # (k_acc < 0) internally instead.
+            self.spec_sched.update_acceptance(cache_keys[:, 0], cache_keys[:, 1])
 
         target_recovery_activations = torch.zeros(
             B, 3 * self.config.d_model_target, dtype=self.hf_config.torch_dtype, device=self.device
@@ -755,16 +755,15 @@ class DraftRunner(ModelRunner):
 
         # --- SpecSched++: this round's dynamic fan-out from live glue logits ---
         counts_b = None
+        _fork_idx = None
         if getattr(self, 'spec_sched', None) is not None:
             _tk = self._sec_begin('alloc')
-            # c_{i,j} = p_draft(s_j): draft probability of each glue spec token
-            # (T=1 scale regardless of sampling temp). Ledger 17: gather+lse,
-            # no [B,K,V] fp32 softmax materialization.
-            _lg = glue_decode_logits[:, :K, :]
-            _tok_logit = _lg.gather(2, gd_for_fork[:, 1:].unsqueeze(2)).squeeze(2).float()
-            spec_conf = torch.exp(_tok_logit - torch.logsumexp(_lg.float(), dim=-1))  # [B, K]
-            counts_b, _ = self.spec_sched.allocate(
-                glue_decode_logits, gd_for_fork, spec_conf,
+            # Token confidences c_{i,j} = p_draft(s_j) are computed inside
+            # allocate from the same full-V lse as the gains (one pass), and
+            # fork_idx is the fork helper's topk — both were separate full-V
+            # passes before. Sync-free: no .item()/.max() on this path.
+            counts_b, _, _fork_idx = self.spec_sched.allocate(
+                glue_decode_logits, gd_for_fork, None,
                 partial_tree_decode_args["seq_ids"])
             # Recompute outcome indices / rope positions from this allocation.
             _pre_j_idx_flat = _row_repeat_index(counts_b, self.config.MQ_LEN).flatten()
@@ -800,6 +799,7 @@ class DraftRunner(ModelRunner):
             gd_for_fork,
             tokenizer=self.tokenizer,
             counts_b=counts_b,
+            fork_topk_idx=_fork_idx,
         ).view(-1)
 
         tree_decode_args = {

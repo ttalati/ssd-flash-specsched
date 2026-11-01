@@ -141,18 +141,25 @@ class SpecSchedAllocator:
         k_accepted: number of draft tokens the verifier accepted this round, in
         [0, K]. The round exposed min(k_accepted + 1, K) Bernoulli trials
         (k acceptances then one rejection, unless all K were accepted).
+
+        Rows with k_accepted < 0 (first round: no feedback yet) are no-ops,
+        handled by masking so callers never need a `.any()` / boolean-index
+        sync on the just-received feedback tensor.
         """
+        valid = k_accepted >= 0  # [B]
         slots = seq_ids.long() % self.max_seqs
-        k = k_accepted.to(self._ema_num.dtype).clamp_(0, self.K)
+        k = k_accepted.to(self._ema_num.dtype).clamp(0, self.K)
         attempted = torch.clamp(k + 1.0, max=float(self.K))
         beta = torch.where(
             self._rounds[slots] < self.warmup_rounds,
             torch.full_like(k, self.beta_warmup),
             torch.full_like(k, self.beta_steady),
         )
+        # Invalid rows: effective beta 1.0 -> EMA unchanged, round not counted.
+        beta = torch.where(valid, beta, torch.ones_like(beta))
         self._ema_num[slots] = beta * self._ema_num[slots] + (1 - beta) * k
         self._ema_den[slots] = beta * self._ema_den[slots] + (1 - beta) * attempted
-        self._rounds[slots] += 1
+        self._rounds[slots] += valid.to(self._rounds.dtype)
 
     def alpha_bar(self, seq_ids: torch.Tensor) -> torch.Tensor:
         slots = seq_ids.long() % self.max_seqs
@@ -200,7 +207,11 @@ class SpecSchedAllocator:
         Masks the would-be-rejected token s_{i,k+1} at positions k < K (residual
         probability is exactly 0 there) — mirrors the fork helper's masking so
         the gain model scores the same candidate set that gets cached.
-        Returns [B, K+1, f_max], non-increasing in m (=> concave hit curves).
+        Returns (gains [B, K+1, f_max] non-increasing in m => concave hit
+        curves, cand_idx [B, K+1, f_max] the corresponding token ids desc by
+        masked logit — reusable as the fork-token topk, token_conf [B, K] the
+        draft probability of each spec token s_{k+1} = exp(s_logit - lse) —
+        the same full-V lse, so callers need no second logsumexp pass).
 
         Ledger 17: single full-vocab pass. Instead of clone + scatter(-inf) +
         a second logsumexp over the masked tensor, take topk(f_max+1) and the
@@ -218,20 +229,26 @@ class SpecSchedAllocator:
         s_tok = returned_tokens[:, 1:]  # [B, K]
         s_logit = logits[:, :-1, :].gather(2, s_tok.unsqueeze(2)).float()  # [B,K,1]
         lse_masked = lse.clone()
-        delta = (s_logit - lse[:, :-1]).clamp(max=-1e-7)
+        delta = s_logit - lse[:, :-1]
+        token_conf = torch.exp(delta).squeeze(2)  # [B, K] p_draft(s_{k+1})
+        delta = delta.clamp(max=-1e-7)
         lse_masked[:, :-1] = lse[:, :-1] + torch.log1p(-torch.exp(delta))
 
-        # drop s from candidates where present (k<K): mark -inf then re-sort
+        # drop s from candidates where present (k<K): mark -inf then re-sort.
+        # Keep the index permutation: the sorted candidate ids double as the
+        # fork-token topk (same masking semantics), so the fork helper can skip
+        # its own full-vocab clone+scatter+topk and its k_max .item() sync.
         is_s = torch.zeros_like(topv, dtype=torch.bool)
         is_s[:, :-1] = topi[:, :-1] == s_tok.unsqueeze(2)
         topv = topv.masked_fill(is_s, float("-inf"))
-        topv, _ = torch.sort(topv, dim=-1, descending=True)
+        topv, perm = torch.sort(topv, dim=-1, descending=True)
+        cand_idx = topi.gather(2, perm)[..., : self.f_max]  # [B, K+1, f_max]
         topv = topv[..., : self.f_max]
         live = torch.exp(topv - lse_masked)
         live = torch.nan_to_num(live, nan=0.0, posinf=0.0, neginf=0.0)
 
         if self.cdf_table is None:
-            return live
+            return live, cand_idx, token_conf
 
         # Blend with offline rank-CDF table indexed by step entropy bin.
         probs = torch.exp(logits - lse)
@@ -242,7 +259,7 @@ class SpecSchedAllocator:
         table_g = torch.diff(
             table_h, dim=-1, prepend=torch.zeros_like(table_h[..., :1])
         )
-        return self.cdf_blend * table_g + (1 - self.cdf_blend) * live
+        return self.cdf_blend * table_g + (1 - self.cdf_blend) * live, cand_idx, token_conf
 
     # -------------------------------------------------------------- allocation
 
@@ -251,31 +268,36 @@ class SpecSchedAllocator:
         self,
         glue_logits: torch.Tensor,  # [B, K+1, V]
         returned_tokens: torch.Tensor,  # [B, K+1]
-        token_confidences: torch.Tensor,  # [B, K]
+        token_confidences: torch.Tensor | None,  # [B, K]; None -> computed
         seq_ids: torch.Tensor,  # [B]
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compute this round's fan-out.
 
-        Returns (counts, bypass):
+        Returns (counts, bypass, fork_idx):
           counts: [B, K+1] int64 branches per outcome position. In intra_seq
                   mode every row sums to mq_len. In batch_global mode the batch
                   total sums to B * mq_len and bypassed rows sum to 0.
           bypass: [B] bool — rows that should be filled by n-gram fallback.
+          fork_idx: [B, K+1, f_max] candidate token ids desc by masked logit —
+                  the fork helper's topk, computed once here.
         """
         B = glue_logits.shape[0]
         Kp1 = self.K + 1
 
+        g, fork_idx, conf = self.candidate_gains(glue_logits, returned_tokens)
+        if token_confidences is None:
+            token_confidences = conf  # same exp(s_logit - lse), computed once
         alpha_hat = self.calibrated_alpha(token_confidences, seq_ids)  # [B, K]
         P = self.stopping_distribution(alpha_hat)  # [B, K+1]
-        g = self.candidate_gains(glue_logits, returned_tokens)  # [B, K+1, f_max]
         G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * self.f_max)
 
         if self.mode == "intra_seq":
-            counts = self._level1_counts(G, torch.full((B,), self.mq_len,
-                                                       dtype=torch.int64,
-                                                       device=G.device))
+            # Uniform budget: pass the Python int so no .item() sync is needed
+            # (the old torch.full + budgets.max().item() drained the stream
+            # every round — ~3.6 ms CPU block measured in the alloc section).
+            counts = self._level1_counts(G, None, uniform_budget=self.mq_len)
             bypass = torch.zeros(B, dtype=torch.bool, device=G.device)
-            return counts, bypass
+            return counts, bypass, fork_idx
 
         # batch_global: Level 1 curves + Level 2 log-utility knapsack.
         bypass = self.alpha_bar(seq_ids) < self.bypass_threshold  # [B]
@@ -299,20 +321,32 @@ class SpecSchedAllocator:
                 0, flat_idx // b_cap, torch.ones_like(flat_idx, dtype=torch.int64)
             )
         counts = self._level1_counts(G, budgets)
-        return counts, bypass
+        return counts, bypass, fork_idx
 
     @torch.inference_mode()
-    def _level1_counts(self, G: torch.Tensor, budgets: torch.Tensor) -> torch.Tensor:
+    def _level1_counts(self, G: torch.Tensor, budgets: torch.Tensor | None,
+                       uniform_budget: int | None = None) -> torch.Tensor:
         """Exact per-request allocation of `budgets[i]` branches by marginal gain.
 
         G: [B, (K+1)*f_max] flattened marginal gains; within each k-block gains
         are non-increasing in m, so taking the top-b entries per row yields a
         valid (prefix-closed) allocation. Returns counts [B, K+1].
+
+        uniform_budget: every row gets exactly this many branches — the
+        intra_seq fast path, fully sync-free (no .item()).
         """
         B = G.shape[0]
         Kp1 = self.K + 1
-        b_max = int(budgets.max().item()) if budgets.numel() else 0
         counts = torch.zeros(B, Kp1, dtype=torch.int64, device=G.device)
+        if uniform_budget is not None:
+            b = min(uniform_budget, G.shape[1])
+            if b == 0:
+                return counts
+            _, idx = torch.topk(G, k=b, dim=1)  # [B, b]
+            k_of_idx = idx // self.f_max
+            counts.scatter_add_(1, k_of_idx, torch.ones_like(k_of_idx))
+            return counts
+        b_max = int(budgets.max().item()) if budgets.numel() else 0
         if b_max == 0:
             return counts
         _, idx = torch.topk(G, k=min(b_max, G.shape[1]), dim=1)  # [B, b_max]

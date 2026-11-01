@@ -23,12 +23,16 @@ def make_glue_decode_input_ids(
     
     return out 
 
-def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor, cache_hits: torch.Tensor, returned_tokens: torch.Tensor, tokenizer: AutoTokenizer, counts_b: torch.Tensor | None = None):
+def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor, cache_hits: torch.Tensor, returned_tokens: torch.Tensor, tokenizer: AutoTokenizer, counts_b: torch.Tensor | None = None, fork_topk_idx: torch.Tensor | None = None):
     """
     logits: Float[Tensor] of shape [B, K+1, V]
     fan_out_list: list[int] of length K+1 with per-position topk, or int to use for all positions
     counts_b: optional [B, K+1] int64 per-round dynamic fan-out (SpecSched++),
         each row summing to config.MQ_LEN; overrides the static hit/miss lists.
+    fork_topk_idx: optional [B, K+1, f_max] candidate ids desc by logit with
+        returned_tokens already masked out (the allocator's candidate_gains
+        sort). When given with counts_b, the full-vocab clone+scatter+topk and
+        the counts_b.max().item() sync below are all skipped.
 
     Returns:
         idxs: [B, sum(fan_out_list)]
@@ -42,8 +46,19 @@ def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor,
     assert logits.shape[0] == B and logits.shape[1] == K+1, f"logits must have shape (B, K+1, V), got {logits.shape}"
     assert len(fan_out_list) == K + 1, f"fan_out_list must have length K+1={K+1}, got {len(fan_out_list)}"
     assert returned_tokens.shape == (B, K+1), f"returned_tokens must have shape (B, K+1), got {returned_tokens.shape}"
-    
-    # Use scatter_ to set returned tokens to -inf so we don't include those in forked tokens 
+
+    if counts_b is not None and fork_topk_idx is not None:
+        # SpecSched++ fast path: reuse the allocator's sorted candidates.
+        # counts_b[b, k] <= f_max by construction (each k-block holds f_max
+        # candidates), so the mask never requests more than is available.
+        k_lim = fork_topk_idx.shape[-1]
+        ar = torch.arange(k_lim, device=logits.device)
+        mask = ar.view(1, 1, -1) < counts_b.view(B, K + 1, 1)
+        idxs_flat = fork_topk_idx.masked_select(mask).view(B, -1)
+        assert idxs_flat.shape == (B, sum(fan_out_list)), f"idxs_flat should be (B, MQ_LEN), got {idxs_flat.shape}"
+        return idxs_flat
+
+    # Use scatter_ to set returned tokens to -inf so we don't include those in forked tokens
     # Don't touch the last sequence position, only scatter the first K positions
     logits = logits.clone()
     logits[:, :-1, :] = logits[:, :-1, :].scatter(
@@ -51,7 +66,7 @@ def get_forked_recovery_tokens_from_logits(config: Config, logits: torch.Tensor,
         index=returned_tokens[:, 1:].unsqueeze(2),
         value=float('-inf'),
     )
-    
+
     # Compute top-k once at max fanout, then mask per row/position
     if counts_b is not None:
         assert counts_b.shape == (B, K + 1), f"counts_b must be [B, K+1], got {counts_b.shape}"
