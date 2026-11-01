@@ -44,6 +44,8 @@ HEAD perf gate reproduces the ablation. Verdicts for everything landed so far:
 | Batch padding fix + batch-dim slice fix | crash → clean completion at B>1 | **improvement** (correctness) |
 | Hardened wrapper + GPU pre-sweep + watchdog | wedged/zombie runs → bounded, self-cleaning | **improvement** (operational; no engine-path impact) |
 | Batched spec-token extend (one `.cpu().tolist()` for the batch instead of 8 per-seq syncs) + step-section timers (send/recv-wait/extend/schedule) | long runs: flash 631.7→631.3 tok/s, extend 13.46→13.39 ms; flash+intra 614.8→614.9, extend 15.69→15.58; gate byte-identical | **NEUTRAL — kept** (strictly fewer syncs, enables the overlap fix); diagnostic value is the point: see methodology note on the extend section |
+| Draft-side section timers (idle/service/build/alloc/decode/populate; CPU wall + CUDA-event GPU, summed at exit) + per-tree-step timers + SSD_KPROF one-round kernel census | localized intra's full cost: +2.27 ms/round GPU on a SATURATED draft GPU (busy ≈ step period) = −6.4% step time vs +4.4% tokens/step ⇒ the observed −1.8% | **instrumentation**; every run now self-reports its phase breakdown |
+| **Sync-free intra round** (ledger 17b): uniform-budget `_level1_counts` (no `.item()`), fork helper reuses allocator's s-masked desc sort (kills full-V clone+scatter+topk AND `counts_b.max().item()`), masked `update_acceptance` (no `.any()`/bool-index sync), token confidences folded into the allocator's single full-V pass | gate: flashintra round 14.54→13.17 ms, 345.1 vs flash 343.6 tok/s (first gate win), byte-identical; long 131k: **flash+intra 672.8→697.7 tok/s, now +1.8% OVER flash** (685.4); alloc section cpu 5.08→1.92, gpu 1.46→0.63; intra GPU adder 2.27→0.23 ms/round | **WIN — the Pillar-1 payoff**: dynamic allocation now beats static fan-out end-to-end at T=0/greedy, its weakest regime |
 
 First `perf_gate.sh` run at HEAD seeds perf_history.csv as the baseline; every
 subsequent change diffs against it per commit.
@@ -113,6 +115,13 @@ Found suboptimal, with estimated cost at B=8/K=6/28 layers:
   live at larger B, K, and budgets.
 - Cross-hardware comparisons are ratios-only: A100-40GB/14B absolute tok/s is
   not comparable to the paper's H100/32B numbers.
+- **Side CUDA stream for the draft: superseded by data, kept sequenced.** The
+  section timers showed the draft GPU is saturated (busy ≈ the full step
+  period at B=8), so a side stream cannot create capacity — it only hides
+  latency where idle gaps exist. The intra stall was removed by deleting work
+  and syncs instead (sync-free allocator, 17b). A draft-side stream split
+  becomes relevant again once decode shrinks (whale below) or at small B where
+  the draft GPU has slack.
 - **The spec-extend section is a stream-ordered wait, not host overhead**: the
   step's first D2H sync (`speculations.cpu()`) blocks until the NCCL recv of
   the draft's response materializes, so ~13–16 ms of draft latency surfaces

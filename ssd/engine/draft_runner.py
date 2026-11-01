@@ -968,10 +968,12 @@ class DraftRunner(ModelRunner):
             if _prof or PROFILE_DRAFT:
                 torch.cuda.synchronize()
                 _st = time.perf_counter()
+            _tk = self._sec_begin(f'dstep{depth}')
             current_input_ids = self._decode_tree_step(
                 depth, current_input_ids, step_rope_positions, step_slot_maps,
                 step_context_lens, dbt, payload, spec_tokens, spec_logits, spec_activations
             )
+            self._sec_end(_tk)
             if _prof or PROFILE_DRAFT:
                 torch.cuda.synchronize()
                 _et = time.perf_counter()
@@ -1093,6 +1095,16 @@ class DraftRunner(ModelRunner):
                 _s = self._sec.setdefault('idle', [0.0, 0])
                 _s[0] += _idle_dt
                 _s[1] += 1
+                # SSD_KPROF=1: one-round kernel census at round 51 (post-warmup,
+                # graphs captured) — prints a CUDA-kernel table so eager strays,
+                # dtype-cast copies, and per-kernel costs inside graph replays
+                # are visible. Measurement-only; no effect on other rounds.
+                _kp = None
+                if os.environ.get("SSD_KPROF", "0") == "1" and len(self._draft_step_times) == 50:
+                    from torch.profiler import profile as _tprofile, ProfilerActivity as _PA
+                    torch.cuda.synchronize()
+                    _kp = _tprofile(activities=[_PA.CPU, _PA.CUDA])
+                    _kp.__enter__()
                 _ds0 = time.perf_counter()
                 _prof = os.environ.get("SSD_PROFILE", "0") == "1"
                 if _prof or PROFILE_DRAFT:
@@ -1131,6 +1143,13 @@ class DraftRunner(ModelRunner):
                 self._populate_tree_cache(tree_decode_args, tokens, logits, tree_decode_args["cache_hits"], activations)
                 self._sec_end(_tk)
                 self._draft_step_times.append(time.perf_counter() - _ds0)
+
+                if _kp is not None:
+                    torch.cuda.synchronize()
+                    _kp.__exit__(None, None, None)
+                    print("[KPROF] one-round kernel census (round 51):", flush=True)
+                    print(_kp.key_averages().table(
+                        sort_by="self_cuda_time_total", row_limit=45), flush=True)
 
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()

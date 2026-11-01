@@ -1,5 +1,28 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## HEADLINE 2 (2026-11-01, later): flash+intra passes flash — Pillars 1+2 stack
+
+Long workload (--all, 64 seqs × 512 tok = 131k tok, B=8, K=6, F=3, fast backup,
+greedy; byte-identical across configs; draft sections are GPU-true CUDA-event
+times, commit 6417dd6):
+
+| config | tok/s | hit | draft GPU adder vs flash |
+|---|---|---|---|
+| **flash+intra (Pillars 1+2)** | **697.7** | 0.86 | +0.23 ms/round |
+| flash (Pillar 2) | 685.4 | 0.81 | — |
+| flash+intra before sync-free allocator | 672.8 | 0.86 | +2.27 ms/round |
+
+Why it flipped: the draft GPU is SATURATED (busy ≈ the whole step period), so
+intra's round-time adder converts 1:1 into step time. The sync-free allocator +
+fork-topk sharing cut that adder 2.27 → 0.23 ms while keeping the +4.4%
+tokens/step from the higher hit rate ⇒ net +1.8% over flash. Per-section
+(flash → flash+intra): service 2.24→2.34, build 6.59→6.72 (alloc 0.63 inside,
+offset by the fork topk it replaces), decode 27.28 both, idle ~24.9 both.
+
+Draft decode comparison vs the paper's system (perf-gate workload, GPU-true):
+vanilla masked-attention decode 31.8 ms vs flash tree decode 24.5 ms (−23%);
+vanilla's draft CPU is pinned (idle 4.5 ms/round) vs flash idle 29.5 ms.
+
 ## HEADLINE (2026-11-01): Flash-SSD beats vanilla Saguaro end-to-end
 
 Full workload (4 datasets × 32 prompts, 256 tok, B=8, fast backup, byte-identical
