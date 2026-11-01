@@ -71,6 +71,17 @@ subsequent change diffs against it per commit.
 | v3 load reorder (#20) | hide L2 latency w/ parallel load streams | **NEUTRAL**: compiler already did it |
 | PTX audit | narrow loads suspected (12:1 pipe-busy ratio) | **ACQUITTED**: loads are 128-bit vectors, no spills |
 | num_warps sweep (#21) | tile too small for 4 warps' barriers | **WIN 7.3×**: 9.2µs at 1 warp — kernel now at its roofline-predicted floor |
+| num_stages sweep (GPU-3 lane) | pipelining depth matters | **NEUTRAL**: 9.22–9.24µs flat across 1/2/3 |
+| allocator single-pass (#17) | two full-V fp32 passes were the intra overhead | **small WIN**: long flash+intra 611.2→614.7 tok/s; math-equivalent (10 tests); remaining ~2.2ms/round is the irreducible-ish topk+lse at V=152k — revisit only if T>0 results warrant |
+
+### End-to-end standings (full workload, B=8, fast backup, 2026-11-01)
+
+| config | tok/s | note |
+|---|---|---|
+| **flash (ours, Pillar 2)** | **629.1** | **+13.1% over the paper's system** |
+| flash+intra (Pillars 1+2) | 614.7 | +10.5%; hit rate 0.85 vs 0.80; intra's regimes (T>0, batch_global) untested yet |
+| vanilla (paper's Saguaro) | 556.2 | the baseline being beaten |
+| vanilla+intra | ~543 | intra pays mask-path costs on vanilla |
 
 ### Memory-efficiency audit of the hot paths (2026-11-01) — tuning-pass items
 
