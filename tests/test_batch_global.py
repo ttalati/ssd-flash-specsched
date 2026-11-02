@@ -116,6 +116,92 @@ def test_batch_global_total_survives_universal_miss():
     assert bool(bypass.any()), "low-alpha warm rows should bypass"
 
 
+def _row_curves(alloc, G):
+    """Per-row concave value curves V_i(b) the Level-2 objective is built on
+    (same construction as allocate: sorted-gain prefix sums + EPS)."""
+    B = G.shape[0]
+    b_cap = min(alloc.f_max * (alloc.K + 1), G.shape[1])
+    vals, _ = torch.sort(G, dim=1, descending=True)
+    vals = vals[:, :b_cap]
+    curves = 1e-9 + torch.cumsum(vals, dim=1)          # V_i(b), b = 1..b_cap
+    return torch.cat([torch.full((B, 1), 1e-9), curves], dim=1)  # b = 0..b_cap
+
+
+def _dp_optimal(curves, total, objective):
+    """Exact DP over budget splits: maximize sum(objective(V_i(b_i))),
+    sum b_i = total. Small instances only."""
+    import math
+    B, Bc = curves.shape[0], curves.shape[1] - 1
+    f = [objective(curves[0, min(b, Bc)].item()) if b <= Bc else -math.inf
+         for b in range(total + 1)]
+    for i in range(1, B):
+        g = [-math.inf] * (total + 1)
+        for t in range(total + 1):
+            for b in range(0, min(t, Bc) + 1):
+                v = f[t - b] + objective(curves[i, b].item())
+                if v > g[t]:
+                    g[t] = v
+        f = g
+    return f[total]
+
+
+def test_level2_log_objective_is_optimal():
+    """The greedy over concave log-diffs must achieve the DP-optimal
+    sum-of-log value (exactness claim of the Level-2 knapsack)."""
+    import math
+    torch.manual_seed(3)
+    B, K, MQ, V = 3, 2, 4, 32
+    alloc = SpecSchedAllocator(max_seqs=8, K=K, mq_len=MQ, device="cpu",
+                               mode="batch_global", f_max=4)
+    for trial in range(20):
+        logits = torch.randn(B, K + 1, V) * (1 + trial % 3)
+        toks = torch.randint(0, V, (B, K + 1))
+        counts, _, _ = alloc.allocate(logits, toks, None, torch.arange(B))
+        # Rebuild G exactly as allocate does to score the result
+        g, _, conf = alloc.candidate_gains(logits, toks)
+        a = alloc.calibrated_alpha(conf, torch.arange(B))
+        P = alloc.stopping_distribution(a)
+        G = (P.unsqueeze(-1) * g).reshape(B, (K + 1) * alloc.f_max)
+        curves = _row_curves(alloc, G)
+        budgets = counts.sum(1)
+        achieved = sum(math.log(curves[i, int(budgets[i])].item())
+                       for i in range(B))
+        # DP with the floor respected (allocator reserves K+1 per row)
+        floor = K + 1
+        floored = curves[:, floor:]
+        opt_surplus = _dp_optimal(floored, B * MQ - B * floor, math.log) \
+            if B * MQ - B * floor > 0 else 0.0
+        # Compare against DP over the SAME feasible set (floor..b_cap)
+        assert achieved >= opt_surplus - 1e-6, (trial, achieved, opt_surplus)
+
+
+def test_flat_objective_is_optimal():
+    """SSD_BG_OBJ=flat: the global topk must achieve the DP-optimal SUM of
+    hit values (trivially true for sorted prefix curves; verified anyway)."""
+    import os as _os
+    torch.manual_seed(4)
+    B, K, MQ, V = 3, 2, 4, 32
+    alloc = SpecSchedAllocator(max_seqs=8, K=K, mq_len=MQ, device="cpu",
+                               mode="batch_global", f_max=4)
+    _os.environ["SSD_BG_OBJ"] = "flat"
+    try:
+        for trial in range(20):
+            logits = torch.randn(B, K + 1, V) * (1 + trial % 3)
+            toks = torch.randint(0, V, (B, K + 1))
+            counts, _, _ = alloc.allocate(logits, toks, None, torch.arange(B))
+            g, _, conf = alloc.candidate_gains(logits, toks)
+            a = alloc.calibrated_alpha(conf, torch.arange(B))
+            P = alloc.stopping_distribution(a)
+            G = (P.unsqueeze(-1) * g).reshape(B, (K + 1) * alloc.f_max)
+            curves = _row_curves(alloc, G)
+            budgets = counts.sum(1)
+            achieved = sum(curves[i, int(budgets[i])].item() for i in range(B))
+            opt = _dp_optimal(curves, B * MQ, lambda x: x)
+            assert achieved >= opt - 1e-6, (trial, achieved, opt)
+    finally:
+        _os.environ.pop("SSD_BG_OBJ", None)
+
+
 def test_ngram_lookup_fill():
     K = 4
     # "the cat sat" ... "the cat" -> should propose "sat" and what followed

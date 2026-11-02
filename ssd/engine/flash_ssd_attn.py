@@ -561,7 +561,7 @@ if _HAS_TRITON:
 
     @triton.jit
     def _stage1_prefix_kernel(
-        Q, KC, VC, DBT, PLEN, O1, LSE1,
+        Q, KC, VC, DBT, PLEN, ROFF, RCNT, O1, LSE1,
         stride_qm, stride_qh,
         stride_kb, stride_kt, stride_kh,
         stride_vb, stride_vt, stride_vh,
@@ -569,13 +569,14 @@ if _HAS_TRITON:
         stride_o1m, stride_o1h,
         stride_l1m,
         sm_scale_log2e,
-        MQ: tl.constexpr,        # branch rows per request
+        MQ: tl.constexpr,        # branch rows per request (uniform mode)
         TQ: tl.constexpr,        # branch rows per q-tile
         G: tl.constexpr,         # GQA group size = H_q // H_kv
         TQG: tl.constexpr,       # TQ * G (tl.dot M-dim, >= 16)
         D: tl.constexpr,
         PAGE: tl.constexpr,      # KV page size; BLOCK_N must divide PAGE
         BLOCK_N: tl.constexpr,
+        RAGGED: tl.constexpr,    # ledger #10: per-request row counts vary
     ):
         b = tl.program_id(0)
         hk = tl.program_id(1)
@@ -584,8 +585,19 @@ if _HAS_TRITON:
         i = tl.arange(0, TQG)
         br = qt * TQ + i // G            # branch row within the request
         gh = hk * G + i % G              # query head
-        qmask = br < MQ
-        mrow = b * MQ + br               # row in Q / O1 / LSE1
+        if RAGGED:
+            # batch_global: request b owns rows [ROFF[b], ROFF[b]+RCNT[b]).
+            # Grid covers the per-request MAXIMUM tile count; surplus tiles
+            # exit before any load (data-dependent, graph-safe like plen).
+            rcnt = tl.load(RCNT + b)
+            if qt * TQ >= rcnt:
+                return
+            roff = tl.load(ROFF + b)
+            qmask = br < rcnt
+            mrow = roff + br             # row in Q / O1 / LSE1 (flat ragged)
+        else:
+            qmask = br < MQ
+            mrow = b * MQ + br           # row in Q / O1 / LSE1
         dvec = tl.arange(0, D)
 
         qoff = mrow * stride_qm + gh * stride_qh
@@ -646,7 +658,8 @@ class TritonStage1:
     NUM_STAGES = 2
 
     def __init__(self, bs, mq, num_qo_heads, num_kv_heads, head_dim,
-                 page_size, max_blocks, device, dtype):
+                 page_size, max_blocks, device, dtype,
+                 ragged: bool = False, max_rows: int | None = None):
         assert page_size % self.BLOCK_N == 0
         self.bs, self.mq = bs, mq
         self.hq, self.hkv, self.d = num_qo_heads, num_kv_heads, head_dim
@@ -660,18 +673,37 @@ class TritonStage1:
                               dtype=dtype, device=device)
         self.lse1 = torch.empty(bs * mq, num_qo_heads,
                                 dtype=torch.float32, device=device)
+        # Ledger #10 (batch_global): per-request row counts vary; the grid
+        # covers the per-request MAX tile count and surplus tiles early-exit.
+        self.ragged = ragged
+        self.max_rows = min(max_rows, bs * mq) if ragged else mq
+        self.roff = torch.zeros(bs, dtype=torch.int32, device=device)
+        self.rcnt = torch.full((bs,), mq, dtype=torch.int32, device=device)
 
-    def plan_round(self, prefix_cpu: torch.Tensor, dbt_cpu: torch.Tensor):
-        """prefix_cpu: [bs] int32 prefix lengths; dbt_cpu: [bs, <=max_blocks]."""
+    def plan_round(self, prefix_cpu: torch.Tensor, dbt_cpu: torch.Tensor,
+                   row_totals_cpu: torch.Tensor | None = None):
+        """prefix_cpu: [bs] int32 prefix lengths; dbt_cpu: [bs, <=max_blocks];
+        row_totals_cpu (ragged only): [<=bs] per-request row counts."""
         self.plen.copy_(prefix_cpu, non_blocking=True)
         self.dbt[:, : dbt_cpu.shape[1]].copy_(dbt_cpu, non_blocking=True)
+        if self.ragged:
+            assert row_totals_cpu is not None, "ragged stage-1 needs row totals"
+            rt = row_totals_cpu.to(torch.int32)
+            B = rt.shape[0]
+            cnt = torch.zeros(self.bs, dtype=torch.int32)
+            cnt[:B] = rt                       # pad requests: 0 rows
+            off = torch.zeros(self.bs, dtype=torch.int32)
+            off[1:] = torch.cumsum(cnt, 0)[:-1]
+            self.rcnt.copy_(cnt, non_blocking=True)
+            self.roff.copy_(off, non_blocking=True)
 
     @torch.inference_mode()
     def run(self, q, paged_kv, return_lse=True):
         kc, vc = paged_kv
-        grid = (self.bs, self.hkv, triton.cdiv(self.mq, self.TQ))
+        grid = (self.bs, self.hkv, triton.cdiv(self.max_rows, self.TQ))
         _stage1_prefix_kernel[grid](
-            q, kc, vc, self.dbt, self.plen, self.o1, self.lse1,
+            q, kc, vc, self.dbt, self.plen, self.roff, self.rcnt,
+            self.o1, self.lse1,
             q.stride(0), q.stride(1),
             kc.stride(0), kc.stride(1), kc.stride(2),
             vc.stride(0), vc.stride(1), vc.stride(2),
@@ -681,6 +713,7 @@ class TritonStage1:
             self.sm_scale * LOG2E,
             MQ=self.mq, TQ=self.TQ, G=self.g, TQG=self.TQ * self.g,
             D=self.d, PAGE=self.page, BLOCK_N=self.BLOCK_N,
+            RAGGED=self.ragged,
             num_warps=self.NUM_WARPS, num_stages=self.NUM_STAGES,
         )
         return self.o1, self.lse1

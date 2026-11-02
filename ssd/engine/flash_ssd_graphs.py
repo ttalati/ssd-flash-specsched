@@ -97,11 +97,7 @@ class FlashSSDGraphs:
             _s1 = os.environ.get("SSD_STAGE1", "auto")
             if _s1 == "auto":
                 _s1 = "fi" if (bs == 1 or bs * self.MQ > 600) else "triton"
-            if cfg.dynamic_mode == "batch_global":
-                # Ledger #10: ragged per-request query counts — the Triton
-                # stage-1 tiles assume MQ rows per request; FlashInfer takes a
-                # ragged qo_indptr natively. (Triton ragged tiling: later.)
-                _s1 = "fi"
+            _bg_ragged = cfg.dynamic_mode == "batch_global"
             if _s1 == "fi":
                 self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
                     runner.workspace_buffer, "NHD",
@@ -115,9 +111,14 @@ class FlashSSDGraphs:
             else:
                 # Triton tiny-tile stage-1 (graph-timed 15.8us @ L=320 vs
                 # FlashInfer 41us; see TritonStage1). Same run() contract.
+                # batch_global (ledger #10) uses the RAGGED variant: same
+                # kernel, row lookup via per-request offsets/counts instead of
+                # the uniform b*MQ arithmetic — removes the FlashInfer tax.
                 nqo, nkv, hd, ps, dt = self._plan_cfg
                 self.stage1[bs] = TritonStage1(
-                    bs, self.MQ, nqo, nkv, hd, ps, self.max_blocks, d, dt)
+                    bs, self.MQ, nqo, nkv, hd, ps, self.max_blocks, d, dt,
+                    ragged=_bg_ragged,
+                    max_rows=(cfg.f_max * (self.K + 1)) if _bg_ragged else None)
 
         self._capture_all()
 
@@ -145,10 +146,10 @@ class FlashSSDGraphs:
             pad_rows = torch.zeros(bs - B, dbt_cpu.shape[1], dtype=dbt_cpu.dtype)
             dbt_cpu = torch.cat([dbt_cpu, pad_rows], dim=0)
         if isinstance(self.stage1[bs], TritonStage1):
-            assert row_totals_cpu is None, \
-                "ragged stage-1 requires the FlashInfer wrapper (batch_global forces fi)"
-            # Two async H2D buffer copies; no FlashInfer plan at all.
-            self.stage1[bs].plan_round(prefix, dbt_cpu.to(torch.int32))
+            # Async H2D buffer copies; no FlashInfer plan at all. Ragged mode
+            # (batch_global) additionally stages per-request row offsets/counts.
+            self.stage1[bs].plan_round(prefix, dbt_cpu.to(torch.int32),
+                                       row_totals_cpu=row_totals_cpu)
             return bs
         counts = (prefix + self.block_size - 1) // self.block_size
         kv_indptr = torch.zeros(bs + 1, dtype=torch.int32)
