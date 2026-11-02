@@ -1,5 +1,39 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## PER-DATASET SPLITS (2026-11-02, B=8, T=0, 32×256 each; ours = flash K=4
+## fast, van = authors' code-default K=6 fast)
+
+| dataset | ours tok/s (hit) | vanilla tok/s (hit) | gain |
+|---|---|---|---|
+| gsm | 671.2 (.895) | 546.6 (.876) | **+22.8%** |
+| humaneval | 736.5 (.893) | 615.5 (.887) | **+19.7%** |
+| alpaca | 581.8 (.770) | 413.8 (.750) | **+40.6%** |
+| ultrafeedback | 552.2 (.783) | 379.6 (.770) | **+45.5%** |
+
+Wins every dataset; the gain is LARGEST on the low-acceptance datasets —
+cheap rounds + K=4 matter most where misses are common.
+
+## b* CROSSOVER MEASURED (#23, 2026-11-02; flash K=4, --all 8×256/B cells)
+
+| B | jit (accurate) | fast | winner |
+|---|---|---|---|
+| 1 | 141.2 (hit .802) | 139.9 (.821) | jit +0.9% |
+| 2 | 244.3 (.811) | 266.5 (.825) | fast +9.1% |
+| 4 | 378.4 (.810) | 452.5 (.824) | fast +19.6% |
+
+**b\* ∈ (1, 2)** on the full stack — the #23 hypothesis (our lower T_p +
+higher p_hit push b* UP) is measured FALSE in direction: flash made wasted
+rounds so cheap that the accurate fallback stops paying beyond B=1, and
+even at B=1 its edge is ~1%. Paper story: Thm 17's b* exists and we locate
+it; the engineering moves it toward 1, simplifying deployment (fast
+everywhere is near-optimal).
+
+## PILLAR 3 CLOSED (2026-11-02): tree-of-trees = lossless mechanism +
+## measured negative with controls — full grid in OPTIMIZATIONS.md
+## (Mode B ≤ intra at every beam_tau {.1/.25/.5} and T {0.7, 1.0};
+## fork wins are 1.6-2% of seq-steps vs a 2-8pt beam-slot hit cost;
+## v2 second-tree hedging converts 73% of fork wins, ceiling +1%, parked)
+
 ## RATIO TABLE (2026-11-01, 32-prompt instrument, B=8, current code)
 
 | config | T=0 tok/s | ratio vs AR | ratio vs SD |
