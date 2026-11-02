@@ -1,0 +1,154 @@
+# Flash-SSD & SpecSched++ — paper draft skeleton (assembled 2026-11-02)
+
+Every number below is measured on 4×A100-SXM4-40GB, Qwen3-14B TP=2 target +
+Qwen3-0.6B draft, and traceable to OPTIMIZATIONS.md / bench/RESULTS_QUICK.md.
+Base system: Saguaro ("Speculative Speculative Decoding", arXiv 2603.03251),
+authors' released code (tanishqkumar/ssd). Dual-baseline rule: every showcase
+table carries BOTH the constant-F authors'-code default AND the best Thm-12
+geometric static baseline.
+
+## 1. Headline results
+
+- **Best-vs-best (B=8, greedy, 131k tok): 947.0 tok/s vs vanilla-SSD-at-its-
+  best 760.2 (+24.6%), vs the authors' code-default config 588.6 (+60.9%).**
+- **B=1 (the paper's own regime): 145.1 tok/s = 2.17× AR / 1.51× sync-SD —
+  beats the paper's reported 1.49× SSD/SD** (Qwen3-32B, 5×H100) on a smaller
+  target where less verify latency can hide drafting.
+- Per-dataset (B=8, T=0; ours flash K=4 vs authors-default K=6): gsm +22.8%,
+  humaneval +19.7%, alpaca +40.6%, ultrafeedback +45.5% — wins everywhere,
+  largest where acceptance is lowest (cheap rounds matter most on misses).
+- T=0.7: ours +20.7% vs vanilla SSD, +5.2% vs sync-SD (target-side T>0
+  overheads compress the async edge — open note).
+
+## 2. System contributions (Pillar 2: Flash-SSD)
+
+### 2.1 Mask-free 3-stage draft attention
+Branch-major KV scratchpad; Stage 1 = planned-once-per-round paged-prefix
+attention; Stage 2+3 = one fused Triton kernel over the glue staircase +
+branch history; exact base-2 LSE merge. Byte-identical to vanilla; removes
+mask materialization, 2D mask packing, per-step replans, and strided
+step-major KV reads. Scaling: vanilla rounds grow 24→70 ms over K=4→10 while
+flash stays flat 11–13 ms (5.4× at K=10) — the headline scaling figure.
+
+### 2.2 Kernel engineering at the done-bar (roofline-proven)
+- stage2+3 fused kernel: 9.2 µs = **50.5% of its bytes-roofline** (num_warps=1:
+  one warp owns the ~13×128 tile; 7.3× over the num_warps=4 variant).
+- Triton Stage-1 + split-KV v2: fixed-grid split-KV with an in-kernel DIRECT
+  path (no capture-time length decision). B=1 L=4096: 121→29.4 µs (4.1×);
+  beats FlashInfer to L≈1024 at B=1 and over L 512–2048 at B=8; 68% of the
+  KV-traffic roofline at B=8 L=2048. E2e: **B=1 136.3→145.1 (+6.4%),
+  byte-identical.**
+- Win-or-dispatch policy: measured dispatch table (Triton S8 at B=1, v1 at
+  B 2–16 short-L, S2 for long-context, FlashInfer for serving tiles and
+  L≳3k); the system never silently runs a losing kernel shape.
+- D2 "almost-zero-prefill" commit: strip-reuse replaces K of K+1 glue rows on
+  all-hit rounds. Byte-identical; +0.8% at B=1, loses at B=8 → shipped gated
+  to B==1. **Structural finding: the 0.6B draft forward is kernel-fixed-cost-
+  bound (~2.4–3 ms per 28-layer graph replay), so row-count deltas are ~free
+  in both directions; headroom is kernel-count reduction, not fewer rows.**
+
+### 2.3 CUDA-graph discipline
+Glue / per-step tree graphs per batch bucket; slot −1 padding; every tensor a
+captured graph reads lives on the owner object (two IMA postmortems recorded);
+jit single-token decode graph (miss rounds ~238→~10 ms under jit backup).
+
+## 3. Algorithmic contributions (Pillar 1: SpecSched++)
+
+### 3.1 SpecSched++ = online Theorem-12
+The paper's geometric static fan-out (Thm 12/18) needs the (a, r) hit-curve
+parameters pretuned per workload, and its Def-11 power-law premise fails
+empirically on our traces. SpecSched++ maintains per-token acceptance EMAs
+(the D1 estimator fix: numerator/denominator EMA — the naive EMA of k/K
+converges to 0.70 when true α=0.9) and allocates fan-out by exact two-level
+top-k on concave per-position hit curves, per round, per request, per
+position — no pretuning, workload-adaptive out of the box. f_max sweep is
+FLAT (650.4/651.9/652.2 at 6/8/10): no sensitive knob.
+
+### 3.2 Measured allocator results
+- intra_seq (default): +5–6 pt hit rate in every head-to-head; after the
+  sync-free-round rework it beats static fan-out end-to-end: **651.5 vs
+  flash 645.6 at B=8 K=6 fast (+1.0%) at hit .854 vs .803.** At K=4 greedy
+  the edge inverts (−1.9% at B=1): intra's regime is K≥6 and T>0.
+- batch_global (Level-2 log-utility knapsack, DP-optimality unit-proven):
+  best hit rate in the suite (.8584, +0.45 pt over intra) at flash parity
+  (644.5) — ships opt-in as measured free optionality. The calibration arc
+  is a reportable ablation: unfloored log objective collapses diffuse rows
+  (hit .83→.67); flat-sum doesn't collapse (proving the pathology is the
+  log objective's relative marginals, not level miscalibration); the hedging
+  floor (keep K+1 rows/request, redistribute surplus) restores it; flat /
+  flat_cal / log+floor all land within 0.6%.
+
+## 4. Overlap economics (the draft-side budget)
+
+B=1 draft sections show the draft is the longer leg (busy ~16 ms vs idle
+~11 ms); at B=8 the system is verify-bound (draft round 9.46 ms << verify).
+Stream-ordering coupling: extra draft GPU time converts ~1:1 into target step
+time at B=1 because the response queues behind tree decode — measured via the
+budget-sweep anomaly, and again when Mode B v2's second tree serialized ahead
+of the service (−34%). Budget sweeps at the verify-bound point: (K=4, F=3) is
+the measured optimum; extra budget raises hit rate but net throughput falls
+(second-order target-side cost per step — open attribution note).
+
+## 5. Theorem 17's b\* located empirically (#23)
+
+jit (accurate fallback) wins B=1 by +0.9% (141.2 vs 139.9); fast wins from
+B=2 (+9.1%) and B=4 (+19.6%) ⇒ **b\* ∈ (1, 2)** on the full stack. Direction
+result: our stack moves b\* toward 1 (not up, as first hypothesized) — flash
+makes a wasted round cheap enough that the accurate fallback stops paying
+beyond B=1. Deployment simplifies to fast-everywhere.
+
+## 6. Tree-of-Trees (Pillar 3): lossless mechanism, honest negative
+
+Mode B ships every beam path to the verifier's multi-round one-hot rejection
+(MC-verified lossless; greedy-exact; two-pass trunk+window attention with
+natural-log LSE merge verified against a dense reference). v2 adds fork-win
+hedging: a second tree decoded in the draft's idle window, rooted on the top
+beam path, addressed by fork-win request keys (seq, 1000+m, rec') — it
+converts **73.1%** of fork-win requests into cache hits.
+
+The economics are negative on this model pair at every operating point:
+Mode B ≤ intra at every beam_tau (.1/.25/.5 → 528.9/517.4/519.8 vs 532.1,
+T=0.7) and at T=1.0 (499.8 vs 516.3), monotone in beam count. Mechanism:
+fork wins are 1.6–2% of seq-steps, while every beam slot forgoes a sibling-
+outcome guess (−2..−8 pt spine hit). Window fusion was considered and
+rejected on evidence: step time is at parity with intra (45.6 vs 44.6 ms)
+despite +15 ms of two-pass verify python — the cost hides in the async
+pipeline; the deficit is allocation economics, not kernel time. When it
+would pay: fork-win rate ≫ beam-slot hit cost (weaker drafts, higher-entropy
+targets) — stated as the when-it-pays analysis.
+
+## 7. Saguaro sampling (C / --x): negative with controls (#19)
+
+T=0.7, K=6, B=8: plain 563.0 (hit .84) vs C ∈ {0.25, 0.5, 0.75}:
+470.1/468.7/465.8 — hit rate UNMOVED (.84–.85) while the acceptance cost is
+fully real (~−16%). Vanilla control reproduces the loss (486.6 → 402.7 at
+C=0.5). With the earlier x>1 sweep (invalid direction), the knob is measured
+unprofitable in both directions on Qwen3-14B/0.6B. (Audit note: C∈[0,1]
+DOWNWEIGHTS top-F per Def 14/Thm 15 — the direction was initially misread
+from the paper; both directions are now controlled.)
+
+## 8. Methodology (reportable)
+
+- **Byte-identity is tie-conditional (D10)**: greedy gate failures are
+  adjudicated by a margin probe at the divergence token; every adjudicated
+  case this project measured was an exact fp tie (margin 0.000000), and AR
+  vs vanilla themselves differ 3/10 under the same gate. Round-pacing
+  changes (kernel swaps, v2) flip ties without breaking losslessness.
+- **Wall timers after async enqueues mislead** (twice measured): "verify
+  python 11.4 ms" was GPU drain at the first sync; per-section CUDA events
+  summed at exit are the standard here. GPU-true graph-replay timing for all
+  kernel numbers.
+- **Eager dispatch tax** on a 0.6B draft: ~46 ms/forward (~1.6 ms/layer) —
+  capture-or-die; a capture inside the timed window masquerades as a
+  −8..−43% regression (caught by the flags-off gate).
+- Perf-gate discipline: scripts/perf_gate.sh before/after every landed
+  change (byte-identity + tok/s + round ms into perf_history.csv); every
+  optimization — wins, losses, neutrals — ledgered in OPTIMIZATIONS.md.
+
+## 9. Open items / user decisions
+
+- Reportable final grid: 14B (current) vs 32B target — USER DECISION.
+- External baselines (vLLM/SGLang same-hardware): staged (~/vllm-venv,
+  ninja fixed), paused by user — resume at finals.
+- Open attribution note: T>0 target-side overhead compressing the async
+  edge; second-order target cost of extra draft budget.
