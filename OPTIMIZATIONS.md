@@ -218,6 +218,42 @@ current aggregate tok/s before K-scaling/Pillar 3.
   best, +60.9% over the authors' code-default); **B=1 145.1 = 2.17x AR /
   1.51x SD — beats the paper's 1.49 SSD/SD in its own regime**.
 
+### Pillar 3 — Tree-of-Trees: CLOSED (2026-11-02) as a complete negative with
+### controls, plus a working lossless mechanism (the #19 C-negative pattern)
+
+- **The machinery works and is lossless**: Mode B multi-candidate rejection
+  MC-verified + greedy-exact (tests), two-pass window attention verified vs a
+  dense reference, fork-win hedging (v2) converts **73.1%** of fork-win
+  requests to cache hits, and every divergence in the byte gates was
+  margin-adjudicated to exact fp ties (D10 protocol).
+- **The economics are negative on Qwen3-14B/0.6B at every operating point**
+  (32k-tok cells, B=8 K=6 fast, tree2 off unless noted):
+  | config | tok/s | hit | vs intra |
+  |---|---|---|---|
+  | intra T=0.7 | 532.1 | .843 | — |
+  | Mode B W=2 tau=0.1 | 528.9 | .825 | −0.6% |
+  | Mode B W=2 tau=0.25 | 517.4 | .805 | −2.8% |
+  | Mode B W=2 tau=0.5 | 519.8 | .762 | −2.3% |
+  | Mode B W=3 | 484.3 | .806 | −9.0% |
+  | intra T=1.0 | 516.3 | .826 | — |
+  | Mode B W=2 T=1.0 | 499.8 | .776 | −3.2% |
+- **Mechanism of the negative**: fork wins are only 1.6–2% of seq-steps (the
+  prize), while every beam slot is a sibling-outcome guess NOT taken
+  (−2 to −8 pt spine hit, monotone in beam count) — Mode B approaches intra
+  from below as beams→0 and never crosses. v2's hedging recovers the
+  forced-miss term (+0.8 pt hit) but not the slot opportunity cost, and its
+  naive integration serializes 23 ms GPU ahead of the next service (−34%);
+  proper overlap needs a second scratch region + own graphs for a ≤+1%
+  ceiling — not built, by the numbers.
+- **Window fusion (#24b) skipped on evidence**: Mode B's two-pass window
+  costs +15 ms verify-python per step, but full step time is at PARITY with
+  intra (45.6 vs 44.6 ms) — the cost is hidden by the async pipeline, so
+  fusing it cannot buy back the hit-rate gap. The deficit is allocation
+  economics, not kernel time.
+- Paper section: tree-of-trees as a mechanism + when-it-pays analysis (needs
+  fork-win rate >> beam-slot hit cost — e.g., weaker drafts or higher-entropy
+  targets), with the full control grid above.
+
 ## Methodology findings worth reporting
 
 - **Backup choice masks allocator gains**: under jit backup a miss still yields
