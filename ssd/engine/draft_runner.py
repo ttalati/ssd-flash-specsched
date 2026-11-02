@@ -241,6 +241,9 @@ class DraftRunner(ModelRunner):
         # Mode B (AUDIT D11): per-row path rank. Beam members share their
         # rank-0 sibling's key; the rank orders the W paths of a lookup.
         self.tree_cache_rank = None
+        # Comb trees (#25): per-row mid-chain fork depth (0 for legacy
+        # position-0 beams; -1 never shipped — children always fork).
+        self.tree_cache_fdepth = None
 
     def _init_prealloc_buffers(self):
         # PERFORMANCE: pre-allocate constant tensors used every draft step to avoid repeated CUDA mallocs
@@ -472,6 +475,7 @@ class DraftRunner(ModelRunner):
 
         branch_tokens = None
         out_logits_w = None
+        branch_fdepth = None
         if _tree_b:
             W = self.config.tree_w
             # Pad invalid path slots with spine copies: in-vocab for the target
@@ -481,16 +485,22 @@ class DraftRunner(ModelRunner):
             out_logits_w = torch.empty((B, W, K, V), dtype=out_logits.dtype, device=self.device)
             out_logits_w[:, 0] = out_logits
             out_logits_w[:, 1:] = out_logits.unsqueeze(1)
+            # Comb trees (#25): each path's mid-chain fork depth (0 = legacy
+            # position-0 beam), shipped so the verifier knows where to test it.
+            branch_fdepth = torch.zeros(B, W - 1, dtype=torch.int64, device=self.device)
             if _branch_idx is not None:
                 gath_tok = self.tree_cache_tokens[_branch_idx.reshape(-1)].view(B, W - 1, K)
                 gath_log = self.tree_cache_logits[_branch_idx.reshape(-1)].view(B, W - 1, K, V)
                 vmask = _branch_valid.view(B, W - 1, 1)
                 branch_tokens = torch.where(vmask, gath_tok, branch_tokens)
                 out_logits_w[:, 1:] = torch.where(vmask.unsqueeze(-1), gath_log, out_logits_w[:, 1:])
+                if self.tree_cache_fdepth is not None:
+                    gath_fd = self.tree_cache_fdepth[_branch_idx.reshape(-1)].view(B, W - 1)
+                    branch_fdepth = torch.where(_branch_valid, gath_fd, branch_fdepth)
 
         return (out_tokens, out_logits, make_glue_decode_input_ids(out_tokens, rec_toks),
                 cache_hits, out_activations, branch_counts, branch_tokens, out_logits_w,
-                hit_row_idx)
+                hit_row_idx, branch_fdepth)
 
     @torch.inference_mode()
     def _capture_jit_decode_graph(self):
@@ -700,7 +710,8 @@ class DraftRunner(ModelRunner):
 
         _tk_hit = self._sec_begin('svc_hit')
         (out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations,
-         branch_counts, branch_tokens, out_logits_w, hit_row_idx) = self.hit_cache_and_respond(
+         branch_counts, branch_tokens, out_logits_w, hit_row_idx,
+         branch_fdepth) = self.hit_cache_and_respond(
             cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
         self._sec_end(_tk_hit)
 
@@ -721,7 +732,8 @@ class DraftRunner(ModelRunner):
             fused_response = torch.cat([
                 cache_hits.reshape(-1), branch_counts.reshape(-1),
                 out_tokens.reshape(-1).to(torch.int64),
-                branch_tokens.reshape(-1).to(torch.int64)])
+                branch_tokens.reshape(-1).to(torch.int64),
+                branch_fdepth.reshape(-1)])
             dist.send(fused_response, dst=0, group=self.async_pg)
             dist.send(out_logits_w[:, :, :K, :].contiguous(), dst=0, group=self.async_pg)
             self._sec_end(_tk_send)
@@ -1224,6 +1236,22 @@ class DraftRunner(ModelRunner):
                     torch.arange(B, device=k2.device).unsqueeze(1) * (K + 1) + k2
                 ).flatten()
                 self._beam_num_groups = B * (K + 1)
+                # Comb trees (#25): converted rows become MID-CHAIN fork
+                # children of their block's rank-0 row instead of position-0
+                # beams. Rows of an outcome block are contiguous in the flat
+                # layout, so parent = row - within-block rank.
+                self._comb_fork = None
+                if getattr(self.config, 'chain_fork', False) \
+                        and self.spec_sched.mode == "tree_reject":
+                    _flat_idx = torch.arange(B * MQ, device=k2.device)
+                    self._comb_fork = {
+                        "parent": _flat_idx - rank2.flatten(),
+                        "child": beam_row2.flatten(),
+                        "fork_depth": torch.full((B * MQ,), -1,
+                                                 dtype=torch.int64,
+                                                 device=k2.device),
+                        "tau": float(self.config.fork_tau),
+                    }
             self._sec_end(_tk)
         # Mask builders (eager + cudagraph paths) read this attribute per round.
         self.config._current_counts_b = counts_b
@@ -1276,6 +1304,7 @@ class DraftRunner(ModelRunner):
             "rec_flat": forked_rec_tokens,
             "seq_ids_expanded": _pre_seq_ids_expanded,
             "beam_rank": self._beam_rank_flat,  # [N] or None (Mode A)
+            "chain_fork": getattr(self, '_comb_fork', None),  # #25 comb trees
             "cache_hits": cache_hits,
             "cache_hits_list": cache_hits_list,
             "counts_b": counts_b,
@@ -1413,7 +1442,8 @@ class DraftRunner(ModelRunner):
         # Inline greedy: payload["_all_greedy"] checked once in _decode_tree
         next_tokens = logits_flat.argmax(dim=-1) if payload["_all_greedy"] else self.sampler(logits_flat, payload["temps"], is_tree=True)
         _br = payload.get("beam_rank")
-        if _br is not None and depth == 0:
+        _cf = payload.get("chain_fork")
+        if _br is not None and depth == 0 and _cf is None:
             # Mode A: at the first tree step, beam member w takes the (w+1)-th
             # ranked token under the shared root; rank-0 rows keep next_tokens.
             # Eager (post-replay), static shapes; rows with rank 0 unchanged.
@@ -1421,6 +1451,34 @@ class DraftRunner(ModelRunner):
             _, _topi = logits_flat.topk(_fm, dim=-1)
             _ranked = _topi.gather(1, _br.clamp(max=_fm - 1).unsqueeze(1)).squeeze(1)
             next_tokens = torch.where(_br > 0, _ranked, next_tokens)
+        if _cf is not None:
+            # Comb trees (#25): a fork child MIRRORS its parent's sampled
+            # token (identical inputs + context => identical KV strips, so
+            # the child row is self-contained with no copies) until the
+            # parent's top-token confidence first drops below fork_tau —
+            # forced at the last step — then takes the parent's 2nd-best
+            # token and continues on its own. Parents are never modified, so
+            # gathering parent values pre-modification is safe.
+            par, ch_m, fd = _cf["parent"], _cf["child"], _cf["fork_depth"]
+            # bf16 reductions, no full-vocab fp32 copy: conf is a trigger
+            # heuristic, not correctness math (the fp32 materialization cost
+            # +1.4 ms GPU per step, measured).
+            _lse = logits_flat.logsumexp(dim=-1).float()
+            conf = torch.exp(
+                logits_flat.gather(1, next_tokens.unsqueeze(1))
+                .squeeze(1).float() - _lse)
+            alt2 = logits_flat.topk(2, dim=-1).indices[:, 1]
+            not_forked = ch_m & (fd < 0)
+            K_steps = payload["metadata_ints"][1]
+            if depth == K_steps - 1:
+                trig = not_forked
+            else:
+                trig = not_forked & (conf[par] < _cf["tau"])
+            mirror = not_forked & ~trig
+            next_tokens = torch.where(
+                trig, alt2[par],
+                torch.where(mirror, next_tokens[par], next_tokens))
+            fd.copy_(torch.where(trig, torch.full_like(fd, depth), fd))
         spec_tokens[:, depth] = next_tokens
 
         return next_tokens
@@ -1586,6 +1644,10 @@ class DraftRunner(ModelRunner):
                 self.tree_cache_rank,
                 torch.zeros(ri.numel(), dtype=self.tree_cache_rank.dtype,
                             device=d)])
+        if self.tree_cache_fdepth is not None:
+            self.tree_cache_fdepth = torch.cat([
+                self.tree_cache_fdepth,
+                torch.zeros(ri.numel(), dtype=torch.int64, device=d)])
 
     def _populate_tree_cache(self, payload, tokens, logits, cache_hits, activations=None):
         """Populates the tensor-backed tree_cache with the results of the decoding.
@@ -1636,6 +1698,13 @@ class DraftRunner(ModelRunner):
             # lookup returns (0 = spine).
             self.tree_cache_rank = (
                 beam_rank_flat if beam_rank_flat is not None
+                else torch.zeros(keys.shape[0], dtype=torch.int64, device=self.device))
+            # Comb trees (#25): mid-chain fork depth per row (legacy beams
+            # fork at 0; the verifier reads a path's depth to know where to
+            # test its candidate).
+            _cfm = payload.get("chain_fork")
+            self.tree_cache_fdepth = (
+                _cfm["fork_depth"].clamp(min=0) if _cfm is not None
                 else torch.zeros(keys.shape[0], dtype=torch.int64, device=self.device))
         
         # Print cache population details

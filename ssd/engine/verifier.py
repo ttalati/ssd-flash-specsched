@@ -103,7 +103,18 @@ class Verifier(VerifierBase):
 
         br = speculate_result.branch_tokens    # [B, W-1, K]
         bc = speculate_result.branch_counts    # [B]
-        fork_mask = (accept_until == 0) & (bc > 0)
+        # Comb trees (#25): each path carries a mid-chain fork depth d_w
+        # (0 = legacy position-0 beam). A path's candidate is testable only
+        # when the spine's first rejection lands exactly at its fork point:
+        # accept_until == d_w. Legacy wires (fdepth all zero) reduce to the
+        # original accept_until == 0 gate.
+        fdepth = speculate_result.branch_fdepth  # [B, W-1] or None
+        if fdepth is None:
+            fdepth = torch.zeros_like(br[:, :, 0])
+        _w_valid = (torch.arange(W - 1, device=self.device).unsqueeze(0)
+                    < bc.unsqueeze(1))                       # [B, W-1]
+        _at_depth = fdepth == accept_until.unsqueeze(1)      # [B, W-1]
+        fork_mask = (accept_until < K) & (_w_valid & _at_depth).any(dim=1)
         rows = fork_mask.nonzero(as_tuple=True)[0]
         R = rows.numel()
         self.metrics.setdefault("fork_rounds", []).append(int(R))
@@ -114,66 +125,90 @@ class Verifier(VerifierBase):
         fork_extra = 0
         for s in seqs:
             s.fork_fixup_tokens = []
+            s.fork_depth_committed = 0
 
         if R > 0:
-            # Fork candidates: pad invalid path slots with a copy of path 0's
-            # fork token — after path 0's rejection its residual mass is 0, so
-            # a pad can never be chosen (and a chosen pad would equal path 0).
-            cands = br[rows, :, 0]                               # [R, W-1]
-            valid = (torch.arange(W - 1, device=self.device).unsqueeze(0)
-                     < bc[rows].unsqueeze(1))
-            cands = torch.where(valid, cands, cands[:, :1])
+            # Fork candidates at each row's rejection depth r: path w's token
+            # AT POSITION r. Invalid slots (no path, or fork depth != r) pad
+            # with the SPINE's rejected token at r — its residual mass is 0
+            # after the spine rejection, so a pad can never be chosen.
+            r_at = accept_until[rows]                            # [R]
+            cands = br[rows].gather(
+                2, r_at.view(R, 1, 1).expand(R, W - 1, 1)).squeeze(2)  # [R, W-1]
+            valid = _w_valid[rows] & _at_depth[rows]
+            spine_rej = speculate_result.speculations[rows].gather(
+                1, r_at.unsqueeze(1)).squeeze(1)                 # [R]
+            cands = torch.where(valid, cands, spine_rej.unsqueeze(1))
             chosen, rec_masked = multi_candidate_accept(
                 resid[rows], cands, temps_target[rows])
 
             won = chosen >= 0
             ch = chosen.clamp(min=0)
-            # Chosen path's target logits: window cols 1+K+ch*K .. +K-1
-            base = 1 + K + ch * K                                # [R]
-            gidx = base.unsqueeze(1) + torch.arange(K, device=self.device)
-            p_branch = logits_w[rows].gather(
-                1, gidx.unsqueeze(-1).expand(R, K, V))           # [R, K, V]
-            q_branch = logits_q_w[rows, ch + 1]                  # [R, K, V]
-            tok_branch = br[rows, ch]                            # [R, K]
-            # Continuation = stock verify on the shifted window: "recovery"
-            # slot holds the fork token, logits_p[t] verifies token t+1.
-            suf2, rec2 = verify(
-                logits_p=p_branch,
-                logits_q=q_branch[:, 1:],
-                speculations=tok_branch,
-                temperatures_target=temps_target[rows],
-                temperatures_draft=temps_draft[rows],
-                cache_hits=torch.ones(R, dtype=torch.int64, device=self.device),
-                sampler_x=self.sampler_x,
-                async_fan_out=self.async_fan_out,
-                jit_speculate=self.jit_speculate,
-            )
-
             rows_l = rows.tolist()
             won_l = won.tolist()
             ch_l = ch.tolist()
+            r_l = r_at.tolist()
             rec_masked_l = rec_masked.tolist()
             for i, b in enumerate(rows_l):
                 seq = seqs[b]
-                r_tok = new_suffixes[b][0]
+                r = r_l[i]
+                # spine suffix so far = [committed col-0 token, s_1..s_r, rec];
+                # keep everything before the recovery.
+                kept = new_suffixes[b][:1 + r]
                 if not won_l[i]:
                     # All fork candidates rejected: the masked residual's
                     # sample replaces the spine recovery (same composed law).
-                    new_suffixes[b] = [r_tok]
+                    new_suffixes[b] = kept
                     recovery_tokens[b] = rec_masked_l[i]
                     continue
-                branch_committed = suf2[i]              # [fork] + accepted
-                recovery_tokens[b] = rec2[i]
-                new_suffixes[b] = [r_tok] + branch_committed
+                chp = ch_l[i]
+                base = 1 + K + chp * K
+                fork_tok = int(br[b, chp, r].item())
+                if r < K - 1:
+                    # Continuation = stock verify on the path's suffix window:
+                    # "recovery" slot holds the fork token, logits_p[t]
+                    # verifies token t+1. Per-row widths (K-r) vary, hence
+                    # the loop; fork rows are few per round.
+                    suf2_i, rec2_i = verify(
+                        logits_p=logits_w[b:b + 1, base + r: base + K],
+                        logits_q=logits_q_w[b:b + 1, chp + 1, r + 1: K],
+                        speculations=br[b:b + 1, chp, r: K],
+                        temperatures_target=temps_target[b:b + 1],
+                        temperatures_draft=temps_draft[b:b + 1],
+                        cache_hits=torch.ones(1, dtype=torch.int64, device=self.device),
+                        sampler_x=self.sampler_x,
+                        async_fan_out=self.async_fan_out,
+                        jit_speculate=self.jit_speculate,
+                    )
+                    branch_committed = suf2_i[0]        # [fork] + accepted
+                    rec2_b = rec2_i[0]
+                else:
+                    # Fork at the last position: nothing left to verify — the
+                    # recovery is a plain next-token sample from the target
+                    # logits after the fork token.
+                    branch_committed = [fork_tok]
+                    p_last = logits_w[b, base + r].float()
+                    t_b = float(temps_target[b].item())
+                    if t_b == 0:
+                        rec2_b = int(p_last.argmax().item())
+                    else:
+                        rec2_b = int(torch.multinomial(
+                            torch.softmax(p_last / t_b, dim=-1), 1).item())
+                recovery_tokens[b] = rec2_b
+                new_suffixes[b] = kept + branch_committed
                 seq.fork_fixup_tokens = branch_committed
+                # Comb trees (#25): the committed prefix equals the path's
+                # first r+m tokens (the mirror makes prefix tokens identical),
+                # so the tree2 fork-win key must count from the path start.
+                seq.fork_depth_committed = r
                 fork_wins += 1
                 fork_extra += len(branch_committed)
-                # KV compaction: beam window cols -> spine window cols.
+                # KV compaction: committed path cols -> spine window cols,
+                # starting at the fork position r.
                 n = seq.num_cached_tokens - (K + 1)  # position of r
-                w_src0 = 1 + K + ch_l[i] * K
                 for t in range(len(branch_committed)):
-                    src_pos = n + w_src0 + t
-                    dst_pos = n + 1 + t
+                    src_pos = n + base + r + t
+                    dst_pos = n + 1 + r + t
                     bt = seq.block_table
                     bs = self.target_model_runner.block_size
                     compact_src.append(bt[src_pos // bs] * bs + src_pos % bs)

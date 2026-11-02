@@ -44,6 +44,8 @@ def parse_arguments():
     parser.add_argument("--tree-w", type=int, default=3, help="Mode B (tree_reject): max verified paths per request incl. the spine")
     parser.add_argument("--tree2-k", type=int, default=0, help="Mode B v2: second-tree chain depth (0 = off)")
     parser.add_argument("--tree2-f", type=int, default=2, help="Mode B v2: candidates per fork outcome in the second tree")
+    parser.add_argument("--chain-fork", action="store_true", help="Comb trees (#25): beam rows become mid-chain fork children")
+    parser.add_argument("--fork-tau", type=float, default=0.5, help="Comb trees: fork when parent top-token confidence < tau")
     parser.add_argument("--beam-tau", type=float, default=0.25, help="Tree modes: convert threshold (2nd gain < tau * 1st)")
     parser.add_argument("--ngram-fallback", action="store_true", help="n-gram prompt-lookup fill for bypassed/missed requests (batch_global mode)")
     parser.add_argument("--flash-ssd", action="store_true", help="Use the Flash-SSD 3-stage split-attention kernel for draft tree decode")
@@ -188,6 +190,8 @@ def create_llm_kwargs(args, draft_path):
         tree_w=args.tree_w,
         tree2_k=args.tree2_k,
         tree2_f=args.tree2_f,
+        chain_fork=args.chain_fork,
+        fork_tau=args.fork_tau,
         beam_tau=args.beam_tau,
         ngram_fallback=args.ngram_fallback,
         flash_ssd=args.flash_ssd,

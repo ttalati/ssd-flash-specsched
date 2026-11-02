@@ -83,8 +83,11 @@ class SpeculatorAsync(SpeculatorBase):
             self._meta = torch.tensor([B, self.K, self.async_fan_out, 0], dtype=torch.int64, device=d)
             self._fixup_len_buf = torch.zeros(B, dtype=torch.int64, device=d)
             self._fixup_tok_buf = torch.zeros(B, self.K, dtype=torch.int64, device=d)
+            # + branch_fdepth (B*(W-1)): comb trees (#25) — per-path mid-chain
+            # fork depth (0 = legacy position-0 beam).
             self._fused_response = torch.empty(
-                B + B + B * self.K + B * (W - 1) * self.K, dtype=torch.int64, device=d)
+                B + B + B * self.K + B * (W - 1) * self.K + B * (W - 1),
+                dtype=torch.int64, device=d)
             self._logits_q = torch.empty(B, W, self.K, self.vocab_size, dtype=self.draft_dtype, device=d)
 
     def prefill(self, seqs: list[Sequence], verify_result: VerifyResult) -> SpeculateResult:
@@ -134,8 +137,8 @@ class SpeculatorAsync(SpeculatorBase):
             print(f"{sep}\n", flush=True)
 
         eagle = verify_result.eagle_acts is not None
-        speculations_tokens, logits_q, cache_hits, branch_counts, branch_tokens = \
-            self._speculation_request(seqs, eagle)
+        (speculations_tokens, logits_q, cache_hits, branch_counts, branch_tokens,
+         branch_fdepth) = self._speculation_request(seqs, eagle)
 
         if self.ngram_fallback:
             # Prompt-lookup fill for miss rows (ledger #10, D4 one-hot q).
@@ -206,7 +209,8 @@ class SpeculatorAsync(SpeculatorBase):
         return SpeculateResult(speculations, logits_q, cache_hits,
                                branch_tokens=branch_tokens,
                                branch_counts=branch_counts,
-                               branch_rows_cpu=branch_rows_cpu)
+                               branch_rows_cpu=branch_rows_cpu,
+                               branch_fdepth=branch_fdepth)
 
     def _speculation_request(self, seqs: list[Sequence], eagle: bool):
         B = len(seqs)
@@ -225,7 +229,10 @@ class SpeculatorAsync(SpeculatorBase):
                 # beam path's glue in its idle window. A miss (no second tree
                 # that round, rank>=2 path won) degrades to the v1 backup.
                 m = len(seq.fork_fixup_tokens)
-                self._cache_keys[i, 1] = (1000 + m) if self.tree2 else -9
+                # Comb trees (#25): committed path length counts from the
+                # path start (mirror prefix r + fixup tokens m).
+                m_key = m + getattr(seq, 'fork_depth_committed', 0)
+                self._cache_keys[i, 1] = (1000 + m_key) if self.tree2 else -9
                 self._fixup_len_buf[i] = m
                 self._fixup_tok_buf[i, :m] = torch.tensor(
                     seq.fork_fixup_tokens, dtype=torch.int64, device=self.device)
@@ -302,6 +309,7 @@ class SpeculatorAsync(SpeculatorBase):
         dist.recv(self._fused_response, src=self.draft_runner_rank, group=self.async_pg)
         branch_counts = None
         branch_tokens = None
+        branch_fdepth = None
         if self.tree_w is None:
             cache_hits = self._fused_response[:B]
             speculations = self._fused_response[B:].view(B, self.K)
@@ -310,10 +318,12 @@ class SpeculatorAsync(SpeculatorBase):
             cache_hits = self._fused_response[:B]
             branch_counts = self._fused_response[B:2 * B]
             speculations = self._fused_response[2 * B:2 * B + B * K].view(B, K)
-            branch_tokens = self._fused_response[2 * B + B * K:].view(B, W - 1, K)
+            _bt_end = 2 * B + B * K + B * (W - 1) * K
+            branch_tokens = self._fused_response[2 * B + B * K:_bt_end].view(B, W - 1, K)
+            branch_fdepth = self._fused_response[_bt_end:].view(B, W - 1)
         dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
         if self.metrics is not None:
             self.metrics.setdefault('spec_recv_wait_times', []).append(
                 _time.perf_counter() - _w0)
 
-        return speculations, self._logits_q, cache_hits, branch_counts, branch_tokens
+        return speculations, self._logits_q, cache_hits, branch_counts, branch_tokens, branch_fdepth

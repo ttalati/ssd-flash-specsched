@@ -60,6 +60,17 @@ class Config:
     # tree2_f = candidates per fork outcome.
     tree2_k: int = 0
     tree2_f: int = 2
+    # Comb tree continuations (#25, user-directed): in tree_reject mode,
+    # converted beam rows become MID-CHAIN fork children instead of
+    # position-0 beams — each mirrors its parent's sampled tokens until the
+    # parent's top-token confidence first drops below fork_tau (forced at the
+    # last step), then takes the parent's 2nd-best token and continues on its
+    # own. Mirroring makes the child row self-contained (identical prefix
+    # tokens => identical KV), so the target's window masks are unchanged;
+    # the verifier resolves the fork at the first rejection position r
+    # against children whose fork depth == r.
+    chain_fork: bool = False
+    fork_tau: float = 0.5
 
     # eagle3
     use_eagle: bool = False

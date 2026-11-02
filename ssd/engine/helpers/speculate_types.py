@@ -17,6 +17,10 @@ class SpeculateResult:
     branch_tokens: torch.Tensor | None = None
     branch_counts: torch.Tensor | None = None
     branch_rows_cpu: list[list[int]] | None = None
+    # Comb trees (#25): per-path mid-chain fork depth [B, W-1] (0 = legacy
+    # position-0 beam). The verifier tests path w's candidate token at
+    # position fdepth_w when the spine's first rejection lands exactly there.
+    branch_fdepth: torch.Tensor | None = None
 
 
 @dataclass
