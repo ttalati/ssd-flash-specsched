@@ -59,6 +59,7 @@ class FlashSSDGraphs:
         self.pool = None
         self.tree_graphs = {}   # (bs, step) -> (graph, out_logits)
         self.glue_graphs = {}   # bs -> (graph, out_logits)
+        self.glue1_graphs = {}  # bs -> (graph, out_logits), D2 1-token glue
         self.stage1 = {}        # bs -> graph-mode FlashInfer wrapper
         self.bufs = {}          # bs -> dict of static input buffers
 
@@ -82,6 +83,15 @@ class FlashSSDGraphs:
                               .repeat_interleave(self.K + 1).contiguous(),
                 glue_col=torch.arange(self.K + 1, device=d,
                                       dtype=torch.int64).repeat(bs),
+                # D2 (#8) 1-token glue: on all-hit rounds the strip copy
+                # supplies glue cols 0..K-1 and only x'_K needs a forward.
+                g1_ids=torch.zeros(bs, dtype=torch.int64, device=d),
+                g1_pos=torch.zeros(bs, dtype=torch.int64, device=d),
+                g1_slot=torch.full((bs,), -1, dtype=torch.int32, device=d),
+                g1_cl=torch.ones(bs, dtype=torch.int32, device=d),
+                g1_cu=torch.arange(bs + 1, device=d, dtype=torch.int32),
+                g1_seq=torch.arange(bs, device=d, dtype=torch.int64),
+                g1_col=torch.full((bs,), self.K, dtype=torch.int64, device=d),
                 block_tables=torch.zeros(bs, self.max_blocks,
                                          dtype=torch.int32, device=d),
                 # host-side staging for the per-round stage-1 plan
@@ -202,6 +212,20 @@ class FlashSSDGraphs:
             flash_ssd=self._glue_payload(bs),
         )
 
+    def _set_glue1_ctx(self, bs: int):
+        # D2: same varlen paged path as the K+1 glue, 1 query per seq, K/V
+        # captured into glue column K only.
+        b = self.bufs[bs]
+        set_context(
+            is_prefill=False, cu_seqlens_q=b["g1_cu"],
+            max_seqlen_q=1, slot_mapping=b["g1_slot"],
+            context_lens=b["g1_cl"], block_tables=b["block_tables"],
+            flash_ssd=FlashSSDPayload(
+                mode="glue_capture", scratchpad=self.r.flash_ssd_pad,
+                seq_slot=b["g1_seq"], glue_col=b["g1_col"],
+            ),
+        )
+
     @torch.inference_mode()
     def _capture_all(self):
         r = self.r
@@ -229,6 +253,20 @@ class FlashSSDGraphs:
             self.glue_graphs[bs] = (g, out)
             reset_context()
 
+            # ---- 1-token glue graph (D2 #8) ----
+            b["g1_cl"].fill_(self.K + 2)
+            self._set_glue1_ctx(bs)
+            r.run_model(b["g1_ids"], b["g1_pos"], is_prefill=False,
+                        last_only=False)  # warmup
+            torch.cuda.synchronize()
+            g = torch.cuda.CUDAGraph()
+            self._set_glue1_ctx(bs)
+            with torch.cuda.graph(g, pool=self.pool):
+                out = r.run_model(b["g1_ids"], b["g1_pos"],
+                                  is_prefill=False, last_only=False)
+            self.glue1_graphs[bs] = (g, out)
+            reset_context()
+
             # ---- tree step graphs ----
             for step in range(self.K):
                 set_context(is_prefill=False,
@@ -247,6 +285,7 @@ class FlashSSDGraphs:
                 reset_context()
         torch.cuda.synchronize()
         print(f"[Flash-SSD] captured {len(self.glue_graphs)} glue + "
+              f"{len(self.glue1_graphs)} glue1 (D2) + "
               f"{len(self.tree_graphs)} tree-step CUDA graphs "
               f"(bs={self.bs_list})", flush=True)
 
@@ -279,6 +318,34 @@ class FlashSSDGraphs:
         # run_model may return [bs*(K+1), V] or [bs, K+1, V]; slice ROWS, not
         # whatever dim 0 happens to be (dim 0 = batch leaked pad rows through).
         return out.reshape(-1, out.shape[-1])[:G]
+
+    @torch.inference_mode()
+    def run_glue1(self, B, input_ids, positions, slot_map, context_lens,
+                  block_tables):
+        """D2 (#8): single-token glue decode of x'_K — logits row K, paged
+        slot write at position n'-1+K, glue-buffer capture into column K.
+        Caller must have already filled glue cols 0..K-1 (strip copy)."""
+        bs = self.pick_bs(B)
+        b = self.bufs[bs]
+        if input_ids.shape[0] != B:
+            raise RuntimeError(
+                f"run_glue1 shape mismatch: B={B}, got ids "
+                f"{tuple(input_ids.shape)}; bs={bs}")
+        b["g1_ids"][:B].copy_(input_ids)
+        b["g1_ids"][B:].zero_()
+        b["g1_pos"][:B].copy_(positions)
+        b["g1_pos"][B:].zero_()
+        # pad rows park at slot -1 (store_kvcache skips) like run_glue
+        b["g1_slot"][:B].copy_(slot_map)
+        b["g1_slot"][B:].fill_(-1)
+        b["g1_cl"][:B].copy_(context_lens)
+        b["g1_cl"][B:].fill_(self.K + 2)
+        b["block_tables"][:B, : block_tables.shape[1]].copy_(block_tables)
+        b["block_tables"][B:].zero_()
+        g, out = self.glue1_graphs[bs]
+        g.replay()
+        # rows, not dim 0 (same trap as run_glue)
+        return out.reshape(-1, out.shape[-1])[:B]
 
     @torch.inference_mode()
     def run_tree_step(self, B, step, input_ids, positions, parent_k, seq_slot=None):

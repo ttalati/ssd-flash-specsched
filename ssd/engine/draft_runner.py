@@ -104,6 +104,13 @@ class DraftRunner(ModelRunner):
                 if not self._orig_enforce_eager:
                     from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
                     self.flash_graphs = FlashSSDGraphs(self)
+            # D2 (#8) glue shrink: on all-hit rounds the winning tree row's
+            # scratch strip replaces K of the K+1 glue-forward rows. Flash
+            # graphs path only; SSD_D2=0 is the kill-switch.
+            self._d2_enabled = os.environ.get("SSD_D2", "1") != "0"
+            if self._d2_enabled and self.flash_graphs is not None:
+                print('[Flash-SSD] D2 glue shrink ON (SSD_D2=0 to disable)',
+                      flush=True)
             self._jit_graph = None
             if (getattr(self.config, 'flash_ssd', False)
                     and not self._orig_enforce_eager
@@ -314,6 +321,7 @@ class DraftRunner(ModelRunner):
         branch_counts = torch.zeros(B, dtype=torch.int64, device=self.device) if _tree_b else None
         _branch_idx = None
         _branch_valid = None
+        hit_row_idx = None  # D2 (#8): winning tree row per request (hits only)
 
         # Statistics
         ttl += int(B)
@@ -374,6 +382,7 @@ class DraftRunner(ModelRunner):
                 # print(f'[hit_cache_and_respond] got all cache hits, using cached logits and tokens', flush=True)
                 # [B], arbitrary if no match but masked out
                 idx = match.float().argmax(dim=1).to(torch.int64)
+                hit_row_idx = idx  # D2 (#8): the winning tree row = scratch strip
                 sel = cache_hits
                 # tokens [T,K]
                 out_tokens[sel] = self.tree_cache_tokens[idx[sel]]
@@ -448,7 +457,8 @@ class DraftRunner(ModelRunner):
                 out_logits_w[:, 1:] = torch.where(vmask.unsqueeze(-1), gath_log, out_logits_w[:, 1:])
 
         return (out_tokens, out_logits, make_glue_decode_input_ids(out_tokens, rec_toks),
-                cache_hits, out_activations, branch_counts, branch_tokens, out_logits_w)
+                cache_hits, out_activations, branch_counts, branch_tokens, out_logits_w,
+                hit_row_idx)
 
     @torch.inference_mode()
     def _capture_jit_decode_graph(self):
@@ -658,7 +668,7 @@ class DraftRunner(ModelRunner):
 
         _tk_hit = self._sec_begin('svc_hit')
         (out_tokens, out_logits, glue_decode_input_ids, cache_hits, out_activations,
-         branch_counts, branch_tokens, out_logits_w) = self.hit_cache_and_respond(
+         branch_counts, branch_tokens, out_logits_w, hit_row_idx) = self.hit_cache_and_respond(
             cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
         self._sec_end(_tk_hit)
 
@@ -711,6 +721,11 @@ class DraftRunner(ModelRunner):
             "extend_counts": extend_counts,
             "extend_eagle_acts": extend_eagle_acts,
             "extend_token_ids": extend_token_ids,
+            # D2 (#8): winning tree row per request (valid on hit rows only)
+            # + the gathered fork logits — the tree cache itself is reset
+            # before _build_tree_batch runs, so these refs carry the round.
+            "hit_row_idx": hit_row_idx,
+            "returned_logits": out_logits,
         }
 
         return glue_decode_input_ids, partial_tree_decode_args
@@ -964,15 +979,64 @@ class DraftRunner(ModelRunner):
         _pre_temperatures = partial_tree_decode_args["temperatures"][_pre_b_flat]
 
         # --- Run glue decode forward ---
+        # D2 (#8) glue shrink: on an all-hit round the winning tree row m's
+        # scratch strip already holds the RoPE-correct K/V of this round's
+        # glue tokens 0..K-1 ([rec, x'_1..x'_{K-1}]) at exactly their
+        # materialization positions (same tokens, same true-prefix context),
+        # and the fork logits for rows 0..K-1 are the cached tree logits.
+        # So the K+1-token glue forward reduces to two strip copies plus a
+        # 1-token graphed decode of x'_K. Gates: flash graphs + non-EAGLE
+        # (strip layout), not Mode B (fixup rows fake hits with no strip),
+        # every row a true cache hit, SSD_D2=0 kill-switch.
+        _d2_rows = partial_tree_decode_args.get("hit_row_idx")
+        _d2 = (getattr(self, '_d2_enabled', False)
+               and self.flash_graphs is not None
+               and not self.config.use_eagle
+               and self.config.dynamic_mode != "tree_reject"
+               and _d2_rows is not None
+               and all(cache_hits_list))
         glue_prenorm = None
-        if self.flash_graphs is not None and not self.config.use_eagle:
+        if _d2:
+            _tk_glue = self._sec_begin('glue_d2')
+            m = _d2_rows
+            pad_ = self.flash_ssd_pad
+            ks = pad_.k_scratch[:, m]              # [L, B, K, Hkv, D] gather
+            vs = pad_.v_scratch[:, m]
+            # (a) strip -> glue buffer cols 0..K-1 (all layers at once)
+            pad_.k_glue[:, :B, :K] = ks
+            pad_.v_glue[:, :B, :K] = vs
+            # (b) strip -> paged slots of glue positions 0..K-1. A paged slot
+            # IS the flat row index of [blocks*block_size, Hkv, D] (the
+            # store_kvcache contract), so this is one indexed copy per cache.
+            slot_grid = glue_decode_ctxt["slot_map"].view(B, K + 1)
+            flat_slots = slot_grid[:, :K].reshape(-1).to(torch.int64)
+            L_, _, _, Hkv_, D_ = ks.shape
+            self.kv_cache[0].flatten(1, 2)[:, flat_slots] = ks.reshape(L_, B * K, Hkv_, D_)
+            self.kv_cache[1].flatten(1, 2)[:, flat_slots] = vs.reshape(L_, B * K, Hkv_, D_)
+            # (c) 1-token graphed decode of x'_K: paged write at n'-1+K, glue
+            # capture into col K, logits = fork row K.
+            gd_grid = glue_decode_input_ids.view(B, K + 1)
+            pos_grid = glue_decode_ctxt["positions"].view(B, K + 1)
+            last_logits = self.flash_graphs.run_glue1(
+                B, gd_grid[:, K].contiguous(), pos_grid[:, K].contiguous(),
+                slot_grid[:, K].contiguous(), glue_decode_ctxt["context_lens"],
+                glue_decode_ctxt["block_tables"])
+            # (d) fork rows 0..K-1 replayed from the cached tree logits (the
+            # hit gather that already rode the response), row K fresh.
+            glue_decode_logits = torch.cat(
+                [partial_tree_decode_args["returned_logits"],
+                 last_logits.unsqueeze(1)], dim=1)
+            self._sec_end(_tk_glue)
+        elif self.flash_graphs is not None and not self.config.use_eagle:
             # CUDA-graph replay (glue K/V capture into the buffer is baked in)
+            _tk_glue = self._sec_begin('glue_full')
             glue_decode_logits_flat = self.flash_graphs.run_glue(
                 B,
                 glue_decode_ctxt["input_ids"], glue_decode_ctxt["positions"],
                 glue_decode_ctxt["slot_map"], glue_decode_ctxt["context_lens"],
                 glue_decode_ctxt["block_tables"],
             )
+            self._sec_end(_tk_glue)
         else:
             glue_fssd = None
             if self.flash_ssd_pad is not None:
@@ -1005,7 +1069,9 @@ class DraftRunner(ModelRunner):
             reset_context()
 
         # --- Extract K+1 logits/prenorms at rec+spec positions ---
-        if self.config.use_eagle:
+        if _d2:
+            pass  # glue_decode_logits composed above (cache rows + fresh row K)
+        elif self.config.use_eagle:
             # Packed layout: rec at cu_seqlens_q[b] + n_ext[b], spec follows
             cu_q = glue_decode_ctxt["cu_seqlens_q"]
             rec_offsets = cu_q[:-1].long() + extend_counts.long()  # [B]
