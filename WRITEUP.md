@@ -9,6 +9,11 @@ geometric static baseline.
 
 ## 1. Headline results
 
+- **External engines, same instrument** (128 prompts × 256 greedy, B=8):
+  ours 855.9 vs **vLLM 0.32 AR 557.4 (1.54×)** vs vLLM draft-model SD 242.5
+  (3.53×; vLLM's spec mode is slower than its own AR at batch 8 — reported
+  as measured). Ours uses one extra GPU for the draft (stated).
+
 - **Best-vs-best (B=8, greedy, 131k tok): 947.0 tok/s vs vanilla-SSD-at-its-
   best 760.2 (+24.6%), vs the authors' code-default config 588.6 (+60.9%).**
 - **B=1 (the paper's own regime): 145.1 tok/s = 2.17× AR / 1.51× sync-SD —

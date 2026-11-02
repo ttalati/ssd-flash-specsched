@@ -1,5 +1,22 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## EXTERNAL BASELINES (2026-11-02, vLLM 0.32.0, SAME instrument: 128
+## prompts interleaved x 256 tok, greedy, ignore_eos, max_num_seqs=8)
+
+| system | tok/s | ours vs it |
+|---|---|---|
+| **ours (flash K=4, TP=2 target + 1 draft GPU)** | **855.9** (hit .821) | — |
+| vLLM AR (TP=2) | 557.4 | **1.54×** |
+| vLLM SD (draft Qwen3-0.6B, nst=4, TP=2) | 242.5 | 3.53× |
+| this repo's AR (TP=2) | ~488 | 1.75× |
+
+vLLM's production AR is +14% over the repo's AR — the honest strongest AR
+baseline — and ours clears it by +54% (with one extra GPU for the draft,
+stated). vLLM's own draft-model speculation is SLOWER than its AR at
+batch 8 (242.5), consistent with draft-model spec degrading at concurrency;
+reported as measured. T=0.7 fresh duals: ours 733.2 vs authors'-default
+462.8 (+58.4%) vs best-static vanilla K4 619.6 (+18.3%).
+
 ## PER-DATASET SPLITS (2026-11-02, B=8, T=0, 32×256 each; ours = flash K=4
 ## fast, van = authors' code-default K=6 fast)
 
