@@ -105,12 +105,17 @@ class DraftRunner(ModelRunner):
                     from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
                     self.flash_graphs = FlashSSDGraphs(self)
             # D2 (#8) glue shrink: on all-hit rounds the winning tree row's
-            # scratch strip replaces K of the K+1 glue-forward rows. Flash
-            # graphs path only; SSD_D2=0 is the kill-switch.
-            self._d2_enabled = os.environ.get("SSD_D2", "1") != "0"
-            if self._d2_enabled and self.flash_graphs is not None:
-                print('[Flash-SSD] D2 glue shrink ON (SSD_D2=0 to disable)',
-                      flush=True)
+            # scratch strip replaces K of the K+1 glue-forward rows. Measured
+            # (2026-11-02, A100): WINS at B=1 (glue 3.40->3.16 ms, +0.8% e2e,
+            # byte-identical) and LOSES at B=8 (3.76->4.05 ms: the forward is
+            # kernel-fixed-cost-bound, so dropping rows saves ~nothing while
+            # the strip copies + logits cat are per-request). Win-or-dispatch:
+            # "auto" (default) applies D2 only on B==1 rounds; SSD_D2=1 forces
+            # all batch sizes, SSD_D2=0 kills.
+            self._d2_mode = os.environ.get("SSD_D2", "auto")
+            if self._d2_mode != "0" and self.flash_graphs is not None:
+                print(f'[Flash-SSD] D2 glue shrink ON (mode={self._d2_mode}; '
+                      f'SSD_D2=0 to disable)', flush=True)
             self._jit_graph = None
             if (getattr(self.config, 'flash_ssd', False)
                     and not self._orig_enforce_eager
@@ -989,7 +994,8 @@ class DraftRunner(ModelRunner):
         # (strip layout), not Mode B (fixup rows fake hits with no strip),
         # every row a true cache hit, SSD_D2=0 kill-switch.
         _d2_rows = partial_tree_decode_args.get("hit_row_idx")
-        _d2 = (getattr(self, '_d2_enabled', False)
+        _d2_mode = getattr(self, '_d2_mode', "0")
+        _d2 = ((_d2_mode == "1" or (_d2_mode == "auto" and B == 1))
                and self.flash_graphs is not None
                and not self.config.use_eagle
                and self.config.dynamic_mode != "tree_reject"

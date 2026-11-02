@@ -15,9 +15,12 @@ speculative comparison; the AR ratio is lower as predicted in the audit
 T=0.7: AR 487.0, SD 535.1, vanilla SSD 466.6 (fresh), fi 563.0 — ours
 +20.7% vs vanilla SSD, +5.2% vs sync-SD (T>0 target overheads compress the
 async edge — open note). B=1 (the paper's regime, fresh): AR 66.8, sync-SD
-96.1, ours (flash K=4) 134.3 — **2.01x vs AR, 1.40x vs SD**; B=1 draft
-sections show the DRAFT is the longer leg (busy ~16 ms vs idle ~11 ms), so
-the D2 glue shrink converts at B=1 (est. +15-25%) — build decision data.
+96.1, ours (flash K=4) 134.3 — **2.01x vs AR, 1.40x vs SD**. D2 glue shrink
+LANDED (2026-11-02): B=1 K=4 135.18→**136.29** (+0.8%, byte-identical), far
+below the +15-25% estimate — the glue forward is kernel-fixed-cost-bound
+(~2.4-3 ms/28-layer replay), not row-bound, so K+1→1 rows saves only
+~0.24 ms; B=8 loses per-section (3.76→4.05 ms) → shipped gated to B==1
+(SSD_D2=auto). Ledger has the full verdict.
 
 ## SAGUARO-C CLOSED (#19, 2026-11-01): the knob loses on this model pair in
 ## BOTH directions, for BOTH systems — controls complete
