@@ -1,5 +1,32 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## RATIO TABLE (2026-11-01, 32-prompt instrument, B=8, current code)
+
+| config | T=0 tok/s | ratio vs AR | ratio vs SD |
+|---|---|---|---|
+| AR (TP=2) | 488.4 | 1.00× | — |
+| sync-SD (paper's K=5) | 567.3 | 1.16× | 1.00× |
+| **flash+TritonS1, K=4 (ours)** | **898.7** | **1.84×** | **1.58×** |
+
+Paper references (Qwen3-32B, TP=4/5, B=1): SSD/AR 2.29×, SSD/SD 1.49×.
+**Our SSD/SD beats the paper's (1.58 vs 1.49)** — the speculative-vs-
+speculative comparison; the AR ratio is lower as predicted in the audit
+(smaller target at TP=2 leaves less verify latency to hide; B differs).
+T=0.7: AR 487.0, SD 535.1, fi 563.0 (ours/SD +5.2% only at T>0 — honest
+open note: T>0 target-side overheads compress the async edge; B=1 modern
+cell pending for a complete paper-aligned row.
+
+## SAGUARO-C CLOSED (#19, 2026-11-01): the knob loses on this model pair in
+## BOTH directions, for BOTH systems — controls complete
+
+T=0.7, K=6, B=8: fi plain 563.0 (hit .84) vs fi with C ∈ {0.25,0.5,0.75}:
+470.1/468.7/465.8 (hit .84-.85, UNMOVED). Vanilla control: plain ~486.6 vs
+C=0.5: 402.7 (hit .79). The hit-rate gain C is designed to buy (Thm 15)
+does not materialize on Qwen3-14B/0.6B at this temperature, while the
+acceptance cost is fully real (~-16%). Together with the earlier x>1 sweep
+(invalid direction), Saguaro sampling is measured unprofitable here in both
+directions with controls — reported as a negative with the mechanism note.
+
 ## HEADLINE 4 (2026-11-02 morning): best-vs-best, +24.6% — and +60.9% vs default
 
 K=4 is the ratio-1 operating point for BOTH systems on this workload (131k
