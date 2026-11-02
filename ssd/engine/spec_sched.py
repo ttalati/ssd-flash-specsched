@@ -378,7 +378,20 @@ class SpecSchedAllocator:
         delta_log = torch.nan_to_num(delta_log, nan=-1e30, neginf=-1e30)
         delta_log = delta_log.masked_fill(bypass.unsqueeze(1), -1e30)
 
-        if os.environ.get("SSD_BG_OBJ") == "flat":
+        _bg_obj = os.environ.get("SSD_BG_OBJ")
+        if _bg_obj in ("flat", "flat_cal"):
+            if _bg_obj == "flat_cal":
+                # Calibration-lite: deflate each row's predicted gains by its
+                # realized-vs-predicted acceptance ratio (both tracked online)
+                # so cross-row LEVELS become comparable. Only meaningful for
+                # the sum objective — log-differences are scale-invariant, so
+                # per-row multiplicative calibration cannot move the log
+                # allocation at all (which also means the unfloored collapse
+                # was the log objective over-feeding DIFFUSE rows' relative
+                # marginals, not sharp rows' inflated levels).
+                pred = token_confidences.mean(dim=1).clamp_min(1e-3)   # [B]
+                ratio = (self.alpha_bar(seq_ids) / pred).clamp(0.25, 4.0)
+                G = G * ratio.unsqueeze(1)
             # ABLATION: flat-sum objective — one global topk over the raw
             # per-slot gains (optimal for sum-of-hit-value IF cross-row gain
             # calibration held; contrast with log [bgL2 cells] and log+floor
