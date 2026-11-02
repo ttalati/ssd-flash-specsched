@@ -17,8 +17,9 @@ geometric static baseline.
 - Per-dataset (B=8, T=0; ours flash K=4 vs authors-default K=6): gsm +22.8%,
   humaneval +19.7%, alpaca +40.6%, ultrafeedback +45.5% — wins everywhere,
   largest where acceptance is lowest (cheap rounds matter most on misses).
-- T=0.7: ours +20.7% vs vanilla SSD, +5.2% vs sync-SD (target-side T>0
-  overheads compress the async edge — open note).
+- T=0.7 (fresh dual-baseline row, 2026-11-02): **ours (flash K=4) 733.2 vs
+  authors'-default vanilla K=6 462.8 (+58.4%) vs best-static vanilla K=4
+  619.6 (+18.3%)**, hit .811 vs .797/.813.
 
 ## 2. System contributions (Pillar 2: Flash-SSD)
 
@@ -97,7 +98,16 @@ result: our stack moves b\* toward 1 (not up, as first hypothesized) — flash
 makes a wasted round cheap enough that the accurate fallback stops paying
 beyond B=1. Deployment simplifies to fast-everywhere.
 
-## 6. Tree-of-Trees (Pillar 3): lossless mechanism, honest negative
+## 6. Tree-of-Trees (Pillar 3): lossless mechanisms, three controlled negatives
+
+Three branch placements built, gated lossless, and measured (T=0.7 K=6 B=8):
+position-0 beams (Mode B, 517.4), mid-chain comb forks (475.4; fire 50% more
+often, win 40% less — low draft confidence predicts a DIFFUSE target
+residual, not a near-miss), and second-tree fork-win hedging (73% conversion,
+ceiling capped by the 1.6-2% fork-win rate). All lose to breadth (intra
+532.1). Unifying mechanism: the draft's top-1 continuation is reliable when
+the root is right, and its 2nd-best is unreliable when it isn't — so
+hedging converts best exactly where it is least needed. Details below.
 
 Mode B ships every beam path to the verifier's multi-round one-hot rejection
 (MC-verified lossless; greedy-exact; two-pass trunk+window attention with
