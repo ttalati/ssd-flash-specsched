@@ -12,9 +12,12 @@ Paper references (Qwen3-32B, TP=4/5, B=1): SSD/AR 2.29×, SSD/SD 1.49×.
 **Our SSD/SD beats the paper's (1.58 vs 1.49)** — the speculative-vs-
 speculative comparison; the AR ratio is lower as predicted in the audit
 (smaller target at TP=2 leaves less verify latency to hide; B differs).
-T=0.7: AR 487.0, SD 535.1, fi 563.0 (ours/SD +5.2% only at T>0 — honest
-open note: T>0 target-side overheads compress the async edge; B=1 modern
-cell pending for a complete paper-aligned row.
+T=0.7: AR 487.0, SD 535.1, vanilla SSD 466.6 (fresh), fi 563.0 — ours
++20.7% vs vanilla SSD, +5.2% vs sync-SD (T>0 target overheads compress the
+async edge — open note). B=1 (the paper's regime, fresh): AR 66.8, sync-SD
+96.1, ours (flash K=4) 134.3 — **2.01x vs AR, 1.40x vs SD**; B=1 draft
+sections show the DRAFT is the longer leg (busy ~16 ms vs idle ~11 ms), so
+the D2 glue shrink converts at B=1 (est. +15-25%) — build decision data.
 
 ## SAGUARO-C CLOSED (#19, 2026-11-01): the knob loses on this model pair in
 ## BOTH directions, for BOTH systems — controls complete
