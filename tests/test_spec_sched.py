@@ -208,8 +208,15 @@ def test_allocate_batch_global_bypass_redistributes():
     conf = torch.rand(B, K).clamp(0.05, 0.95)
     counts, bypass, _ = a.allocate(logits, returned, conf, torch.arange(B))
     assert bypass.tolist() == [False, True, False]
-    assert counts[1].sum().item() == 0
-    assert counts.sum().item() == B * mq_len  # bypassed budget redistributed
+    # Hedging floor (ledger #10, measured 2026-11-01): EVERY row — bypassed
+    # included — keeps exactly `floor` rows (the unfloored knapsack collapsed
+    # diffuse rows: hit 0.83 -> 0.67-0.71); only the SURPLUS redistributes,
+    # and a bypassed row's -1e30 marginals never win surplus.
+    floor = min(K + 1, mq_len)
+    assert counts[1].sum().item() == floor
+    assert counts.sum().item() == B * mq_len  # batch total exactly preserved
+    # the surplus the bypassed row did not get went to the live rows
+    assert counts[0].sum().item() + counts[2].sum().item() == B * mq_len - floor
 
 
 def test_rejected_token_is_masked_from_gains():

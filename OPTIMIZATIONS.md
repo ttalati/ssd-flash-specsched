@@ -48,6 +48,7 @@ HEAD perf gate reproduces the ablation. Verdicts for everything landed so far:
 | **Sync-free intra round** (ledger 17b): uniform-budget `_level1_counts` (no `.item()`), fork helper reuses allocator's s-masked desc sort (kills full-V clone+scatter+topk AND `counts_b.max().item()`), masked `update_acceptance` (no `.any()`/bool-index sync), token confidences folded into the allocator's single full-V pass | gate: flashintra round 14.54→13.17 ms, 345.1 vs flash 343.6 tok/s (first gate win), byte-identical; long 131k: **flash+intra 672.8→697.7 tok/s, now +1.8% OVER flash** (685.4); alloc section cpu 5.08→1.92, gpu 1.46→0.63; intra GPU adder 2.27→0.23 ms/round | **WIN — the Pillar-1 payoff**: dynamic allocation now beats static fan-out end-to-end at T=0/greedy, its weakest regime |
 | **Triton Stage-1 kernel** (tiny-tile paged-prefix attention replaces FlashInfer prefill in the tree step; ledger stage-1 census item) | kernel: 15.8µs vs 41.0 @ L=320 (2.6×), 34.7 vs 39.8 @ L=704, crossover vs FlashInfer at L≈1.2-1.5k (split-KV queued); gate: flash 343.6→**362.0** (+5.4%), flashintra 345.1→**362.6** (+5.1%), rounds 11.31/12.83 ms; gate byte-FAIL **adjudicated PASS-TIES** (AUDIT D10: single divergence = exact fp tie, margin 0.000000; AR control shows vanilla itself ≠ AR greedy 3/10) | **WIN**; long-run numbers + census in flight; capture-time dispatch + split-KV queued |
 | **Split-KV Stage-1 v2** (2026-11-02, the queued long-context item): fixed-grid split-KV — SPLITS CTAs share the chunk loop per (request, kv-head, q-tile), each writes a normalized (O, LSE) partial, a second kernel LSE-merges; prefixes with nchunk<=DIRECT_NC(6) run the exact v1 single-pass from split 0 in-kernel (data-dependent on plen, graph-safe, no capture-time L decision) | kernel sweep (stage1_sweep.py, graph-true, MQ=21): **B=1**: v1 121us -> S8 29.4us @ L=4096; **beats fi to L~1024** (S4 14.5 vs 19.4 @ 512) where B=1 was 100% fi before; **B=8**: S2 wins L 512-2048 vs BOTH v1 and fi (70.6 vs 94.6/76.4 @ 2048), crossover vs fi moved ~1k -> ~3k; numerics <=3.9e-3 vs fi at every cell. E2e gates (byte-identical both): **B=1 K=4 136.32 -> 145.11 tok/s (+6.4%)** — dsteps 3.22/3.05 -> 3.04/2.87 ms; B=8 K=6 short-L: S2 644.9 -> 635.5 (-1.5%, the ~4us direct-path merge launch x28 layers x6 steps) | **WIN at B=1 (+6.4%, new best B=1 cell 145.1 = 2.17x AR / 1.51x SD — now beats the paper's 1.49 SSD/SD in its own regime)**; dispatch per measured map: auto = S8 at B=1, v1 at B>=2 short-L, SSD_S1_SPLITS=2 for B>=2 long-context (wins 512-2048), fi for serving tiles & >~3k. Scales with: context length (the whole point), B=1 latency serving |
+| **Allocator tuning pass (#13)** (2026-11-02): measurement grid (6 cells, B=8 K=6 fast + B=1 K=4, 32k tok each) then two surgical bg trims — the sort shared with `_level1_counts` (was sort + full-width topk) and the log-curve chain fused to sub/div/log1p (provably identical allocations; 21/21 allocator tests, incl. the bypass test updated to assert the FLOOR contract it predated) | B=8 K=6 fast: flash 645.6 (hit .8030), **intra 651.9/651.2 (+1.0%, hit .8539) — default confirmed**, bg pre-trim 633.3 → **post-trim 644.0/644.9 (hit .8584, +0.45pt over intra)**; bg's gap attribution: hit-POSITIVE, loss is pure overhead (alloc cpu 3.08 vs 1.94 ms, ragged stage-1 +0.05 ms/step) against a ~5 ms draft margin. **f_max sweep: FLAT** (650.4 / 651.9 / 652.2 at f_max 6/8/10) — the allocator needs no pretuning on this axis. B=1 K=4: intra 142.4 vs plain flash 145.1 (−1.9%): plain flash stays the B=1 showcase; intra's regime is K≥6 (and T>0, from prior sweeps) | **#13 CLOSED**: intra default (+1.0% at its regime), bg = flash-parity with the best hit rate in the suite — ships opt-in (`--dynamic-mode batch_global`) as measured free-optionality vs static fan-out; remaining bg−intra gap (−1.1%) is dispatch-tax, the known fix is graphing the alloc chain (deferred, diminishing returns) |
 | **D2 glue shrink (#8)** (2026-11-02): all-hit rounds reuse the winning tree row's scratch strip (strip→glue cols 0..K−1 + strip→paged slots, RoPE-identical by construction) + a new 1-token glue CUDA graph for x'_K; fork logits rows 0..K−1 replayed from the cached tree logits | correctness: **byte-identical D2-on vs D2-off in all 4 cells** (B=1/B=8 gates + 32k-token perf runs). Perf: **B=1 K=4: 135.18→136.29 tok/s (+0.8%)**, glue section (GPU events) 3.40→3.16 ms on hit rounds (n=9698); **B=8 K=6 LOSES per-section** (glue 3.76→4.05 ms, n=271; e2e 647.5→644.8, noise-level because all-hit rounds are ~20% at B=8). Why the +15–25% estimate was wrong: the glue forward is **kernel-fixed-cost-bound (~2.4–3 ms per 28-layer graph replay at bs≤8 buckets), NOT row-bound** — dropping K of K+1 rows saves ~0.24 ms, and the per-request strip gathers/scatters + [B,K+1,V] logits cat eat that at B=8. The 1-token forward is irreducible (outcome-K tree rows must attend x'_K's glue-col-K KV before step 0). | **WIN at B=1, LOSS at B=8 → shipped with win-or-dispatch gating**: `SSD_D2=auto` (default) applies D2 only on B==1 rounds (EOS-shrunk batches included), `1` forces, `0` kills. Structural finding for the paper: at tiny-draft scale the draft round is a fixed number of kernel-overhead-bound passes, so row-count optimizations are ~free in BOTH directions — the remaining B=1 headroom is fewer/fatter kernels per pass, not fewer rows. |
 
 First `perf_gate.sh` run at HEAD seeds perf_history.csv as the baseline; every
@@ -170,6 +171,51 @@ est. 44 → ~20-25 µs ⇒ ~3-4 ms/round.
 Draft round floor ≈ service 2 + build ~4 + gemm floor ~8 + attn ~2 ≈ 16-18 ms
 vs 33.5 today, with the step target-bound at ~22 ms → est. ceiling ≈ 1.6×
 current aggregate tok/s before K-scaling/Pillar 3.
+
+## PILLAR DECLARATIONS (per the definition-of-done: proven, not assumed)
+
+### Pillar 1 — SpecSched++ dynamic allocation: DONE (2026-11-02)
+
+- **Bug-free**: 21/21 allocator unit tests (EMA convergence, DP-optimality of
+  Level-1 and Level-2 under both objectives, ragged-map equivalence, total
+  preservation under universal miss and bypass-with-floor, n-gram fill);
+  byte-identical e2e gates on every landed change; the EOS-shrink crash
+  family fixed and regression-covered.
+- **Performant, measured (GPU-true sections, 32k-tok cells)**: intra_seq
+  default: **651.5 vs flash 645.6 at B=8 K=6 fast (+1.0%) with hit
+  .8539 vs .8030 (+5.1pt)** — the dynamic allocator beats static fan-out
+  end-to-end in its regime with a 0.69 ms GPU / 1.94 ms CPU alloc section
+  against a ~5 ms draft margin. batch_global: best hit rate in the suite
+  (.8584) at flash parity (644.5), opt-in. f_max insensitive (±0.3% across
+  6/8/10) — **no pretuning required**, the run-out-of-the-box contrast to
+  Thm-12's (a, r)-pretuned geometric baseline.
+- **Known negative, stated**: intra costs −1.9% at B=1 K=4 greedy (plain
+  flash is the B=1 showcase); bg −1.1% vs intra is dispatch-tax (fix known:
+  graph the alloc chain; deferred as diminishing returns).
+
+### Pillar 2 — Flash-SSD kernel path: DONE (2026-11-02)
+
+- **Bug-free**: flash-vs-vanilla greedy byte-identity; every 2026-11-02
+  kernel change gated byte-identical (D2: 4/4 cells incl. 32k-tok runs;
+  split-KV: 2/2); fp-tie divergences on kernel swaps margin-adjudicated
+  (AUDIT D10 protocol); flags-off vanilla integrity 557.9 -> 555.9 (noise).
+- **Roofline/optimum arguments (measured ceiling ~1400 GB/s memcpy)**:
+  - stage2+3 fused kernel: 9.2 us = **50.5% of its bytes-roofline** (the
+    num_warps=1 win; the exemplar measurement).
+  - stage-1 split-KV v2: B=8 L=2048 S2 = 70.6 us vs 48 us KV-traffic floor
+    = **68% of roofline** (bandwidth-healthy; fi is 76.4 there); B=1 L=4096
+    S8 = 29.4 us vs 12 us floor = 41% — latency-bound regime, documented,
+    and still 4.1x over v1.
+  - glue/D2: the draft forward is kernel-fixed-cost-bound (~2.4-3 ms per
+    28-layer replay) — row-count work is at its floor; remaining headroom
+    is kernel-count reduction, out of scope (ledger D2 row).
+- **Win-or-dispatch satisfied at every measured shape**: auto table = Triton
+  S8 at B=1 (+6.4% e2e over fi), v1 at B 2-16 short-L, SSD_S1_SPLITS=2 for
+  B>=2 long-context (wins L 512-2048), FlashInfer for serving tiles
+  (B*MQ>600) and L>~3k; D2 auto-gated to B==1 where it wins.
+- **End-to-end standings**: B=8 best-vs-best 947.0 (+24.6% over vanilla's
+  best, +60.9% over the authors' code-default); **B=1 145.1 = 2.17x AR /
+  1.51x SD — beats the paper's 1.49 SSD/SD in its own regime**.
 
 ## Methodology findings worth reporting
 

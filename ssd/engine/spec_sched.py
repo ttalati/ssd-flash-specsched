@@ -364,18 +364,21 @@ class SpecSchedAllocator:
         B_draft = B * self.mq_len
         b_cap = min(self.f_max * Kp1, B_draft)
 
-        vals, _ = torch.sort(G, dim=1, descending=True)  # [B, (K+1)*f_max]
-        vals = vals[:, :b_cap]
-        hit_curve = EPS_LOG + torch.cumsum(vals, dim=1)  # [B, b_cap], concave
-        log_curve = torch.log(
-            torch.cat([torch.full((B, 1), EPS_LOG, device=G.device), hit_curve], dim=1)
-        )  # [B, b_cap+1], log_curve[:, b] at budget b
-        delta_log = torch.diff(log_curve, dim=1)  # [B, b_cap], decreasing in b
+        # #13 overhead trim: one sort shared with _level1_counts (was a sort
+        # here + a full-width topk there), and the log-curve chain fused to
+        # sub/div/log1p — exactly log(hit_curve_b) - log(hit_curve_{b-1})
+        # with hit_curve_{-1} = EPS_LOG (prev[:,0] == EPS_LOG by algebra),
+        # finite by construction (vals >= 0, prev >= EPS_LOG), so the old
+        # cat/log/diff/nan_to_num chain's guards are structural here.
+        vals, order = torch.sort(G, dim=1, descending=True)  # [B, (K+1)*f_max]
+        vals_c = vals[:, :b_cap]
+        hit_curve = EPS_LOG + torch.cumsum(vals_c, dim=1)  # [B, b_cap], concave
+        prev = hit_curve - vals_c
+        delta_log = torch.log1p(vals_c / prev)  # [B, b_cap], decreasing in b
         # Finite penalty, NOT -inf: the batch total must be EXACTLY B_draft
         # (the ragged engine maps bake output_size = B*MQ_LEN), so bypassed
         # rows are deprioritized — funded only when non-bypassed capacity
         # runs short — never excluded in a way that shrinks the total.
-        delta_log = torch.nan_to_num(delta_log, nan=-1e30, neginf=-1e30)
         delta_log = delta_log.masked_fill(bypass.unsqueeze(1), -1e30)
 
         _bg_obj = os.environ.get("SSD_BG_OBJ")
@@ -422,12 +425,13 @@ class SpecSchedAllocator:
                 0, flat_idx // free.shape[1],
                 torch.ones_like(flat_idx, dtype=torch.int64),
             )
-        counts = self._level1_counts(G, budgets)
+        counts = self._level1_counts(G, budgets, sorted_idx=order)
         return counts, bypass, fork_idx
 
     @torch.inference_mode()
     def _level1_counts(self, G: torch.Tensor, budgets: torch.Tensor | None,
-                       uniform_budget: int | None = None) -> torch.Tensor:
+                       uniform_budget: int | None = None,
+                       sorted_idx: torch.Tensor | None = None) -> torch.Tensor:
         """Exact per-request allocation of `budgets[i]` branches by marginal gain.
 
         G: [B, (K+1)*f_max] flattened marginal gains; within each k-block gains
@@ -449,8 +453,12 @@ class SpecSchedAllocator:
             counts.scatter_add_(1, k_of_idx, torch.ones_like(k_of_idx))
             return counts
         # Static full-width topk (G is only (K+1)*f_max wide): no
-        # budgets.max().item() sync on the draft loop.
-        _, idx = torch.topk(G, k=G.shape[1], dim=1)  # [B, (K+1)*f_max]
+        # budgets.max().item() sync on the draft loop. The bg caller already
+        # sorted G for its hit curves and shares the order (#13 trim).
+        if sorted_idx is not None:
+            idx = sorted_idx
+        else:
+            _, idx = torch.topk(G, k=G.shape[1], dim=1)  # [B, (K+1)*f_max]
         keep = (
             torch.arange(idx.shape[1], device=G.device).unsqueeze(0)
             < budgets.unsqueeze(1)
