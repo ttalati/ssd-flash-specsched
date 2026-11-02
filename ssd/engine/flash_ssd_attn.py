@@ -687,8 +687,12 @@ class TritonStage1:
         self.plen.copy_(prefix_cpu, non_blocking=True)
         self.dbt[:, : dbt_cpu.shape[1]].copy_(dbt_cpu, non_blocking=True)
         if self.ragged:
-            assert row_totals_cpu is not None, "ragged stage-1 needs row totals"
-            rt = row_totals_cpu.to(torch.int32)
+            if row_totals_cpu is None:
+                # Capture/warmup plan: no round exists yet — uniform rows per
+                # request (matches the buffers' init and the captured shapes).
+                rt = torch.full((self.bs,), self.mq, dtype=torch.int32)
+            else:
+                rt = row_totals_cpu.to(torch.int32)
             B = rt.shape[0]
             cnt = torch.zeros(self.bs, dtype=torch.int32)
             cnt[:B] = rt                       # pad requests: 0 rows
