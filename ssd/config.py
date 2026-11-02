@@ -51,9 +51,18 @@ class Config:
     # every temperature (AUDIT D11). tree_w = max paths per request incl. the
     # spine; the target verify window becomes 1 + tree_w*K tokens.
     tree_w: int = 3
+    # Mode B v2 (#24): second tree rooted on the top beam path, decoded in the
+    # draft's idle window. On a fork win the request key becomes
+    # (seq, 1000 + m, rec2) — m = committed path tokens — and hits the second
+    # tree's entries instead of forcing a miss (the measured wasted-round
+    # penalty: 12.5% of steps at W=2 T=0.7). tree2_k = chain depth of the
+    # second tree (0 = off; shallower than K so it fits the idle window);
+    # tree2_f = candidates per fork outcome.
+    tree2_k: int = 0
+    tree2_f: int = 2
 
     # eagle3
-    use_eagle: bool = False 
+    use_eagle: bool = False
     eagle_layers: list[int] | None = None   
     d_model_target: int | None = None
     tokenizer_path: str | None = None

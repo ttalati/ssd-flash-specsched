@@ -80,6 +80,20 @@ class DraftRunner(ModelRunner):
                 print(f'[SpecSched++] {_dyn} allocator on, MQ_LEN={self.config.MQ_LEN}, '
                       f'f_max={self.spec_sched.f_max}', flush=True)
 
+            # Mode B v2 (#24): second tree rooted on the top beam path, decoded
+            # in the draft's idle window; fork-win requests (k = 1000 + m) hit
+            # its entries instead of forcing a miss. Needs glue REGION 2
+            # (seq slot + max_num_seqs) and the flash graphs path.
+            self._t2_flag = (getattr(self.config, 'tree2_k', 0) > 0
+                             and self.config.dynamic_mode == "tree_reject"
+                             and not self.config.use_eagle)
+            if self._t2_flag:
+                assert self.config.tree2_k <= self.config.speculate_k
+                assert (self.config.speculate_k * self.config.tree2_f
+                        <= self.config.MQ_LEN), \
+                    "tree2 rows (K*tree2_f) must fit the per-seq MQ budget"
+            self._t2_ctx = None
+
             # Flash-SSD: branch-major scratchpad + mask-free 3-stage tree decode
             self.flash_ssd_pad = None
             if getattr(self.config, 'flash_ssd', False):
@@ -90,7 +104,7 @@ class DraftRunner(ModelRunner):
                     a.layer_idx = i
                 self.flash_ssd_pad = FlashSSDScratchpad(
                     num_layers=len(attn_layers),
-                    max_seqs=self.config.max_num_seqs,
+                    max_seqs=self.config.max_num_seqs * (2 if self._t2_flag else 1),
                     K=self.config.speculate_k,
                     m_total=self.config.max_num_seqs * self.config.MQ_LEN,
                     num_kv_heads=self.hf_config.num_key_value_heads,
@@ -104,6 +118,12 @@ class DraftRunner(ModelRunner):
                 if not self._orig_enforce_eager:
                     from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
                     self.flash_graphs = FlashSSDGraphs(self)
+            # Mode B v2 arms only with the graphs path (glue2 is graphed)
+            self._tree2_on = self._t2_flag and self.flash_graphs is not None
+            if self._tree2_on:
+                print(f'[Mode B v2] second tree ON: K2={self.config.tree2_k}, '
+                      f'F2={self.config.tree2_f}', flush=True)
+
             # D2 (#8) glue shrink: on all-hit rounds the winning tree row's
             # scratch strip replaces K of the K+1 glue-forward rows. Measured
             # (2026-11-02, A100): WINS at B=1 (glue 3.40->3.16 ms, +0.8% e2e,
@@ -344,6 +364,13 @@ class DraftRunner(ModelRunner):
             match = torch.all(eq, dim=2)  # [B,T]
             cache_hits = match.any(dim=1)  # [B]
             ttl_hit += int(cache_hits.sum().item())
+            if getattr(self, '_tree2_on', False):
+                # Mode B v2 conversion telemetry: fork-win keys seen vs hit
+                _fk = request_keys[:, 1] >= 1000
+                if not hasattr(self, '_t2_seen'):
+                    self._t2_seen, self._t2_hit = 0, 0
+                self._t2_seen += int(_fk.sum().item())
+                self._t2_hit += int((_fk & cache_hits.bool()).sum().item())
 
             if _tree_b and self.tree_cache_rank is not None:
                 # Rank-ordered multi-row gather: scores = -rank on matches,
@@ -709,6 +736,15 @@ class DraftRunner(ModelRunner):
                 _tk_fx = self._sec_begin('svc_fixup')
                 self._fixup_trunk_kv(fixup_len, fixup_tokens, num_tokens, draft_block_tables)
                 self._sec_end(_tk_fx)
+            if getattr(self, '_tree2_on', False):
+                # Mode B v2 (#24): stash this round's top beam path; the
+                # second tree decodes in the idle window after populate.
+                # Clones: nt/dbt/temps/seq_ids are views into the fused recv
+                # buffer, which the NEXT round's recv overwrites.
+                self._t2_ctx = dict(
+                    B=B, path=branch_tokens[:, 0].contiguous(),
+                    nt=num_tokens.clone(), dbt=draft_block_tables.clone(),
+                    temps=temperatures.clone(), seq_ids=seq_ids.clone())
         else:
             fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
@@ -1315,9 +1351,12 @@ class DraftRunner(ModelRunner):
 
     @torch.inference_mode()
     def _compute_step_positions_and_slot_maps(self, initial_positions, initial_rope_positions, dbt, B, K, F, N, MQ_LEN):
-        # PERFORMANCE: pre-allocated _step_pos_offsets/_step_rope_offsets avoid per-step torch.arange calls
-        step_positions = initial_positions[None, :] + self._step_pos_offsets
-        step_rope_positions = initial_rope_positions[None, :] + self._step_rope_offsets
+        # PERFORMANCE: pre-allocated _step_pos_offsets/_step_rope_offsets avoid
+        # per-step torch.arange calls. [:K]: honor the caller's step count —
+        # Mode B v2's second tree runs K2 < speculate_k steps (full-size
+        # callers slice the whole tensor, a no-op).
+        step_positions = initial_positions[None, :] + self._step_pos_offsets[:K]
+        step_rope_positions = initial_rope_positions[None, :] + self._step_rope_offsets[:K]
         step_context_lens = step_positions.view(K, B, MQ_LEN)[:, :, -1] + 1
 
         # Precompute slot_maps for all steps: [K, N]
@@ -1415,7 +1454,12 @@ class DraftRunner(ModelRunner):
         )
 
         _prof = os.environ.get("SSD_PROFILE", "0") == "1"
-        payload["_all_greedy"] = bool((payload["temps"] == 0).all())
+        if "_all_greedy" not in payload:
+            payload["_all_greedy"] = bool((payload["temps"] == 0).all())
+        # Mode B v2 reuses this for the second tree (same batch, same temps):
+        # recomputing it there would be a mid-loop device sync that drains the
+        # whole enqueued round (measured 35.8 ms/round tree2 CPU).
+        self._spine_all_greedy = payload["_all_greedy"]
         _step_times = []
         for depth in range(K):
             if _prof or PROFILE_DRAFT:
@@ -1438,6 +1482,110 @@ class DraftRunner(ModelRunner):
             print(f"[PROFILE draft] tree_decode: K={K} steps={' '.join(f'{t:.2f}' for t in _step_times)} avg={avg:.2f}ms total={sum(_step_times):.2f}ms", flush=True)
 
         return spec_tokens, spec_logits, spec_activations
+
+    @torch.inference_mode()
+    def _tree2_round(self):
+        """Mode B v2 (#24): decode a second tree rooted on the TOP BEAM PATH
+        in the draft's idle window and append its entries to the tree cache
+        under fork-win keys (seq, 1000 + m, rec'). v1 forced a miss on every
+        fork win (12.5% of steps at W=2 T=0.7 — a wasted backup round each).
+
+        Row layout: per-seq MQ blocks, K*F2 real rows first then pads — the
+        Stage-1 positional row->request mapping stays valid, the per-round
+        stage-1 plan is reused (same trunk), and seq_slot points stage-2's
+        glue reads at REGION 2 (slot = max_num_seqs + b), which run_glue2
+        filled with the path tokens' K/V. The rec KV in region-2 col 0 is
+        copied from region 1: same token, same position, same trunk, so it
+        is hypothesis-independent. Scratch strips are reused (the spine tree
+        was already populated; D2 never runs in Mode B)."""
+        ctx, self._t2_ctx = self._t2_ctx, None
+        B = ctx["B"]
+        K = self.config.speculate_k
+        K2, F2 = self.config.tree2_k, self.config.tree2_f
+        MQ = self.config.MQ_LEN
+        V = self.hf_config.vocab_size
+        ms = self.config.max_num_seqs
+        pad_ = self.flash_ssd_pad
+        nt = ctx["nt"]
+        path = ctx["path"]                             # [B, K]
+        d = self.device
+
+        # (a) rec KV: region-1 col 0 -> region-2 col 0
+        pad_.k_glue[:, ms:ms + B, 0] = pad_.k_glue[:, :B, 0]
+        pad_.v_glue[:, ms:ms + B, 0] = pad_.v_glue[:, :B, 0]
+
+        # (b) glue2: K path tokens at positions n'-1+(1..K); pass A sees the
+        # trunk 0..n'-1 only (the paged rows beyond hold the SPINE hypothesis)
+        pos = (nt - 1).unsqueeze(1) + self._arange_kp1[1:].unsqueeze(0)
+        g2_logits = self.flash_graphs.run_glue2(
+            B, path.reshape(-1), pos.reshape(-1),
+            nt.to(torch.int32), ctx["dbt"]).view(B, K, V)
+
+        # (c) fork candidates per outcome m=1..K: deterministic top-F2 of the
+        # logits after p_m, excluding the sent next token p_{m+1} (paper
+        # semantics, same as the spine fork)
+        masked = g2_logits.float()
+        masked[:, :-1].scatter_(2, path[:, 1:].unsqueeze(2), float("-inf"))
+        cand = masked.topk(F2, dim=2).indices          # [B, K, F2]
+
+        # (d) tree-2 rows (padded to B*MQ for the captured step graphs)
+        n_real = K * F2
+        N = B * MQ
+        in_seq = torch.arange(MQ, device=d)
+        real_flat = (in_seq < n_real).repeat(B)
+        m_of = (in_seq // F2 + 1).clamp(max=K)
+        m_flat = torch.where(real_flat, m_of.repeat(B),
+                             torch.zeros_like(m_of).repeat(B))
+        b_flat = torch.arange(B, device=d).repeat_interleave(MQ)
+        ids = torch.zeros(B, MQ, dtype=torch.int64, device=d)
+        ids[:, :n_real] = cand.view(B, n_real)
+        payload2 = {
+            "_all_greedy": getattr(self, '_spine_all_greedy', False),
+            "metadata_ints": (B, K2, self.config.async_fan_out, N),
+            "input_ids": ids.reshape(-1),
+            "positions": (nt[b_flat] - 1) + (K + 1) + in_seq.repeat(B),
+            "rope_positions": (nt[b_flat] - 1) + m_flat + 1,
+            "block_tables": ctx["dbt"],
+            "temps": ctx["temps"][b_flat],
+            "rec_flat": ids.reshape(-1),
+            "seq_ids_expanded": ctx["seq_ids"][b_flat],
+            "beam_rank": None,
+            "cache_hits": torch.ones(B, dtype=torch.int64, device=d),
+            "cache_hits_list": [1] * B,
+            "counts_b": None,
+            "hidden_states": None,
+            "flash_fssd": FlashSSDPayload(
+                mode="tree", scratchpad=pad_,
+                seq_slot=(b_flat + ms).to(torch.int32).contiguous(),
+                parent_k=m_flat.to(torch.int32).contiguous(),
+                stage1_wrapper=self.only_prefill_wrapper),
+        }
+        tok2, log2, _ = self._decode_tree(payload2)    # [N, K2], [N, K2, V]
+
+        # (e) append REAL rows only (memory: [B*K*F2, K, V], not [N, K, V]).
+        # Chains shorter than K pad with random in-vocab tokens/logits —
+        # lossless via the ratio path, the fast-backup precedent.
+        ri = (torch.arange(B, device=d).unsqueeze(1) * MQ
+              + torch.arange(n_real, device=d).unsqueeze(0)).reshape(-1)
+        tok2, log2 = tok2[ri], log2[ri]
+        if K2 < K:
+            tok2 = torch.cat([tok2, torch.randint(0, V, (ri.numel(), K - K2),
+                                                  device=d)], dim=1)
+            pad_l = torch.empty(ri.numel(), K - K2, V, dtype=log2.dtype,
+                                device=d).uniform_()
+            log2 = torch.cat([log2, pad_l], dim=1)
+        keys2 = torch.stack([
+            ctx["seq_ids"].repeat_interleave(n_real).to(torch.int64),
+            1000 + m_of[:n_real].repeat(B).to(torch.int64),
+            ids[:, :n_real].reshape(-1)], dim=1)
+        self.tree_cache_keys = torch.cat([self.tree_cache_keys, keys2])
+        self.tree_cache_tokens = torch.cat([self.tree_cache_tokens, tok2])
+        self.tree_cache_logits = torch.cat([self.tree_cache_logits, log2])
+        if self.tree_cache_rank is not None:
+            self.tree_cache_rank = torch.cat([
+                self.tree_cache_rank,
+                torch.zeros(ri.numel(), dtype=self.tree_cache_rank.dtype,
+                            device=d)])
 
     def _populate_tree_cache(self, payload, tokens, logits, cache_hits, activations=None):
         """Populates the tensor-backed tree_cache with the results of the decoding.
@@ -1545,6 +1693,10 @@ class DraftRunner(ModelRunner):
             gpu_ms = sum(a.elapsed_time(b) for a, b in evs) / max(len(evs), 1)
             parts.append(f"{name} cpu={cpu_s * 1000 / max(n, 1):.2f} gpu={gpu_ms:.2f}")
         print(f"[metrics] Draft sections avg ms (n={n}): " + " | ".join(parts), flush=True)
+        if getattr(self, '_t2_seen', 0) > 0:
+            print(f"[metrics] Mode B v2: fork-win keys seen {self._t2_seen}, "
+                  f"hit {self._t2_hit} ({100.0 * self._t2_hit / self._t2_seen:.1f}%)",
+                  flush=True)
         if hasattr(self, '_beam_rows_total'):
             print(f"[metrics] Mode A beam rows total: {int(self._beam_rows_total.item())}",
                   flush=True)
@@ -1627,6 +1779,13 @@ class DraftRunner(ModelRunner):
                 _tk = self._sec_begin('populate')
                 self._populate_tree_cache(tree_decode_args, tokens, logits, tree_decode_args["cache_hits"], activations)
                 self._sec_end(_tk)
+
+                # Mode B v2 (#24): second tree in the idle window — fork-win
+                # requests hit its (seq, 1000+m, rec') entries next round.
+                if getattr(self, '_tree2_on', False) and self._t2_ctx is not None:
+                    _tk = self._sec_begin('tree2')
+                    self._tree2_round()
+                    self._sec_end(_tk)
                 self._draft_step_times.append(time.perf_counter() - _ds0)
 
                 if _kp is not None:

@@ -188,7 +188,9 @@ class SpecSchedAllocator:
         handled by masking so callers never need a `.any()` / boolean-index
         sync on the just-received feedback tensor.
         """
-        valid = k_accepted >= 0  # [B]
+        # Fork-win keys (Mode B v2: k = 1000 + m) are path acceptance, not
+        # spine acceptance — excluded like v1's -9 sentinel (k < 0).
+        valid = (k_accepted >= 0) & (k_accepted <= self.K)  # [B]
         slots = seq_ids.long() % self.max_seqs
         k = k_accepted.to(self._ema_num.dtype).clamp(0, self.K)
         attempted = torch.clamp(k + 1.0, max=float(self.K))

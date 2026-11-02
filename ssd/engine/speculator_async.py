@@ -29,11 +29,15 @@ class SpeculatorAsync(SpeculatorBase):
         metrics: dict | None = None,
         tree_w: int | None = None,
         ngram_fallback: bool = False,
+        tree2: bool = False,
     ):
         super().__init__(lookahead, device)
         self.async_fan_out = async_fan_out
         # Mode B (AUDIT D11): None = off; else W paths per request on the wire.
         self.tree_w = tree_w
+        # Mode B v2 (#24): fork-win request keys address the draft's second
+        # tree (k = 1000 + committed path length) instead of forcing a miss.
+        self.tree2 = tree2
         # Ledger #10: replace miss rows' random chains with prompt-lookup
         # proposals + one-hot q (AUDIT D4), target-side (the draft has no
         # token history). Off under jit (misses already get real chains).
@@ -215,10 +219,13 @@ class SpeculatorAsync(SpeculatorBase):
             self._cache_keys[i, 0] = seq.seq_id
             if self.tree_w is not None and seq.fork_fixup_tokens:
                 # Mode B fork win: the committed path isn't in the draft's new
-                # tree (rooted on the spine) — force a miss and ship the tokens
-                # for trunk-KV re-ingest (AUDIT D11).
-                self._cache_keys[i, 1] = -9
+                # SPINE tree. v1 forces a miss (-9); v2 (#24) addresses the
+                # second tree, keyed by the committed path length m — the
+                # draft populated (seq, 1000+m, rec') entries from the top
+                # beam path's glue in its idle window. A miss (no second tree
+                # that round, rank>=2 path won) degrades to the v1 backup.
                 m = len(seq.fork_fixup_tokens)
+                self._cache_keys[i, 1] = (1000 + m) if self.tree2 else -9
                 self._fixup_len_buf[i] = m
                 self._fixup_tok_buf[i, :m] = torch.tensor(
                     seq.fork_fixup_tokens, dtype=torch.int64, device=self.device)
