@@ -15,12 +15,15 @@ speculative comparison; the AR ratio is lower as predicted in the audit
 T=0.7: AR 487.0, SD 535.1, vanilla SSD 466.6 (fresh), fi 563.0 — ours
 +20.7% vs vanilla SSD, +5.2% vs sync-SD (T>0 target overheads compress the
 async edge — open note). B=1 (the paper's regime, fresh): AR 66.8, sync-SD
-96.1, ours (flash K=4) 134.3 — **2.01x vs AR, 1.40x vs SD**. D2 glue shrink
-LANDED (2026-11-02): B=1 K=4 135.18→**136.29** (+0.8%, byte-identical), far
-below the +15-25% estimate — the glue forward is kernel-fixed-cost-bound
-(~2.4-3 ms/28-layer replay), not row-bound, so K+1→1 rows saves only
-~0.24 ms; B=8 loses per-section (3.76→4.05 ms) → shipped gated to B==1
-(SSD_D2=auto). Ledger has the full verdict.
+96.1, ours (flash K=4) 134.3 — now **145.11 after D2 + split-KV v2
+(2026-11-02): 2.17x vs AR, 1.51x vs SD — beats the paper's 1.49 SSD/SD in
+its own B=1 regime**. Chain: 135.18 base → 136.29 (+0.8%, D2 glue shrink,
+byte-identical; far below the +15-25% estimate — the glue forward is
+kernel-fixed-cost-bound ~2.4-3 ms/replay, not row-bound; loses at B=8 →
+gated SSD_D2=auto, B==1 only) → **145.11 (+6.4%, split-KV Stage-1 S8
+replacing FlashInfer at B=1, byte-identical; dsteps −0.18 ms each)**.
+B=8 keeps v1 stage-1 (S2 loses 1.5% at short L, wins L 512-2048:
+SSD_S1_SPLITS=2 for long-context). Ledger has both full verdicts.
 
 ## SAGUARO-C CLOSED (#19, 2026-11-01): the knob loses on this model pair in
 ## BOTH directions, for BOTH systems — controls complete

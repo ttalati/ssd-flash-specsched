@@ -99,14 +99,21 @@ class FlashSSDGraphs:
             )
             # Stage-1 dispatch per batch bucket (shape is baked per graph, so
             # this decides at capture time). Measured crossovers (graph-timed,
-            # A100, MQ=21/13/42, L=320/1024 — see OPTIMIZATIONS.md):
-            # Triton wins the SSD envelope (B 2-16 x MQ 13-42, L <~ 1k, up to
-            # 2.6x); FlashInfer wins B=1 long-context and B*MQ >~ 600
-            # (serving-scale tiles). "auto" applies that table; SSD_STAGE1=
-            # triton|fi forces one side.
+            # A100, MQ=21 — stage1_sweep.py, 2026-11-02, split-KV v2):
+            #   B=1: Triton S=8 wins to L~1024 (16-20us vs fi ~19.5 flat;
+            #        e2e +6.4% byte-identical), loses mildly beyond;
+            #   B 2-16 short-L: v1 (S=1) wins (S2's ~4us direct-path merge
+            #        launch costs -1.5% e2e on the 32-prompt workload);
+            #        S2 wins L 512-2048 (set SSD_S1_SPLITS=2 for long-L),
+            #        fi wins >~3k;
+            #   B*MQ >~ 600 (serving tiles): FlashInfer.
+            # "auto" applies that table; SSD_STAGE1=triton|fi forces a side,
+            # SSD_S1_SPLITS=N forces the split count (1 = v1 single-pass).
             _s1 = os.environ.get("SSD_STAGE1", "auto")
             if _s1 == "auto":
-                _s1 = "fi" if (bs == 1 or bs * self.MQ > 600) else "triton"
+                _s1 = "fi" if bs * self.MQ > 600 else "triton"
+            _sp_env = os.environ.get("SSD_S1_SPLITS")
+            _s1_splits = int(_sp_env) if _sp_env else (8 if bs == 1 else 1)
             _bg_ragged = cfg.dynamic_mode == "batch_global"
             if _s1 == "fi":
                 self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
@@ -128,7 +135,8 @@ class FlashSSDGraphs:
                 self.stage1[bs] = TritonStage1(
                     bs, self.MQ, nqo, nkv, hd, ps, self.max_blocks, d, dt,
                     ragged=_bg_ragged,
-                    max_rows=(cfg.f_max * (self.K + 1)) if _bg_ragged else None)
+                    max_rows=(cfg.f_max * (self.K + 1)) if _bg_ragged else None,
+                    splits=_s1_splits)
 
         self._capture_all()
 

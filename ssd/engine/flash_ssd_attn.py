@@ -639,6 +639,190 @@ if _HAS_TRITON:
                  o.to(O1.dtype.element_ty), mask=qmask[:, None])
         tl.store(LSE1 + mrow * stride_l1m + gh, lse, mask=qmask)
 
+    # ------------------------------------------------------------------ v2
+    # Split-KV Stage-1 (ledger: long-context item). v1's serial chunk loop is
+    # ~3.15us per 64-token chunk, so latency grows linearly with L while
+    # FlashInfer stays ~flat (crossover L~1.2-1.5k) — and at B=1 the v1 grid
+    # is 24 CTAs on 108 SMs (78% idle). v2 fans SPLITS CTAs over the chunk
+    # range per (request, kv-head, q-tile), each writing a normalized partial
+    # (O_sp, LSE_sp); a second kernel LSE-merges the S partials. Both kernels
+    # are fixed-grid and branch only on plen (data-dependent, graph-safe):
+    # prefixes with nchunk <= DIRECT_NC take the exact v1 single-pass path
+    # from split 0 (others exit; merge exits) so short-L cost is v1 + one
+    # ~empty launch, and there is no capture-time L decision to get wrong.
+
+    @triton.jit
+    def _stage1_split_kernel(
+        Q, KC, VC, DBT, PLEN, ROFF, RCNT, O1, LSE1, OP, LSEP,
+        stride_qm, stride_qh,
+        stride_kb, stride_kt, stride_kh,
+        stride_vb, stride_vt, stride_vh,
+        stride_dbt,
+        stride_o1m, stride_o1h,
+        stride_l1m,
+        stride_ops, stride_opm, stride_oph,
+        stride_lps, stride_lpm,
+        sm_scale_log2e,
+        MQ: tl.constexpr,
+        TQ: tl.constexpr,
+        G: tl.constexpr,
+        TQG: tl.constexpr,
+        D: tl.constexpr,
+        PAGE: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        RAGGED: tl.constexpr,
+        SPLITS: tl.constexpr,
+        DIRECT_NC: tl.constexpr,  # <= this many chunks: v1 path, no merge
+    ):
+        pid0 = tl.program_id(0)
+        b = pid0 // SPLITS
+        sp = pid0 % SPLITS
+        hk = tl.program_id(1)
+        qt = tl.program_id(2)
+
+        i = tl.arange(0, TQG)
+        br = qt * TQ + i // G
+        gh = hk * G + i % G
+        if RAGGED:
+            rcnt = tl.load(RCNT + b)
+            if qt * TQ >= rcnt:
+                return
+            roff = tl.load(ROFF + b)
+            qmask = br < rcnt
+            mrow = roff + br
+        else:
+            qmask = br < MQ
+            mrow = b * MQ + br
+        dvec = tl.arange(0, D)
+
+        plen = tl.load(PLEN + b)
+        nchunk = tl.cdiv(plen, BLOCK_N)
+        direct = nchunk <= DIRECT_NC
+
+        if direct & (sp != 0):
+            return
+        # direct: whole range from split 0; split path: contiguous chunk span
+        cps = tl.cdiv(nchunk, SPLITS)
+        c0 = tl.where(direct, 0, sp * cps)
+        c1 = tl.where(direct, nchunk, tl.minimum((sp + 1) * cps, nchunk))
+        if c0 >= c1:
+            # empty split: park -inf so the merge gives it zero weight
+            # (OP is zero-initialized at alloc; 0-weight x finite = 0)
+            tl.store(LSEP + sp * stride_lps + mrow * stride_lpm + gh,
+                     tl.full((TQG,), float("-inf"), tl.float32),
+                     mask=qmask)
+            return
+
+        qoff = mrow * stride_qm + gh * stride_qh
+        q = tl.load(Q + qoff[:, None] + dvec[None, :],
+                    mask=qmask[:, None], other=0.0).to(tl.bfloat16)
+
+        m_i = tl.full((TQG,), float("-inf"), tl.float32)
+        l_i = tl.zeros((TQG,), tl.float32)
+        acc = tl.zeros((TQG, D), tl.float32)
+        nvec = tl.arange(0, BLOCK_N)
+
+        for c in range(c0, c1):
+            t0 = c * BLOCK_N
+            page = tl.load(DBT + b * stride_dbt + t0 // PAGE)
+            tin = t0 % PAGE + nvec
+            tmask = (t0 + nvec) < plen
+            k = tl.load(KC + page * stride_kb + tin[:, None] * stride_kt
+                        + hk * stride_kh + dvec[None, :],
+                        mask=tmask[:, None], other=0.0)
+            v = tl.load(VC + page * stride_vb + tin[:, None] * stride_vt
+                        + hk * stride_vh + dvec[None, :],
+                        mask=tmask[:, None], other=0.0)
+            s = tl.dot(q, tl.trans(k)).to(tl.float32) * sm_scale_log2e
+            s = tl.where(tmask[None, :], s, float("-inf"))
+            m_new = tl.maximum(m_i, tl.max(s, axis=1))
+            alpha = tl.math.exp2(m_i - m_new)
+            p = tl.math.exp2(s - m_new[:, None])
+            l_i = l_i * alpha + tl.sum(p, axis=1)
+            acc = acc * alpha[:, None] + tl.dot(p.to(tl.bfloat16),
+                                                v.to(tl.bfloat16)).to(tl.float32)
+            m_i = m_new
+
+        o = acc / l_i[:, None]
+        lse = m_i + tl.math.log2(l_i)
+        if direct:
+            tl.store(O1 + qoff[:, None] + dvec[None, :],
+                     o.to(O1.dtype.element_ty), mask=qmask[:, None])
+            tl.store(LSE1 + mrow * stride_l1m + gh, lse, mask=qmask)
+        else:
+            opoff = sp * stride_ops + mrow * stride_opm + gh * stride_oph
+            tl.store(OP + opoff[:, None] + dvec[None, :], o,
+                     mask=qmask[:, None])
+            tl.store(LSEP + sp * stride_lps + mrow * stride_lpm + gh, lse,
+                     mask=qmask)
+
+    @triton.jit
+    def _stage1_merge_kernel(
+        PLEN, ROFF, RCNT, O1, LSE1, OP, LSEP,
+        stride_o1m, stride_o1h,
+        stride_l1m,
+        stride_ops, stride_opm, stride_oph,
+        stride_lps, stride_lpm,
+        MQ: tl.constexpr,
+        TQ: tl.constexpr,
+        G: tl.constexpr,
+        TQG: tl.constexpr,
+        D: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        RAGGED: tl.constexpr,
+        SPLITS: tl.constexpr,
+        DIRECT_NC: tl.constexpr,
+    ):
+        b = tl.program_id(0)
+        hk = tl.program_id(1)
+        qt = tl.program_id(2)
+
+        plen = tl.load(PLEN + b)
+        nchunk = tl.cdiv(plen, BLOCK_N)
+        if nchunk <= DIRECT_NC:
+            return  # split 0 already wrote the final O1/LSE1
+
+        i = tl.arange(0, TQG)
+        br = qt * TQ + i // G
+        gh = hk * G + i % G
+        if RAGGED:
+            rcnt = tl.load(RCNT + b)
+            if qt * TQ >= rcnt:
+                return
+            roff = tl.load(ROFF + b)
+            qmask = br < rcnt
+            mrow = roff + br
+        else:
+            qmask = br < MQ
+            mrow = b * MQ + br
+        dvec = tl.arange(0, D)
+
+        # pass 1: global max of the per-split LSEs (base-2 domain)
+        m_star = tl.full((TQG,), float("-inf"), tl.float32)
+        for sp in range(SPLITS):
+            lse_sp = tl.load(LSEP + sp * stride_lps + mrow * stride_lpm + gh,
+                             mask=qmask, other=float("-inf"))
+            m_star = tl.maximum(m_star, lse_sp)
+        # pass 2: weights + weighted O accumulation
+        l_star = tl.zeros((TQG,), tl.float32)
+        acc = tl.zeros((TQG, D), tl.float32)
+        for sp in range(SPLITS):
+            lse_sp = tl.load(LSEP + sp * stride_lps + mrow * stride_lpm + gh,
+                             mask=qmask, other=float("-inf"))
+            w = tl.math.exp2(lse_sp - m_star)
+            opoff = sp * stride_ops + mrow * stride_opm + gh * stride_oph
+            o_sp = tl.load(OP + opoff[:, None] + dvec[None, :],
+                           mask=qmask[:, None], other=0.0)
+            l_star += w
+            acc += o_sp * w[:, None]
+
+        o = acc / l_star[:, None]
+        lse = m_star + tl.math.log2(l_star)
+        o1off = mrow * stride_o1m + gh * stride_o1h
+        tl.store(O1 + o1off[:, None] + dvec[None, :],
+                 o.to(O1.dtype.element_ty), mask=qmask[:, None])
+        tl.store(LSE1 + mrow * stride_l1m + gh, lse, mask=qmask)
+
 
 class TritonStage1:
     """Drop-in replacement for Stage1Prefix at Flash-SSD's fixed shapes.
@@ -656,10 +840,14 @@ class TritonStage1:
     BLOCK_N = 64    # KV rows per chunk; must divide the page size
     NUM_WARPS = 2
     NUM_STAGES = 2
+    DIRECT_NC = 6   # split-KV v2: <= this many chunks (L<=384) runs the v1
+                    # single-pass path in-kernel; above it, SPLITS CTAs share
+                    # the chunk loop and a merge kernel combines partials
 
     def __init__(self, bs, mq, num_qo_heads, num_kv_heads, head_dim,
                  page_size, max_blocks, device, dtype,
-                 ragged: bool = False, max_rows: int | None = None):
+                 ragged: bool = False, max_rows: int | None = None,
+                 splits: int = 1):
         assert page_size % self.BLOCK_N == 0
         self.bs, self.mq = bs, mq
         self.hq, self.hkv, self.d = num_qo_heads, num_kv_heads, head_dim
@@ -679,6 +867,16 @@ class TritonStage1:
         self.max_rows = min(max_rows, bs * mq) if ragged else mq
         self.roff = torch.zeros(bs, dtype=torch.int32, device=device)
         self.rcnt = torch.full((bs,), mq, dtype=torch.int32, device=device)
+        # Split-KV v2 partials (zero-init: empty splits park -inf LSE and the
+        # merge multiplies their O by weight 0 — must never be NaN)
+        self.splits = max(1, int(splits))
+        if self.splits > 1:
+            M = bs * mq
+            self.o_p = torch.zeros(self.splits, M, num_qo_heads, head_dim,
+                                   dtype=torch.float32, device=device)
+            self.lse_p = torch.full((self.splits, M, num_qo_heads),
+                                    float("-inf"), dtype=torch.float32,
+                                    device=device)
 
     def plan_round(self, prefix_cpu: torch.Tensor, dbt_cpu: torch.Tensor,
                    row_totals_cpu: torch.Tensor | None = None):
@@ -704,7 +902,42 @@ class TritonStage1:
     @torch.inference_mode()
     def run(self, q, paged_kv, return_lse=True):
         kc, vc = paged_kv
-        grid = (self.bs, self.hkv, triton.cdiv(self.max_rows, self.TQ))
+        qtiles = triton.cdiv(self.max_rows, self.TQ)
+        if self.splits > 1:
+            grid = (self.bs * self.splits, self.hkv, qtiles)
+            _stage1_split_kernel[grid](
+                q, kc, vc, self.dbt, self.plen, self.roff, self.rcnt,
+                self.o1, self.lse1, self.o_p, self.lse_p,
+                q.stride(0), q.stride(1),
+                kc.stride(0), kc.stride(1), kc.stride(2),
+                vc.stride(0), vc.stride(1), vc.stride(2),
+                self.dbt.stride(0),
+                self.o1.stride(0), self.o1.stride(1),
+                self.lse1.stride(0),
+                self.o_p.stride(0), self.o_p.stride(1), self.o_p.stride(2),
+                self.lse_p.stride(0), self.lse_p.stride(1),
+                self.sm_scale * LOG2E,
+                MQ=self.mq, TQ=self.TQ, G=self.g, TQG=self.TQ * self.g,
+                D=self.d, PAGE=self.page, BLOCK_N=self.BLOCK_N,
+                RAGGED=self.ragged, SPLITS=self.splits,
+                DIRECT_NC=self.DIRECT_NC,
+                num_warps=self.NUM_WARPS, num_stages=self.NUM_STAGES,
+            )
+            _stage1_merge_kernel[(self.bs, self.hkv, qtiles)](
+                self.plen, self.roff, self.rcnt,
+                self.o1, self.lse1, self.o_p, self.lse_p,
+                self.o1.stride(0), self.o1.stride(1),
+                self.lse1.stride(0),
+                self.o_p.stride(0), self.o_p.stride(1), self.o_p.stride(2),
+                self.lse_p.stride(0), self.lse_p.stride(1),
+                MQ=self.mq, TQ=self.TQ, G=self.g, TQG=self.TQ * self.g,
+                D=self.d, BLOCK_N=self.BLOCK_N,
+                RAGGED=self.ragged, SPLITS=self.splits,
+                DIRECT_NC=self.DIRECT_NC,
+                num_warps=self.NUM_WARPS, num_stages=1,
+            )
+            return self.o1, self.lse1
+        grid = (self.bs, self.hkv, qtiles)
         _stage1_prefix_kernel[grid](
             q, kc, vc, self.dbt, self.plen, self.roff, self.rcnt,
             self.o1, self.lse1,
