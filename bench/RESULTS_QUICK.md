@@ -1,5 +1,36 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## ★ FINAL REPORTABLE GRID (2026-11-02..04, 131k-token instrument: 512
+## prompts interleaved across 4 datasets × 256 tok; dual static baselines
+## per the baseline rule; user decision: 14B)
+
+| B=8 | T=0 tok/s (hit) | T=0.7 tok/s (hit) |
+|---|---|---|
+| AR (TP=2) | 493.0 | 491.8 |
+| sync-SD K=5 (paper's SD; gpus 2) | 457.8 | 430.5 |
+| vanilla SSD K=6 (authors' default) | 550.9 (.804) | 466.6 (.791) |
+| vanilla SSD K=4 (best constant static) | 742.3 (.823) | 648.4 (.811) |
+| vanilla geometric, best Thm-12 of 2 lists | 737.8 (.817) | 643.3 (.804) |
+| flash K=6 (kernels only) | 719.9 (.804) | 573.7 (.788) |
+| flash+intra K=6 (allocator row) | 716.9 (**.856**) | 576.4 (**.843**) |
+| **ours: flash K=4** | **929.6** (.822) | **776.2** (.809) |
+
+| B=1, T=0 | tok/s |
+|---|---|
+| AR | 67.0 |
+| sync-SD K=5 | 92.1 |
+| **ours (flash K=4)** | **145.1** (.822) |
+
+**Headline ratios**: T=0 B=8: **1.89× AR, 2.03× sync-SD, +68.7% vs authors'
+default, +25.2% vs best static**. T=0.7: 1.58× AR, 1.80× sync-SD, +66.4% vs
+default, +19.7% vs best static. B=1: **2.17× AR, 1.58× sync-SD — beats the
+paper's own 1.49× SSD/SD in its regime**. Supporting findings baked into the
+grid: the Thm-12 geometric optimum loses to plain constant-F at every
+headline cell (Def-11 power-law fails); sync-SD sits BELOW AR at batch 8
+(batched verification kills synchronous speculation — the async story);
+the allocator rows show +5.2pt hit at throughput parity in-regime (its
+wins: hit rate everywhere, T>0/heterogeneity, no pretuning — f_max flat).
+
 ## EXTERNAL BASELINES (2026-11-02, vLLM 0.32.0, SAME instrument: 128
 ## prompts interleaved x 256 tok, greedy, ignore_eos, max_num_seqs=8)
 

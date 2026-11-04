@@ -7,7 +7,28 @@ authors' released code (tanishqkumar/ssd). Dual-baseline rule: every showcase
 table carries BOTH the constant-F authors'-code default AND the best Thm-12
 geometric static baseline.
 
-## 1. Headline results
+## 1. Headline results — THE REPORTABLE GRID (131k instrument, 512 prompts
+## × 256 tok, 4 datasets interleaved; target model decision: 14B)
+
+| B=8 | T=0 (hit) | T=0.7 (hit) |
+|---|---|---|
+| AR (TP=2) | 493.0 | 491.8 |
+| sync-SD K=5 (paper's SD) | 457.8 | 430.5 |
+| vanilla SSD, authors' default (K=6) | 550.9 (.804) | 466.6 (.791) |
+| vanilla SSD, best constant static (K=4) | 742.3 (.823) | 648.4 (.811) |
+| vanilla geometric (best Thm-12) | 737.8 (.817) | 643.3 (.804) |
+| flash K=6 (kernels only) | 719.9 (.804) | 573.7 (.788) |
+| flash+intra K=6 (allocator row) | 716.9 (.856) | 576.4 (.843) |
+| **ours: flash K=4** | **929.6 (.822)** | **776.2 (.809)** |
+
+B=1 T=0: AR 67.0, sync-SD 92.1, **ours 145.1** → **2.17× AR, 1.58× SD —
+beats the paper's own 1.49× SSD/SD in its regime.** B=8 ratios: **1.89× AR,
+2.03× sync-SD, +68.7% vs authors' default, +25.2% vs best static** (T=0);
+1.58× AR / +66.4% / +19.7% at T=0.7. Grid-internal findings: the Thm-12
+geometric optimum loses to plain constant-F at every headline cell (Def 11
+fails empirically); sync-SD sits BELOW AR at batch 8 (batched verification
+kills synchronous speculation — the async story); allocator rows: +5.2pt
+hit at parity in-regime.
 
 - **External engines, same instrument** (128 prompts × 256 greedy, B=8):
   ours 855.9 vs **vLLM 0.32 AR 557.4 (1.54×)** vs vLLM draft-model SD 242.5
@@ -160,10 +181,14 @@ from the paper; both directions are now controlled.)
   change (byte-identity + tok/s + round ms into perf_history.csv); every
   optimization — wins, losses, neutrals — ledgered in OPTIMIZATIONS.md.
 
-## 9. Open items / user decisions
+## 9. Status / remaining items
 
-- Reportable final grid: 14B (current) vs 32B target — USER DECISION.
-- External baselines (vLLM/SGLang same-hardware): staged (~/vllm-venv,
-  ninja fixed), paused by user — resume at finals.
-- Open attribution note: T>0 target-side overhead compressing the async
-  edge; second-order target cost of extra draft budget.
+- RESOLVED: final grid run on 14B (user decision 2026-11-02; the box cannot
+  host the paper's 32B topology — TP=4 leaves no draft GPU, TP=3 impossible
+  with 8 KV heads, TP=2 leaves ~7GB/GPU KV); vLLM external baselines done.
+- Optional/parked: SGLang second external baseline (not staged); DP=2 draft
+  shard (#22); window fusion (closed on step-time-parity evidence).
+- Open attribution note for the paper: T>0 target-side overhead compressing
+  the async edge; second-order target cost of extra draft budget.
+- Next phase: manuscript assembly from this document + OPTIMIZATIONS.md +
+  bench/RESULTS_QUICK.md (all claims trace to ledger rows).
