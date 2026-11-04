@@ -21,8 +21,11 @@ geometric static baseline.
 | flash+intra K=6 (allocator row) | 716.9 (.856) | 576.4 (.843) |
 | **ours: flash K=4** | **929.6 (.822)** | **776.2 (.809)** |
 
-B=1 T=0: AR 67.0, sync-SD 92.1, **ours 145.1** → **2.17× AR, 1.58× SD —
-beats the paper's own 1.49× SSD/SD in its regime.** B=8 ratios: **1.89× AR,
+B=1 T=0: AR 67.0, sync-SD 92.1, vanilla SSD 125.7, **ours 145.1** →
+**2.17× AR, 1.58× SD — beats the paper's own 1.49× SSD/SD in its regime —
+and +15.4% over vanilla SSD like-for-like** (vanilla's own ratios here,
+1.88×/1.36×, sit below the paper's 32B numbers exactly as Thm 7 predicts
+for a smaller target). B=8 ratios: **1.89× AR,
 2.03× sync-SD, +68.7% vs authors' default, +25.2% vs best static** (T=0);
 1.58× AR / +66.4% / +19.7% at T=0.7. Grid-internal findings: the Thm-12
 geometric optimum loses to plain constant-F at every headline cell (Def 11

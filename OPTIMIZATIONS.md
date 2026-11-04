@@ -103,6 +103,11 @@ subsequent change diffs against it per commit.
 | batch_global earlier verdict (superseded) | cross-request knapsack (#10) | Unconstrained knapsack: **LOSS −17..−19%, hit 0.83→0.67-0.71** (over-concentration starves recovery hedges; gain model over-credits deep hedges). **Hedging floor** (every row keeps K+1 rows; knapsack moves only the surplus): hit fully restored (0.84-0.86) but tok/s still −4..−8% vs intra (622.5/894.5/693.8 vs 676.0/934.2/733.9) at EQUAL hit — the gap ≈ the forced-FlashInfer ragged Stage-1 giving up TritonS1's ~+8%, plus ~1.5 ms alloc CPU. Reading: on this workload mix the surplus finds no heterogeneity the floor doesn't already cover. Unblocks: Triton ragged tiling; a genuinely heterogeneous workload (mixed difficulty/length) for the showcase. n-gram fallback works as designed (fills live, D4-lossless) but fires rarely at T=0 with healthy hit rates. Three integration bugs found/fixed en route: mass-bypass zero-total, EOS batch-shrink pinned copy, jit-capture in the timed window |
 | Night-sweep --x block (x ∈ {2,4}) | (mis)read as the paper's knob | **INVALID SWEEP — knob run backwards** (caught from the paper by the user, 2026-11-01): Saguaro's Def-14 coefficient C ∈ [0,1] DOWNWEIGHTS the top-F draft tokens so the recovery residual concentrates on the cached candidates (Thm 15: hit up as C→0, acceptance down). x>1 worsens both sides — hence the uniform −20% with flat hit rates, now fully explained and NOT an anomaly. #19 redo queued: x ∈ {0.25, 0.5, 0.75} on fi + vanilla control; expected to also raise Mode B's fork-win rate (more residual mass on the deterministic top ranks) |
 
+### ★ FINAL standings: see "FINAL REPORTABLE GRID" in bench/RESULTS_QUICK.md
+### (2026-11-02..04, 131k, dual baselines, T=0 + T=0.7 + B=1; ours 929.6 /
+### 776.2 / 145.1 — 1.89× AR, +68.7% vs authors' default at T=0). The
+### section below is the earlier iteration-grade snapshot, kept for history.
+
 ### End-to-end standings (131k workload, B=8, fast backup, 2026-11-02 morning)
 
 | config | tok/s | note |

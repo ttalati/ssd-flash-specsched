@@ -19,7 +19,13 @@
 |---|---|
 | AR | 67.0 |
 | sync-SD K=5 | 92.1 |
+| vanilla SSD K=4 | 125.7 (.823) |
 | **ours (flash K=4)** | **145.1** (.822) |
+
+B=1 ratio chain: vanilla SSD is 1.88× AR / 1.36× SD here (paper reports
+2.29×/1.49× on 32B — lower as Thm 7 predicts for a smaller target); OURS
+is 2.17× AR / **1.58× SD, beating the paper's own SSD/SD ratio**, and
++15.4% over vanilla SSD like-for-like.
 
 **Headline ratios**: T=0 B=8: **1.89× AR, 2.03× sync-SD, +68.7% vs authors'
 default, +25.2% vs best static**. T=0.7: 1.58× AR, 1.80× sync-SD, +66.4% vs
