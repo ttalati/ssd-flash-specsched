@@ -33,6 +33,21 @@ fails empirically); sync-SD sits BELOW AR at batch 8 (batched verification
 kills synchronous speculation — the async story); allocator rows: +5.2pt
 hit at parity in-regime.
 
+**Row semantics — why "ours" is flash K=4, not flash+intra.** "Ours" is
+the best end-to-end configuration: the Flash-SSD kernels at the
+swept-best budget (K=4, F=3, fast backup). The allocator is deliberately
+not in that row: its lever is reallocating fan-out WITHIN a round's
+budget, and at K=4 F=3 the per-position floor leaves almost nothing to
+move (measured: its edge inverts, −1.9% at B=1 greedy). Its regime is
+K≥6 and T>0, where it appears as the flash+intra row and, with the raw-c
+prior, beats matched-K flash by +4.5% end-to-end at BOTH model scales
+(753 vs 720 at 14B; 736.8 vs 705.0 at 32B) on top of +5–8 pt hit. So the
+contribution split the paper should state: the kernels carry the
+throughput headline; the allocator carries hit rate and robustness — it
+recovers most of a mis-chosen budget's penalty (authors' default 550.9 →
+736.8-class at the same K) without any offline tuning, which is exactly
+the protection a deployment without our K-sweep would need.
+
 - **External engines, same instrument** (128 prompts × 256 greedy, B=8):
   ours 855.9 vs **vLLM 0.32 AR 557.4 (1.54×)** vs vLLM draft-model SD 242.5
   (3.53×; vLLM's spec mode is slower than its own AR at batch 8 — reported
