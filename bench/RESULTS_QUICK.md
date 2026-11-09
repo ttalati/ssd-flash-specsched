@@ -1,5 +1,41 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## ★ 32B SAME-MODEL GRID (2026-11-09, the paper's original target:
+## Qwen3-32B TP=4 + 0.6B draft on 5 GPUs of the 8×A100 box; 131k
+## instrument, T=0, fast backup, same fixed engine; night32.sh chain,
+## 10/10 cells clean)
+
+B=8:
+| config | tok/s | hit |
+|---|---|---|
+| AR (TP=4) | 394.2 | — |
+| vanilla K=6 (authors' default) | 539.6 | .772 |
+| vanilla K=4 (best constant) | 726.3 | .794 |
+| best geometric (K4-budget [6,4,2,2,1]) | 725.7 | .799 |
+| flash K=6 (kernels only) | 705.0 | .771 |
+| flash+intra K=6 (raw-c default) | 736.8 | **.853** |
+| **ours: flash K=4** | **778.4** | .795 |
+
+B=1: AR 50.4; vanilla K=4 114.9 (.796); ours flash K=4 115.0 (.795).
+
+Ratios at B=8: ours = **1.97× AR**, **+44.3% vs authors' default**, +7.2%
+vs best static. At B=1: **2.28× AR** (paper's headline regime; its
+SSD/SD-class claim is 1.49×).
+
+32B findings: (1) **intra no-regression control CLOSED as a win**: at
+matched K=6, flash 705.0 (.771) → flash+intra 736.8 (.853) = **+4.5%
+tok/s, +8.2 pt hit** — same shape as 14B post-rawc (+4.6%), now at the
+paper's model; intra + kernels recover nearly the whole mis-chosen-budget
+penalty (539.6 → 736.8, +36.6% at K=6). (2) Geometric again exactly ties
+best constant (725.7 vs 726.3) — the shaping-is-a-wash finding replicates
+at 32B. (3) Kernel gains shrink as the target grows: +7.2% at B=8 and
++0.05% (nil) at B=1, vs +25%/+15% at 14B — verify at TP=4-32B dominates
+rounds, so draft-side savings are hidden by overlap (b*/overlap economics
+confirmed at scale); kernels-only at K=6 still +30.7% over the default.
+(4) Speculation is relatively MORE valuable at 32B: best vanilla is
+2.28× AR at B=1 (vs 1.88× at 14B) — the paper's model flatters the
+method; our additions stack mostly via the allocator at this scale.
+
 ## ★ CROSS-BATCH GRID (2026-11-09, 8×A100 shared box ee339-team, 131k
 ## instrument, T=0, fast backup, fixed engine — see ledger: admission
 ## watermark + TP-pool min-reduce; cross-box anchors: AR B=8 487.4 vs 493.0,

@@ -66,6 +66,26 @@ monotonically with batch (−0.4% → +0.8% → +1.4% at B=2→4→16, T=0); (ii
 sync-SD crosses below AR between B=4 and B=8, sharpening the async story.
 b* ∈ (1, 2) re-confirmed on the fixed engine (fast 282.3 vs jit 261.8, B=2).
 
+### 1.2 The paper's original model: Qwen3-32B (2026-11-09, TP=4 + draft on
+### 5 GPUs; full table in bench/RESULTS_QUICK.md ★ 32B SAME-MODEL GRID)
+
+Same instrument, same engine, the paper's own target model. B=8: ours 778.4
+tok/s = **1.97× AR (394.2), +44.3% over the authors' default (539.6)**,
++7.2% over best static (726.3). B=1: ours 115.0 = **2.28× AR (50.4)** —
+the regime where the paper stakes its 1.49× SSD/SD claim. Scale findings:
+(i) the intra no-regression control closes as a WIN at matched K=6 —
+flash 705.0 (hit .771) → flash+intra 736.8 (.853), +4.5%/+8.2 pt, matching
+the 14B post-rawc shape (+4.6%); at K=6 the full stack recovers nearly the
+entire mis-chosen-budget penalty (539.6 → 736.8). (ii) Geometric vs
+constant replicates: 725.7 vs 726.3, a tie. (iii) The kernel and allocator
+contributions trade places as the target grows: kernels +25%→+7.2% at B=8
+and +15%→nil at B=1 (TP=4 verify dominates rounds, overlap hides
+draft-side time — the overlap-economics prediction, confirmed at scale),
+while the allocator's hit edge grows +5.1→+8.2 pt. (iv) Speculation is
+relatively MORE valuable at 32B (best vanilla 2.28× AR at B=1 vs 1.88× at
+14B): the paper's model choice flatters the baseline method; our
+headroom there flows through the allocator.
+
 ## 2. System contributions (Pillar 2: Flash-SSD)
 
 ### 2.1 Mask-free 3-stage draft attention
