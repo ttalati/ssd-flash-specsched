@@ -159,6 +159,17 @@ FLAT (650.4/651.9/652.2 at 6/8/10): no sensitive knob.
   floor (keep K+1 rows/request, redistribute surplus) restores it; flat /
   flat_cal / log+floor all land within 0.6%.
 
+**Status of the n-gram bypass (honesty note).** The ᾱ<0.25 per-request
+n-gram bypass (the paper suggests n-gram in one line; the trigger rule,
+EMA machinery and floor contract are ours) is BUILT and lossless-verified
+(one-hot q-logits, unit + integration tests; fills ran live in the
+batch_global experiments) but it is flag-gated OFF and contributed to NO
+reported number: on the four showcase datasets ᾱ≈0.82 never approaches
+the 0.25 trigger, and the engine's own metrics line (n-gram fills,
+"counted as hits") is absent from every showcase log. Present it as a
+robustness mechanism for pathological text, with no measured end-to-end
+claim attached.
+
 ### 3.3 Estimator ablation (#26): what should α̂(j) be?
 Five priors for the per-position acceptance estimate, measured at the
 allocator showcase cell (flash+intra K=6 B=8, 131k instrument; full tables
