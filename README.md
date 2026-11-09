@@ -149,21 +149,5 @@ For 32B: `--size 32 --gpus 5` (TP=4 target + 1 draft GPU).
 | `SSD_GREEDY_ADMIT=1` | restore upstream admission (disable thrash watermark) |
 | `SSD_VERIFY_DEBUG=1` | pre-replay input validation on verify CUDA graphs |
 
-## Citation
-
-If you use this code, cite the upstream SSD paper (ICLR 2026):
-
-```bibtex
-@misc{kumar2026speculativespeculativedecoding,
-      title={Speculative Speculative Decoding},
-      author={Tanishq Kumar and Tri Dao and Avner May},
-      year={2026},
-      eprint={2603.03251},
-      archivePrefix={arXiv},
-      primaryClass={cs.LG},
-      url={https://arxiv.org/abs/2603.03251},
-}
-```
-
 A manuscript for Flash-SSD & SpecSched++ is in preparation; `WRITEUP.md`
 is its working skeleton.
