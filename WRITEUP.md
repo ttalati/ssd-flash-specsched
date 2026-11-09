@@ -170,6 +170,13 @@ FLAT (650.4/651.9/652.2 at 6/8/10): no sensitive knob.
   gain grows with K (+25.4→+30.7%); the full stack owns the entire
   (hit, throughput) Pareto frontier. Hillclimb with the allocator on:
   F=4 −5.1% (hit .900, best recorded), K=5 −13.5%.
+- **2×2 factorial (allocator × kernels, B=8)**: intra on the authors'
+  UNMODIFIED mask path beats vanilla SSD at both budgets — 754.3 vs
+  742.3 at K=4 (+1.6%), **594.0 vs 550.9 at K=6 (+7.8%)**, hit .879–.884
+  — so the allocator is a drop-in, pure-algorithm win independent of our
+  kernels, and the two contributions are additive (+25% kernels in both
+  contexts). Intra's edge is larger on vanilla: its slow mask-bound
+  rounds put drafting nearer the critical path, so hits are worth more.
 - **Proxy-objective finding**: intra maximizes hit PROBABILITY, not
   expected tokens — the marginal hits it buys sit on diffuse positions
   whose chains accept fewer tokens, so its throughput edge scales with

@@ -47,7 +47,20 @@ sync-SD 457.8 — every cell beats both. Findings:
    +4.5–7pt hit at whatever budget you run.
 3. **Hillclimb with the allocator on**: F=4 −5.1% (hit .900, best ever),
    K=5 −13.5% → K=4 F=3 + intra is the local optimum.
-4. **Hits are not all equal (proxy-objective finding)**: intra maximizes
+4. **2×2 FACTORIAL (allocator × kernels, B=8)** — intra WITHOUT our
+   kernels, on the authors' materialized-mask path:
+   | | vanilla | + intra | intra effect |
+   |---|---|---|---|
+   | K=4 | 742.3 (.823) | **754.3 (.884)** | +1.6%, +6.1pt |
+   | K=6 | 550.9 (.804) | **594.0 (.879)** | **+7.8%**, +7.5pt |
+   Compare the flash context (+1.1% K=4, +4.6% K=6): the contributions
+   are independent and roughly additive; intra's throughput edge is
+   LARGER on vanilla because vanilla's slow draft rounds put drafting
+   nearer the critical path, so hits are worth more. Standalone claim:
+   **the allocator is a pure-algorithm, drop-in +7.8% on the authors'
+   unmodified engine at their default config** (and +1.6% at their best
+   config), hit ceiling .879–.884 regardless of path or budget.
+5. **Hits are not all equal (proxy-objective finding)**: intra maximizes
    hit probability, not expected tokens — the marginal hits it buys sit on
    diffuse positions whose chains accept fewer tokens, so its throughput
    edge scales with how MISallocated the static grid is (+4.6% at K=6,
