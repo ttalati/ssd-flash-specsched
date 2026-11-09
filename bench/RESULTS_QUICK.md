@@ -31,6 +31,44 @@ delta growing monotonically with batch (−0.4% → +0.8% → ~0 → +1.4%). (4)
 sync-SD crosses below AR between B=4 (278.4 > 258.9) and B=8 (457.8 < 493).
 (5) b* recheck post-fix: ours_b2 fast 282.3 vs jit 261.8 → b* ∈ (1,2) stands.
 
+## ★ ESTIMATOR ABLATION (#26, 2026-11-09, flash+intra K=6 F=3 B=8, 131k
+## instrument, solo lane GPUs 4,5,6 — what should α̂(j) be?)
+
+T=0 (greedy):
+| prior | α̂(j) | tok/s | hit |
+|---|---|---|---|
+| **raw-c** | clip(c(j)) — shape only, no calibration | **752.7** | **.8782** |
+| γ·c (shipped) | clip(γ·c(j)), γ=ᾱ/c̄ per round | 741.3 | .8561 |
+| γ-EMA·c | γ with 0.85-EMA'd c̄ | 736.2 | .8584 |
+| table blend | offline entropy-binned rank-CDF (39,498 outcomes) | 729.5 | .8561 |
+| ᾱ flat | per-request EMA, no shape | 728.2 | .8386 |
+| (logging pass) | γ·c + outcome logging | 701.5 | (tax ~5%) |
+
+T=0.7:
+| prior | tok/s | hit |
+|---|---|---|
+| **raw-c** | **607.6** | **.8681** |
+| γ-EMA·c | 590.9 | .8453 |
+| γ·c (shipped) | 586.7 | .8434 |
+| table blend | 583.3 | .8366 |
+
+Findings: (1) **shape is essential** — flat ᾱ gives up 2–4 pt hit vs any
+confidence-shaped prior. (2) **Level calibration hurts**: raw draft
+confidence beats γ·c at BOTH temperatures (+1.5%/+2.2pt at T=0,
++3.6%/+2.5pt at T=0.7). Mechanism consistent with the prefix-acceptance
+bias: ᾱ counts everything after the first miss as rejected, so the
+calibration target is biased low, γ drags α̂ down, and P(k) products
+under-allocate depth; raw c(j) is the less-biased per-token estimate.
+(3) **Offline oracle adds nothing**: the fitted table has strong entropy
+structure (rank-1 coverage 98%→11% across the 8 entropy bins) yet blending
+it in is ≤ shipped at both temps — the draft's confidence already carries
+the entropy signal online, for free. (4) **B=16 confirmation pair (same lane, back-to-back)**: γ·c 1096.5
+(.8551) — reproduces the grid's 1099.8 — vs raw-c **1119.3 (.8794)**:
++2.1% tok/s, +2.4 pt hit. Raw-c wins all four cells (two batch sizes ×
+two temperatures) → **SSD_ALLOC_PRIOR default flipped to rawc**. The
+grid's flash+intra rows above were measured under γ·c and are therefore
+conservative relative to the shipped default (γ·c stays available for A/B).
+
 ## ★ FINAL REPORTABLE GRID (2026-11-02..04, 131k-token instrument: 512
 ## prompts interleaved across 4 datasets × 256 tok; dual static baselines
 ## per the baseline rule; user decision: 14B)

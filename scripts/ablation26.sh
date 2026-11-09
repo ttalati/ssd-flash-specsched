@@ -47,3 +47,11 @@ run abl_gammaema_t7 "SSD_ALLOC_PRIOR=gamma_ema"                          --temp 
 run abl_table_t7    "SSD_CDF_TABLE=$HOME/ssd/bench/rankcdf_qwen14.pt"    --temp 0.7
 
 echo "$(date +%s) ABL ALLDONE" >> "$ST"
+
+# Confirmation pair that decided the default flip to rawc (run 2026-11-09 as
+# an inline chain, logged here for reproducibility): same CELL but --b 16,
+# SSD_MASTER_PORT=1489 —
+#   abl16_gamma: (no env)              -> 1096.5 tok/s, hit .8551
+#   abl16_rawc:  SSD_ALLOC_PRIOR=rawc  -> 1119.3 tok/s, hit .8794
+# Decider at temperature:  abl_rawc_t7: SSD_ALLOC_PRIOR=rawc --temp 0.7
+#   -> 607.6 tok/s, hit .8681 (beats gamma 586.7, gamma_ema 590.9, table 583.3)

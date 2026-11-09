@@ -124,6 +124,31 @@ FLAT (650.4/651.9/652.2 at 6/8/10): no sensitive knob.
   floor (keep K+1 rows/request, redistribute surplus) restores it; flat /
   flat_cal / log+floor all land within 0.6%.
 
+### 3.3 Estimator ablation (#26): what should α̂(j) be?
+Five priors for the per-position acceptance estimate, measured at the
+allocator showcase cell (flash+intra K=6 B=8, 131k instrument; full tables
+in RESULTS_QUICK ★ ESTIMATOR ABLATION). Three findings for the paper:
+1. **Shape is essential.** A flat per-request ᾱ (no per-position signal)
+   gives up 2–4 pt hit vs any draft-confidence-shaped prior.
+2. **Level calibration is harmful.** Raw clipped draft confidence c(j)
+   beats the shipped γ·c (γ = ᾱ/c̄) at BOTH temperatures: 752.7 vs 741.3
+   tok/s (+2.2 pt hit) greedy, 607.6 vs 586.7 (+2.5 pt) at T=0.7.
+   Explanation: ᾱ is a prefix-acceptance rate — everything after the first
+   miss counts as rejected — so the calibration target is biased low and
+   γ·c under-allocates depth. The uncalibrated per-token confidence is the
+   less-biased estimate of per-token acceptance.
+3. **An offline oracle adds nothing.** An entropy-binned rank-CDF table
+   fitted on 39,498 logged outcomes shows strong structure (rank-1
+   coverage falls 98%→11% across entropy bins) yet blending it into the
+   prior lands at or below shipped at both temperatures: the draft's own
+   confidence already carries the entropy signal, online and for free.
+   This kills the "you need offline acceptance modeling" objection.
+Default flipped to raw-c after a B=16 confirmation pair: γ·c 1096.5
+tok/s (.8551, reproducing the grid cell) vs raw-c 1119.3 (.8794) —
+four cells (B∈{8,16} × T∈{0, 0.7}), four raw-c wins. The grid's
+flash+intra rows were measured under γ·c, so they understate the
+shipped configuration.
+
 ## 4. Overlap economics (the draft-side budget)
 
 B=1 draft sections show the draft is the longer leg (busy ~16 ms vs idle

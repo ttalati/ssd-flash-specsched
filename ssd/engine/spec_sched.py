@@ -150,15 +150,19 @@ class SpecSchedAllocator:
         self.cold_start_alpha = cold_start_alpha
 
         # Estimator ablation (#26). SSD_ALLOC_PRIOR selects the per-depth
-        # acceptance prior: gamma (shipped: abar-calibrated live confidence),
-        # gamma_ema (calibrate against an EMA of mean confidence instead of
-        # this round's mean), abar (level only, depth-flat), rawc (shape only,
-        # uncalibrated). SSD_CDF_TABLE=<path.pt> loads an offline-fit
-        # {"table": [nbins, F], "edges": [nbins-1] | None} when the ctor got
-        # none; with edges present the blend bins entropy by fixed edges
-        # instead of the legacy batch-relative rule. SSD_LOG_RANKCDF=<path>
-        # accumulates (entropy-bin, rank-of-target-token) counts for fitting.
-        self._prior_mode = os.environ.get("SSD_ALLOC_PRIOR", "gamma")
+        # acceptance prior: rawc (SHIPPED default: uncalibrated clipped draft
+        # confidence — won the 4-way ablation at B=8 and B=16, T=0 and T=0.7;
+        # ᾱ is a prefix-acceptance rate, biased low, so γ-calibration
+        # under-allocates depth), gamma (γ=ᾱ/c̄-calibrated live confidence —
+        # the pre-ablation default, kept for A/B), gamma_ema (calibrate
+        # against an EMA of mean confidence instead of this round's mean),
+        # abar (level only, depth-flat). SSD_CDF_TABLE=<path.pt> loads an
+        # offline-fit {"table": [nbins, F], "edges": [nbins-1] | None} when
+        # the ctor got none; with edges present the blend bins entropy by
+        # fixed edges instead of the legacy batch-relative rule.
+        # SSD_LOG_RANKCDF=<path> accumulates (entropy-bin,
+        # rank-of-target-token) counts for fitting.
+        self._prior_mode = os.environ.get("SSD_ALLOC_PRIOR", "rawc")
         assert self._prior_mode in ("gamma", "gamma_ema", "abar", "rawc"), (
             f"SSD_ALLOC_PRIOR={self._prior_mode!r} unknown"
         )
@@ -196,6 +200,7 @@ class SpecSchedAllocator:
             self._rc_ent = torch.zeros(max_seqs, K + 1, device=device)
             self._rc_valid = torch.zeros(max_seqs, dtype=torch.bool, device=device)
             self._last_seq_slots = None
+            self._rc_calls = 0
             import atexit
 
             atexit.register(self._dump_rankcdf)
@@ -278,6 +283,11 @@ class SpecSchedAllocator:
         b = torch.bucketize(self._rc_ent[slots, k], self._rc_edges)
         idx = b * (self.f_max + 1) + rank
         self._rc_counts.view(-1).index_add_(0, idx, valid.float())
+        # The draft process is terminated (not exited) at engine shutdown, so
+        # atexit never fires there — persist periodically instead.
+        self._rc_calls += 1
+        if self._rc_calls % 500 == 0:
+            self._dump_rankcdf()
 
     def _dump_rankcdf(self):  # pragma: no cover - fit-pass side effect
         try:
