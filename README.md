@@ -68,6 +68,26 @@ the kernel gain grows with K (+25→+31%), and the full stack owns the
 **External baselines (same instrument):** 1.54× vLLM 0.32 autoregressive,
 3.53× vLLM draft-model speculative decoding.
 
+**The 2×2 factorial (allocator × kernels, B=8):** each contribution stands
+on its own and they are additive. The allocator on the authors' completely
+unmodified engine is a drop-in, pure-algorithm win:
+
+| B=8, tok/s (hit) | vanilla SSD | + intra allocator | allocator effect |
+|---|---|---|---|
+| K=4 (their best config) | 742.3 (.823) | 754.3 (.884) | +1.6%, +6.1 pt |
+| K=6 (their default) | 550.9 (.804) | **594.0 (.879)** | **+7.8%, +7.5 pt** |
+| + our kernels too | 930.6 / 719.9 | **941.1 / 752.7** | kernels: ~+25% in both contexts |
+
+<p align="center">
+  <img width="800" src="bench/figures/fig6_matched_budget_pareto.png" />
+</p>
+
+The full 12-cell matched-budget matrix (three systems × four budgets, one
+box) shows every system peaks at the same budget (K=4 F=3), the kernel
+gain grows with speculation depth (+25% → +31%), and the full stack owns
+the entire hit-rate/throughput Pareto frontier. The allocator's hit
+ceiling (.879–.884) is invariant to engine path, budget, and batch size.
+
 Also included: two upstream engine fixes found during the batch sweeps
 (scheduler admission thrash under deep queues — watermark guard; per-rank
 KV-pool sizing asymmetry under tensor parallelism — all-reduce(MIN)), both
