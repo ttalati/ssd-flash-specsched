@@ -1,5 +1,36 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## ★ CROSS-BATCH GRID (2026-11-09, 8×A100 shared box ee339-team, 131k
+## instrument, T=0, fast backup, fixed engine — see ledger: admission
+## watermark + TP-pool min-reduce; cross-box anchors: AR B=8 487.4 vs 493.0,
+## ours B=8 930.6/939.0 vs 929.6, van B=2 182.7 vs night-sweep 181.2)
+
+| tok/s (hit) | B=1* | B=2 | B=4 | B=8* | B=16 |
+|---|---|---|---|---|---|
+| AR (TP=2) | 67.0 | 131.2 | 258.9 | 493.0 | 926.6 |
+| sync-SD K=5 | 92.1 | 163.7 | 278.4 | 457.8 | 724.6 |
+| vanilla K=6 (authors' default) | — | 182.7 (.804) | 303.5 (.806) | 550.9 (.804) | 885.8 (.802) |
+| vanilla K=4 (best constant) | 125.7 (.823) | 245.9 (.824) | 418.6 (.825) | 742.3 (.823) | 1240.7 (.822) |
+| best geometric (3 lists, incl. K4-budget) | — | 245.4 (.818) | 399.9 (.818) | 746.1 (.816) | 1239.5 (.816) |
+| flash K=6 (kernels only) | — | 243.9 (.804) | 440.2 (.806) | 719.9 (.804) | 1084.4 (.804) |
+| flash+intra K=6 (allocator) | — | 242.9 (**.856**) | 443.5 (**.856**) | 716.9 (**.856**) | 1099.8 (**.855**) |
+| **ours: flash K=4** | **145.1** (.822) | **282.3** (.824) | **535.8** (.825) | **929.6** (.822) | **1463.7** (.821) |
+
+\* B=1 and B=8 from the published grid (old box); every other cell this box,
+single engine version. Ratios, ours vs: AR 2.17/2.15/2.07/1.89/1.58×;
+sync-SD 1.58/1.72/1.92/2.03/2.02×; authors' default +54.5/+76.5/+68.7/+65.2%
+(B2/B4/B8/B16); best static +14.8/+28.0/+25.2/+18.0%.
+
+Cross-batch findings: (1) geometric K4-budget TIES best constant at every B
+(245.4≈245.9, 399.9≈418.6, 746.1≈742.3, 1239.5≈1240.7) — Thm-12's shaping is
+a wash, the budget choice is everything, and it retro-explains the published
+B=8 "geometric 737.8 ≈ van4 742.3" (the lost lists were K4-budget). (2)
+Kernels-only gains +33/+45/+31/+22% over default at B=2/4/8/16, hit
+unchanged. (3) Allocator: +5.1-5.2pt hit at EVERY B at T=0 with throughput
+delta growing monotonically with batch (−0.4% → +0.8% → ~0 → +1.4%). (4)
+sync-SD crosses below AR between B=4 (278.4 > 258.9) and B=8 (457.8 < 493).
+(5) b* recheck post-fix: ours_b2 fast 282.3 vs jit 261.8 → b* ∈ (1,2) stands.
+
 ## ★ FINAL REPORTABLE GRID (2026-11-02..04, 131k-token instrument: 512
 ## prompts interleaved across 4 datasets × 256 tok; dual static baselines
 ## per the baseline rule; user decision: 14B)

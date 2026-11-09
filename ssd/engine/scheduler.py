@@ -1,3 +1,4 @@
+import os
 import time
 import torch
 from collections import deque
@@ -67,7 +68,36 @@ class Scheduler:
         scheduled_seqs = []
         num_batched_tokens = 0 # within this round only 
         
-        while self.waiting: 
+        while self.waiting:
+
+            # Admission watermark (fix, 2026-11-08): keep upstream's bulk
+            # upfront admission (a per-slot cap costs the async pipeline ~19%
+            # at B=8: each completion then forces a 1-seq prefill round that
+            # interrupts speculation), but STOP admitting before either KV
+            # pool saturates. Saturation is the thrash trigger: with a deep
+            # waiting queue (512-prompt instrument) every block-boundary
+            # append then preempts a tail seq whose full re-prefill refills
+            # the pool — measured as AR B=2 59.2 vs 130.5 tok/s (~13M
+            # re-prefilled tokens). The reserve covers many rounds of growth
+            # for the max_num_seqs actively-decoding sequences; freed blocks
+            # from completions re-open admission naturally. Upstream behavior
+            # is available for A/B via SSD_GREEDY_ADMIT=1.
+            if os.environ.get("SSD_GREEDY_ADMIT", "0") != "1":
+                reserve_t = max(
+                    2 * self.max_num_seqs,
+                    len(self.block_manager.blocks) // 16,
+                )
+                low = len(self.block_manager.free_block_ids) < reserve_t
+                if not low and self.speculate:
+                    reserve_d = max(
+                        2 * self.max_num_seqs,
+                        len(self.draft_block_manager.blocks) // 16,
+                    )
+                    low = (
+                        len(self.draft_block_manager.free_block_ids) < reserve_d
+                    )
+                if low:
+                    break
 
             seq = self.waiting[0]
 

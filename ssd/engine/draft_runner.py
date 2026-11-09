@@ -674,6 +674,11 @@ class DraftRunner(ModelRunner):
             # just-received feedback; update_acceptance masks invalid rows
             # (k_acc < 0) internally instead.
             self.spec_sched.update_acceptance(cache_keys[:, 0], cache_keys[:, 1])
+            if getattr(self.spec_sched, "_log_rankcdf", None):
+                # Rank-CDF fit pass (#26): keys are (seq, k*, t*) triples.
+                self.spec_sched.log_rank_outcome(
+                    cache_keys[:, 0], cache_keys[:, 1], cache_keys[:, 2]
+                )
 
         target_recovery_activations = torch.zeros(
             B, 3 * self.config.d_model_target, dtype=self.hf_config.torch_dtype, device=self.device

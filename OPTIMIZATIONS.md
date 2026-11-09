@@ -17,6 +17,22 @@ section is assembled from this file. Measurement context unless noted:
 Legend: origin B# = the project blueprint, D# = audit correction
 (AUDIT_AND_DEVIATIONS.md), I = found during implementation.
 
+## 2026-11-09: cross-batch finals + three engine bugs (8×A100 shared box)
+
+| item | evidence | verdict / fix |
+|---|---|---|
+| **Scheduler admission thrash (upstream, initial commit)** | AR B=2 on the 131k instrument: 59.2 tok/s vs 130.5 healthy (256-prompt probe); ~13M re-prefilled tokens inferred from prefill-rate × unaccounted wall time; deep-queue (512-prompt) × low-b trigger | **Admission watermark**: keep bulk upfront admission, stop when either KV pool's free blocks < max(2·max_num_seqs, pool/16). Validated neutral on healthy cells (ours B=8 930.6 vs published 929.6; AR B=2 fixed to 131.2). First attempt (slot cap = admit only b) REJECTED: −19% on async B=8 (756.6) from per-completion prefill interruptions — greedy 939.0, watermark 930.6. SSD_GREEDY_ADMIT=1 keeps upstream behavior for A/B |
+| **TP KV-pool asymmetry → IMA (upstream)** | rank-1 NCCL watchdog IMA ~40-50 seqs in (van4 B=16, ours B=4); SSD_VERIFY_DEBUG pre-replay asserts caught "block id 526 >= num_blocks 519": each TP rank probes its own free memory, scheduler hands out rank-0-sized ids; triggered on shared box by neighbor VRAM at probe time | **all_reduce(MIN) of num_kvcache_blocks over the TP group** in allocate_kv_cache. Validated: crashing cell completes 512/512, ~23k replays, zero asserts. SSD_VERIFY_DEBUG=1 keeps the pre-replay input validation for future hunts |
+| **Geometric baseline calibration** | re-derived documented lists: K6-budget geo = 577-583 at B=8 (below lost originals' 737.8); K4-budget list [6,4,2,2,1] ties best constant at EVERY B (245.4/399.9/746.1/1239.5 vs 245.9/418.6/742.3/1240.7) | "best Thm-12 geometric" = max over 3 documented lists; finding: geometric SHAPING is a wash, the static baseline's strength is entirely the budget (K) choice — which is what SpecSched++ picks online. Retro-explains published 737.8 ≈ van4 742.3 |
+| **Cross-batch grid completed** (see bench/RESULTS_QUICK.md ★ CROSS-BATCH GRID) | ours 282.3/535.8/1463.7 at B=2/4/16 (hit .82) | ours 2.15/2.07/1.58× AR, +14.8/+28.0/+18.0% over best static; kernels-only +33/+45/+22% over default; intra +5.1-5.2pt hit at every B with throughput delta growing with batch (−0.4%→+0.8%→+1.4%); sync-SD crosses below AR between B=4 and B=8; b* ∈ (1,2) re-confirmed post-fix (fast 282.3 vs jit 261.8 at B=2) |
+| **SSD_MASTER_PORT env** | two engines on one box collided on hardcoded rendezvous port 1223 (EADDRINUSE) | port overridable; parallel bench lanes enabled |
+
+Box hygiene notes: per-cell cleanup now kills only pids whose cmdline contains
+bench.py (shared-account neighbor jobs were being killed by the old
+all-pids-on-GPU loop); GPU ownership split documented in ~/GPU_CLAIMS.md on
+the box (ours: 4,5,6). B=4 AR/SD/van cells ran pre-watermark but validated
+healthy (per-seq rate ✓); all other new cells on the final engine.
+
 ## Implemented & measured
 
 | # | Optimization | Origin | Measured impact | Where it scales |

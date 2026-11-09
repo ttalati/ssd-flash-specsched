@@ -149,6 +149,26 @@ class SpecSchedAllocator:
         self.cdf_blend = cdf_blend
         self.cold_start_alpha = cold_start_alpha
 
+        # Estimator ablation (#26). SSD_ALLOC_PRIOR selects the per-depth
+        # acceptance prior: gamma (shipped: abar-calibrated live confidence),
+        # gamma_ema (calibrate against an EMA of mean confidence instead of
+        # this round's mean), abar (level only, depth-flat), rawc (shape only,
+        # uncalibrated). SSD_CDF_TABLE=<path.pt> loads an offline-fit
+        # {"table": [nbins, F], "edges": [nbins-1] | None} when the ctor got
+        # none; with edges present the blend bins entropy by fixed edges
+        # instead of the legacy batch-relative rule. SSD_LOG_RANKCDF=<path>
+        # accumulates (entropy-bin, rank-of-target-token) counts for fitting.
+        self._prior_mode = os.environ.get("SSD_ALLOC_PRIOR", "gamma")
+        assert self._prior_mode in ("gamma", "gamma_ema", "abar", "rawc"), (
+            f"SSD_ALLOC_PRIOR={self._prior_mode!r} unknown"
+        )
+        self.cdf_edges = None
+        if cdf_table is None and os.environ.get("SSD_CDF_TABLE"):
+            _blob = torch.load(os.environ["SSD_CDF_TABLE"], map_location="cpu")
+            cdf_table = _blob["table"].float()
+            if _blob.get("edges") is not None:
+                self.cdf_edges = _blob["edges"].float().to(device)
+
         if cdf_table is not None:
             # [num_entropy_bins, F_max] empirical rank-CDF. DEVIATION D9: project
             # isotonically so increments are non-increasing in F — concavity of
@@ -161,6 +181,24 @@ class SpecSchedAllocator:
         self._ema_num = torch.full((max_seqs,), cold_start_alpha, device=device)
         self._ema_den = torch.ones(max_seqs, device=device)
         self._rounds = torch.zeros(max_seqs, dtype=torch.int64, device=device)
+        # gamma_ema state: EMA of per-round mean draft confidence (0 = unseeded).
+        self._ema_cbar = torch.zeros(max_seqs, device=device)
+        # Rank-CDF logging state (fit pass only; ~zero cost when disabled).
+        self._log_rankcdf = os.environ.get("SSD_LOG_RANKCDF")
+        if self._log_rankcdf:
+            self._rc_edges = torch.tensor(
+                [0.1, 0.25, 0.5, 1.0, 1.75, 3.0, 5.0], device=device
+            )  # 8 bins over per-position entropy (nats)
+            self._rc_counts = torch.zeros(8, self.f_max + 1, device=device)
+            self._rc_cand = torch.zeros(
+                max_seqs, K + 1, self.f_max, dtype=torch.int64, device=device
+            )
+            self._rc_ent = torch.zeros(max_seqs, K + 1, device=device)
+            self._rc_valid = torch.zeros(max_seqs, dtype=torch.bool, device=device)
+            self._last_seq_slots = None
+            import atexit
+
+            atexit.register(self._dump_rankcdf)
 
     # ------------------------------------------------------------------ state
 
@@ -175,6 +213,9 @@ class SpecSchedAllocator:
         self._ema_num[slots] = self.cold_start_alpha
         self._ema_den[slots] = 1.0
         self._rounds[slots] = 0
+        self._ema_cbar[slots] = 0.0
+        if self._log_rankcdf:
+            self._rc_valid[slots] = False
 
     @torch.inference_mode()
     def update_acceptance(self, seq_ids: torch.Tensor, k_accepted: torch.Tensor):
@@ -211,6 +252,47 @@ class SpecSchedAllocator:
             ALPHA_CLIP_LO, ALPHA_CLIP_HI
         )
 
+    @torch.inference_mode()
+    def log_rank_outcome(
+        self,
+        seq_ids: torch.Tensor,
+        k_accepted: torch.Tensor,
+        rec_tokens: torch.Tensor,
+    ):
+        """Rank-CDF fit pass: score feedback (k*, t*) against the candidate
+        lists stashed by the round the feedback refers to. Sync-free: invalid
+        rows contribute weight 0 instead of being boolean-indexed out."""
+        if not self._log_rankcdf or self._last_seq_slots is None:
+            return
+        slots = seq_ids.long() % self.max_seqs
+        valid = (
+            (k_accepted >= 0) & (k_accepted <= self.K) & self._rc_valid[slots]
+        )
+        k = k_accepted.long().clamp(0, self.K)
+        cand = self._rc_cand[slots, k]  # [B, f_max] sorted candidate ids
+        hitpos = cand == rec_tokens.long().unsqueeze(1)
+        rank = hitpos.float().argmax(dim=1)
+        rank = torch.where(
+            hitpos.any(dim=1), rank, torch.full_like(rank, float(self.f_max))
+        ).long()  # f_max = target token outside the top-f_max list
+        b = torch.bucketize(self._rc_ent[slots, k], self._rc_edges)
+        idx = b * (self.f_max + 1) + rank
+        self._rc_counts.view(-1).index_add_(0, idx, valid.float())
+
+    def _dump_rankcdf(self):  # pragma: no cover - fit-pass side effect
+        try:
+            torch.save(
+                {
+                    "counts": self._rc_counts.cpu(),
+                    "edges": self._rc_edges.cpu(),
+                    "f_max": self.f_max,
+                },
+                self._log_rankcdf,
+            )
+            print(f"[spec_sched] rank-CDF counts saved to {self._log_rankcdf}")
+        except Exception as e:
+            print(f"[spec_sched] rank-CDF dump failed: {e}")
+
     # ------------------------------------------------------------ probability
 
     @torch.inference_mode()
@@ -237,6 +319,24 @@ class SpecSchedAllocator:
         """token_confidences: [B, K] draft probability of each sampled token."""
         abar = self.alpha_bar(seq_ids)  # [B]
         mean_c = token_confidences.mean(dim=1).clamp_min(1e-6)  # [B]
+        mode = self._prior_mode
+        if mode == "abar":  # level only: depth-flat prior
+            return (
+                abar.unsqueeze(1)
+                .expand_as(token_confidences)
+                .clamp(ALPHA_CLIP_LO, ALPHA_CLIP_HI)
+            )
+        if mode == "rawc":  # shape only: uncalibrated live confidence
+            return token_confidences.clamp(ALPHA_CLIP_LO, ALPHA_CLIP_HI)
+        if mode == "gamma_ema":
+            # Calibrate against a slow EMA of mean confidence, so a genuinely
+            # hard round lowers the predictions instead of being renormalized.
+            slots = seq_ids.long() % self.max_seqs
+            prev = self._ema_cbar[slots]
+            cbar = torch.where(prev > 0, 0.85 * prev + 0.15 * mean_c, mean_c)
+            self._ema_cbar[slots] = cbar
+            gamma = (abar / cbar.clamp_min(1e-6)).unsqueeze(1)
+            return (gamma * token_confidences).clamp(ALPHA_CLIP_LO, ALPHA_CLIP_HI)
         gamma = (abar / mean_c).unsqueeze(1)  # [B, 1]
         return (gamma * token_confidences).clamp(ALPHA_CLIP_LO, ALPHA_CLIP_HI)
 
@@ -291,6 +391,17 @@ class SpecSchedAllocator:
         live = torch.exp(topv - lse_masked)
         live = torch.nan_to_num(live, nan=0.0, posinf=0.0, neginf=0.0)
 
+        if self._log_rankcdf and self._last_seq_slots is not None:
+            # Stash this round's sorted candidates + per-position entropy;
+            # next round's feedback (k*, t*) is scored against this stash.
+            probs_l = torch.exp(logits.float() - lse)
+            ent_l = -(
+                probs_l * torch.where(probs_l > 0, probs_l.log(), probs_l)
+            ).sum(-1)
+            self._rc_cand[self._last_seq_slots] = cand_idx
+            self._rc_ent[self._last_seq_slots] = ent_l
+            self._rc_valid[self._last_seq_slots] = True
+
         if self.cdf_table is None:
             return live, cand_idx, token_conf
 
@@ -298,7 +409,11 @@ class SpecSchedAllocator:
         probs = torch.exp(logits - lse)
         ent = -(probs * torch.where(probs > 0, probs.log(), probs)).sum(-1)
         nbins = self.cdf_table.shape[0]
-        bins = (ent / (ent.max().clamp_min(1e-6)) * (nbins - 1)).long().clamp(0, nbins - 1)
+        if self.cdf_edges is not None:
+            # Offline-fit table carries its own fixed entropy edges (nats).
+            bins = torch.bucketize(ent, self.cdf_edges).clamp(0, nbins - 1)
+        else:
+            bins = (ent / (ent.max().clamp_min(1e-6)) * (nbins - 1)).long().clamp(0, nbins - 1)
         table_h = self.cdf_table[bins][..., : self.f_max]  # [B, K+1, f_max] CDF
         table_g = torch.diff(
             table_h, dim=-1, prepend=torch.zeros_like(table_h[..., :1])
@@ -328,6 +443,8 @@ class SpecSchedAllocator:
         B = glue_logits.shape[0]
         Kp1 = self.K + 1
 
+        if self._log_rankcdf:
+            self._last_seq_slots = seq_ids.long() % self.max_seqs
         g, fork_idx, conf = self.candidate_gains(glue_logits, returned_tokens)
         if token_confidences is None:
             token_confidences = conf  # same exp(s_logit - lse), computed once

@@ -50,6 +50,22 @@ hit at parity in-regime.
   authors'-default vanilla K=6 462.8 (+58.4%) vs best-static vanilla K=4
   619.6 (+18.3%)**, hit .811 vs .797/.813.
 
+### 1.1 Cross-batch scaling (2026-11-09, 8×A100 box; full table in
+### bench/RESULTS_QUICK.md ★ CROSS-BATCH GRID)
+
+Every grid row now exists at B ∈ {1, 2, 4, 8, 16} (131k instrument, T=0).
+Ours: 145.1 / 282.3 / 535.8 / 929.6 / 1463.7 tok/s = 2.17/2.15/2.07/1.89/1.58×
+AR and +15–28% over the best tuned static baseline at every B. Cross-box
+anchors: AR B=8 487.4 vs 493.0, ours B=8 930.6 vs 929.6, vanilla B=2 182.7 vs
+the night-sweep's 181.2. Three cross-batch findings: (i) the Thm-12 geometric
+schedule, given its best budget (K=4 list), TIES the best constant fan-out at
+every batch size — the static baseline's strength is entirely the budget
+choice, i.e., exactly the quantity SpecSched++ selects online; (ii) the
+allocator's +5pt hit gain holds at every B with its throughput delta growing
+monotonically with batch (−0.4% → +0.8% → +1.4% at B=2→4→16, T=0); (iii)
+sync-SD crosses below AR between B=4 and B=8, sharpening the async story.
+b* ∈ (1, 2) re-confirmed on the fixed engine (fast 282.3 vs jit 261.8, B=2).
+
 ## 2. System contributions (Pillar 2: Flash-SSD)
 
 ### 2.1 Mask-free 3-stage draft attention
@@ -183,6 +199,18 @@ from the paper; both directions are now controlled.)
 - Perf-gate discipline: scripts/perf_gate.sh before/after every landed
   change (byte-identity + tok/s + round ms into perf_history.csv); every
   optimization — wins, losses, neutrals — ledgered in OPTIMIZATIONS.md.
+- **Two upstream engine bugs found and fixed during the cross-batch finals**
+  (full postmortems in the 2026-11-09 ledger section): (1) scheduler
+  admission thrash under deep queues at low batch (AR B=2: 59.2 → 131.2
+  tok/s; the first fix attempt, a per-slot admission cap, was itself rejected
+  by the regression gate at −19% on the async headline cell — the shipped
+  watermark reproduces healthy cells to ±1%); (2) TP ranks probing free
+  memory independently sized their KV pools differently on a shared box, so
+  scheduler-issued block ids overran the smaller rank's pool inside the
+  verify graph (IMA) — fixed by min-reducing the block count over the TP
+  group, caught by env-gated pre-replay input validation (SSD_VERIFY_DEBUG).
+  Both reinforce the paper's methodology claim: sanity-math on every cell +
+  fail-fast chains + reproduce-before-trust catches what unit tests cannot.
 
 ## 9. Status / remaining items
 

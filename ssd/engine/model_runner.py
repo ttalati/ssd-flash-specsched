@@ -98,8 +98,10 @@ class ModelRunner:
         if self.verbose: print(f'INSIDE MODEL RUNNER INIT, DRAFT={is_draft}', flush=True)
         self.tp_pg = None 
 
-        if should_use_dist: 
-            default_port = 1223 
+        if should_use_dist:
+            # SSD_MASTER_PORT lets two engine instances share one box
+            # (e.g. parallel bench lanes); hardcoded 1223 collides (EADDRINUSE).
+            default_port = int(os.environ.get("SSD_MASTER_PORT", 1223))
             dist.init_process_group(
                 "nccl", f"tcp://localhost:{default_port}",
                 world_size=self.world_size,
@@ -483,6 +485,26 @@ class ModelRunner:
             assert usable_bytes > 0, "ERROR: Not enough memory for draft KV cache after accounting for tree_cache for logits storage"
 
         config.num_kvcache_blocks = int(usable_bytes) // block_bytes
+
+        # Fix (2026-11-09): each TP rank probes ITS OWN free memory, so ranks
+        # can disagree on pool size (e.g. another process resident on one GPU
+        # of a shared box). The scheduler hands out ids from rank 0's count;
+        # an id >= a smaller rank's count reads past that rank's kv_cache
+        # tensor inside the verify graph (IMA on rank 1, caught by
+        # SSD_VERIFY_DEBUG: "block id 526 >= num_blocks 519"). All TP ranks
+        # must agree on the MIN.
+        if (
+            not self.is_draft
+            and dist.is_initialized()
+            and self.num_tp_gpus > 1
+            and self.tp_pg is not None
+        ):
+            _nb = torch.tensor(
+                [config.num_kvcache_blocks], dtype=torch.int64, device=self.device
+            )
+            dist.all_reduce(_nb, op=dist.ReduceOp.MIN, group=self.tp_pg)
+            config.num_kvcache_blocks = int(_nb.item())
+
         if self.verbose:
             print(f'KV CACHE ALLOCATION for {"TARGET" if not self.is_draft else "DRAFT"} model', flush=True)
             print(f' free={free/1e9:.2f}GB, util={config.gpu_memory_utilization:.2f}', flush=True)

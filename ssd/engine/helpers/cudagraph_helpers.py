@@ -59,6 +59,28 @@ def run_verify_cudagraph(model_runner, input_ids, positions, last_only, graph_va
     if block_tables is not None:
         graph_vars["block_tables"][:bs, :block_tables.size(1)] = block_tables
 
+    if os.environ.get("SSD_VERIFY_DEBUG", "0") == "1":
+        # IMA hunt (2026-11-09): validate every graph input before replay so
+        # the bad field names itself instead of crashing asynchronously.
+        print(f"[vdbg] verify orig_bs={orig_bs} bs={bs}", flush=True)
+        _nb = model_runner.config.num_kvcache_blocks
+        _bsz = model_runner.config.kvcache_block_size
+        _bt = graph_vars["block_tables"][:bs]
+        _cl = graph_vars["context_lens"][:bs]
+        _sm = graph_vars["slot_mapping"][:bs * k_plus_1]
+        assert int(_bt.max()) < _nb, (
+            f"VERIFY_DEBUG block id {int(_bt.max())} >= num_blocks {_nb}; "
+            f"orig_bs={orig_bs} bs={bs}")
+        assert int(_sm.max()) < _nb * _bsz, (
+            f"VERIFY_DEBUG slot {int(_sm.max())} >= pool {_nb * _bsz}; "
+            f"orig_bs={orig_bs} bs={bs}")
+        assert int(_cl.min()) >= 0, (
+            f"VERIFY_DEBUG negative context_len {_cl.tolist()}")
+        _fit = (_cl + k_plus_1) <= _bt.size(1) * _bsz
+        assert bool(_fit.all()), (
+            f"VERIFY_DEBUG context_lens overflow block-table width "
+            f"{_bt.size(1)}: cl={_cl.tolist()} orig_bs={orig_bs} bs={bs}")
+
     _pt = os.environ.get("SSD_PROFILE_TARGET", "0") == "1"
     if _pt:
         torch.cuda.synchronize()
