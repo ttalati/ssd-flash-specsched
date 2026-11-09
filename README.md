@@ -47,19 +47,23 @@ the when-it-pays analysis. See `WRITEUP.md` §6.
 | Autoregressive | 67.0 | 131.2 | 258.9 | 493.0 | 926.6 |
 | Authors' default (K=6) | — | 182.7 | 303.5 | 550.9 | 885.8 |
 | Best static baseline | 125.7 | 245.9 | 418.6 | 746.1 | 1240.7 |
-| **Ours** | **145.1** | **282.3** | **535.8** | **929.6** | **1463.7** |
+| **Ours (full stack)** | **144.6** | **284.7** | **531.1** | **941.1** | **1486.2** |
 
-= **2.17 / 2.15 / 2.07 / 1.89 / 1.58× autoregressive** and +15–28% over the
+= **2.16 / 2.17 / 2.05 / 1.91 / 1.60× autoregressive** and +15–27% over the
 best tuned static baseline at every batch size. Every showcase table
 carries two static baselines: the best constant fan-out AND the paper's
 own Theorem-12 geometric optimum (which, given its best budget, only ever
 ties the constant — the budget choice is the whole game, and that is the
 quantity SpecSched++ picks online).
 
-**Qwen3-32B (TP=4 + draft GPU), the paper's original target:** ours 778.4
-tok/s at B=8 = **1.97× AR, +44.3% over the authors' default**; 2.28× AR at
-B=1. The allocator's hit-rate edge grows with model scale (+5.1 pt at 14B,
-+8.2 pt at 32B at matched K) while the kernel edge concentrates at batch.
+**Qwen3-32B (TP=4 + draft GPU), the paper's original target:** ours 793.1
+tok/s at B=8 = **2.01× AR, +47.0% over the authors' default**; 2.28× AR at
+B=1. The allocator's hit-rate edge grows with model scale (+6.2 pt at 14B,
++6.6 pt at 32B at the headline budget) while the kernel edge concentrates
+at batch. "Ours" = kernels + intra allocator at K=4 (the full stack): the
+12-cell matched-budget matrix shows every system peaks at the same budget,
+the kernel gain grows with K (+25→+31%), and the full stack owns the
+(hit rate, throughput) Pareto frontier.
 
 **External baselines (same instrument):** 1.54× vLLM 0.32 autoregressive,
 3.53× vLLM draft-model speculative decoding.
@@ -123,11 +127,12 @@ python -O bench.py --qwen --size 14 --gpus 2 --b 8 --numseqs 128 --output_len 25
 # Vanilla SSD (authors' algorithm) — +1 draft GPU
 python -O bench.py --qwen --size 14 --gpus 3 --spec --async --k 6 --f 3 --backup fast --b 8 --numseqs 128 --output_len 256 --all
 
-# Ours: Flash-SSD kernels at the best budget
-python -O bench.py --qwen --size 14 --gpus 3 --spec --async --k 4 --f 3 --backup fast --flash-ssd --b 8 --numseqs 128 --output_len 256 --all
+# Ours (full stack): Flash-SSD kernels + SpecSched++ intra allocator at the
+# best budget (raw-confidence acceptance prior ships by default)
+python -O bench.py --qwen --size 14 --gpus 3 --spec --async --k 4 --f 3 --backup fast --flash-ssd --dynamic-mode intra_seq --b 8 --numseqs 128 --output_len 256 --all
 
-# + SpecSched++ intra-request allocator (raw-confidence prior ships by default)
-python -O bench.py --qwen --size 14 --gpus 3 --spec --async --k 6 --f 3 --backup fast --flash-ssd --dynamic-mode intra_seq --b 8 --numseqs 128 --output_len 256 --all
+# Kernels-only ablation rung (no allocator)
+python -O bench.py --qwen --size 14 --gpus 3 --spec --async --k 4 --f 3 --backup fast --flash-ssd --b 8 --numseqs 128 --output_len 256 --all
 
 # Geometric static baseline (Thm 12) — fan-out list per depth
 python -O bench.py --qwen --size 14 --gpus 3 --spec --async --k 4 --backup fast --flh 6 4 2 2 1 --b 8 --numseqs 128 --output_len 256 --all

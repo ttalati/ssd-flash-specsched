@@ -33,20 +33,23 @@ fails empirically); sync-SD sits BELOW AR at batch 8 (batched verification
 kills synchronous speculation — the async story); allocator rows: +5.2pt
 hit at parity in-regime.
 
-**Row semantics — why "ours" is flash K=4, not flash+intra.** "Ours" is
-the best end-to-end configuration: the Flash-SSD kernels at the
-swept-best budget (K=4, F=3, fast backup). The allocator is deliberately
-not in that row: its lever is reallocating fan-out WITHIN a round's
-budget, and at K=4 F=3 the per-position floor leaves almost nothing to
-move (measured: its edge inverts, −1.9% at B=1 greedy). Its regime is
-K≥6 and T>0, where it appears as the flash+intra row and, with the raw-c
-prior, beats matched-K flash by +4.5% end-to-end at BOTH model scales
-(753 vs 720 at 14B; 736.8 vs 705.0 at 32B) on top of +5–8 pt hit. So the
-contribution split the paper should state: the kernels carry the
-throughput headline; the allocator carries hit rate and robustness — it
-recovers most of a mis-chosen budget's penalty (authors' default 550.9 →
-736.8-class at the same K) without any offline tuning, which is exactly
-the protection a deployment without our K-sweep would need.
+**Row semantics — "ours" = the FULL STACK (kernels + intra, K=4),
+promoted 2026-11-09.** Under the shipped raw-c prior, intra at the
+optimal budget is positive at both temperatures and both model scales:
+941.1 vs 930.6 at T=0 (+1.1%, hit .884 vs .822), 798.7 vs 788.7 at T=0.7
+(+1.3%, .869 vs .809), 793.1 vs 778.4 at 32B (+1.9%, .861 vs .795 —
+**2.01× AR, +47.0% vs the authors' default at the paper's model**);
+parity within noise at B<8 (−0.9..+0.8%). The earlier −1.9% K=4
+inversion that kept intra out of the headline was a γ-prior artifact.
+Updated full-stack batch row (14B, this box): 144.6/284.7/531.1/941.1/
+1486.2 = 2.16/2.17/2.05/1.91/1.60× AR, hit .883–.884 at every B. The
+kernels-only row stays as the ablation rung. Contribution split for the
+paper: kernels carry most of the throughput (+25–31% at matched budget,
+growing with K); the allocator adds +4.5–7 pt hit everywhere, converts
+to throughput in proportion to how misallocated the static grid is
+(+4.6% at K=6, +1–2% at the optimum, parity when over-provisioned — the
+proxy-objective finding, §3.2), and recovers most of a mis-chosen
+budget's penalty (550.9 → 752.7 at K=6) with zero offline tuning.
 
 - **External engines, same instrument** (128 prompts × 256 greedy, B=8):
   ours 855.9 vs **vLLM 0.32 AR 557.4 (1.54×)** vs vLLM draft-model SD 242.5
@@ -69,8 +72,10 @@ the protection a deployment without our K-sweep would need.
 ### bench/RESULTS_QUICK.md ★ CROSS-BATCH GRID)
 
 Every grid row now exists at B ∈ {1, 2, 4, 8, 16} (131k instrument, T=0).
-Ours: 145.1 / 282.3 / 535.8 / 929.6 / 1463.7 tok/s = 2.17/2.15/2.07/1.89/1.58×
-AR and +15–28% over the best tuned static baseline at every B. Cross-box
+Ours (full stack): 144.6 / 284.7 / 531.1 / 941.1 / 1486.2 tok/s =
+2.16/2.17/2.05/1.91/1.60× AR and +15–27% over the best tuned static
+baseline at every B, hit .883–.884 at every B (kernels-only rung:
+145.1/282.3/535.8/930.6/1463.7, hit ~.82). Cross-box
 anchors: AR B=8 487.4 vs 493.0, ours B=8 930.6 vs 929.6, vanilla B=2 182.7 vs
 the night-sweep's 181.2. Three cross-batch findings: (i) the Thm-12 geometric
 schedule, given its best budget (K=4 list), TIES the best constant fan-out at
@@ -84,10 +89,12 @@ b* ∈ (1, 2) re-confirmed on the fixed engine (fast 282.3 vs jit 261.8, B=2).
 ### 1.2 The paper's original model: Qwen3-32B (2026-11-09, TP=4 + draft on
 ### 5 GPUs; full table in bench/RESULTS_QUICK.md ★ 32B SAME-MODEL GRID)
 
-Same instrument, same engine, the paper's own target model. B=8: ours 778.4
-tok/s = **1.97× AR (394.2), +44.3% over the authors' default (539.6)**,
-+7.2% over best static (726.3). B=1: ours 115.0 = **2.28× AR (50.4)** —
-the regime where the paper stakes its 1.49× SSD/SD claim. Scale findings:
+Same instrument, same engine, the paper's own target model. B=8: ours
+(full stack, K=4) **793.1 tok/s = 2.01× AR (394.2), +47.0% over the
+authors' default (539.6)**, +9.2% over best static (726.3); kernels-only
+ablation rung 778.4 (1.97×). B=1: 115.0 = **2.28× AR (50.4)** — the
+regime where the paper stakes its 1.49× SSD/SD claim (B=1 measured
+kernels-only; the full stack is parity at B=1 at 14B). Scale findings:
 (i) the intra no-regression control closes as a WIN at matched K=6 —
 flash 705.0 (hit .771) → flash+intra 736.8 (.853), +4.5%/+8.2 pt, matching
 the 14B post-rawc shape (+4.6%); at K=6 the full stack recovers nearly the
@@ -158,6 +165,18 @@ FLAT (650.4/651.9/652.2 at 6/8/10): no sensitive knob.
   log objective's relative marginals, not level miscalibration); the hedging
   floor (keep K+1 rows/request, redistribute surplus) restores it; flat /
   flat_cal / log+floor all land within 0.6%.
+- **Matched-budget matrix (12 cells, one box, B=8 — fig6)**: every system
+  peaks at K=4 F=3 (the budget optimum is a model-pair property); kernel
+  gain grows with K (+25.4→+30.7%); the full stack owns the entire
+  (hit, throughput) Pareto frontier. Hillclimb with the allocator on:
+  F=4 −5.1% (hit .900, best recorded), K=5 −13.5%.
+- **Proxy-objective finding**: intra maximizes hit PROBABILITY, not
+  expected tokens — the marginal hits it buys sit on diffuse positions
+  whose chains accept fewer tokens, so its throughput edge scales with
+  how misallocated the static grid is (+4.6% at K=6, +1–2% at the
+  optimum, ~0 when over-provisioned, where only the proxy gap and ~1%
+  alloc overhead remain). Future lever: weight candidate gains by
+  E[tokens | hit] to convert the .900-hit headroom into throughput.
 
 **Status of the n-gram bypass (honesty note).** The ᾱ<0.25 per-request
 n-gram bypass (the paper suggests n-gram in one line; the trigger rule,

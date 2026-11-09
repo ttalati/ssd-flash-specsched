@@ -1,5 +1,60 @@
 # Results — 4× A100-SXM4-40GB (ee339), Qwen3-14B TP=2 + Qwen3-0.6B draft
 
+## ★ FULL-STACK PROMOTION + MATCHED-BUDGET MATRIX (2026-11-09, post-rawc;
+## all cells this box, 131k instrument, fail-fast chains)
+
+**HEADLINE CHANGE: "ours" = kernels + intra allocator at K=4 (full stack).**
+Under the shipped raw-c prior, intra at the optimal budget is positive at
+both temperatures and at both model scales; the old −1.9% K=4 inversion
+was a γ-prior artifact.
+
+Full-stack batch row (intra K=4 F=3, raw-c, this box; kernels-only anchor
+in parens):
+| B | 1 | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|---|
+| tok/s | 144.6 (145.1) | 284.7 (282.3) | 531.1 (535.8) | **941.1** (930.6) | **1486.2** (1463.7) |
+| hit | .883 (.822) | .884 (.824) | .884 (.825) | .884 (.822) | .883 (.821) |
+
+= 2.16/2.17/2.05/1.91/1.60× AR; +15.0/+15.8/+26.9/+26.1/+19.8% vs best
+static; hit pinned at .883–.884 at EVERY batch (allocator holds its
+ceiling regardless of B). T=0 throughput vs kernels-only: parity within
+noise below B=8 (−0.9..+0.8%), +1.1/+1.5% at B=8/16.
+
+Deciders for the promotion:
+- **T=0.7 pair (K=4 B=8)**: kernels 788.7 (.809) vs full stack **798.7
+  (.869)** — +1.3%, +6.1pt.
+- **32B (K=4 B=8, TP=4+draft)**: kernels 778.4 (.795) vs full stack
+  **793.1 (.861)** — +1.9%, +6.6pt → **2.01× AR, +47.0% vs authors'
+  default at the paper's model**. (32B B=1 remains quoted at the measured
+  kernels-only 115.0; full-stack B=1 at 32B not run — 14B says parity.)
+
+**MATCHED-BUDGET MATRIX (B=8, T=0, 12 cells, one box)** — tok/s (hit):
+| budget | vanilla SSD | + Flash kernels | + intra (full stack) |
+|---|---|---|---|
+| K=4 F=3 | 742.3* (.823) | 930.6 (.822) | **941.1 (.884)** |
+| K=4 F=4 | 726.3 (.855) | 909.1 (.855) | 893.6 (.900) |
+| K=5 F=3 | 633.1 (.812) | 819.6 (.811) | 814.5 (.880) |
+| K=6 F=3 | 550.9 (.804) | 719.9 (.804) | 752.7 (.878) |
+
+(*published cell; this-box anchors within 1%.) References: AR 493.0,
+sync-SD 457.8 — every cell beats both. Findings:
+1. **Kernel gain grows with K** at matched budget: +25.4/+25.2/+29.5/+30.7%
+   over vanilla at K4F3/K4F4/K5F3/K6F3 — the round-time story (fig4)
+   measured end-to-end. Vanilla and flash hit rates match at every budget
+   (same policy, speed-only change — losslessness visible in the data).
+2. **Every system peaks at K=4 F=3**: the optimal budget is a property of
+   the model pair, not the system; the allocator does not move it, it adds
+   +4.5–7pt hit at whatever budget you run.
+3. **Hillclimb with the allocator on**: F=4 −5.1% (hit .900, best ever),
+   K=5 −13.5% → K=4 F=3 + intra is the local optimum.
+4. **Hits are not all equal (proxy-objective finding)**: intra maximizes
+   hit probability, not expected tokens — the marginal hits it buys sit on
+   diffuse positions whose chains accept fewer tokens, so its throughput
+   edge scales with how MISallocated the static grid is (+4.6% at K=6,
+   +1.1% at K=4, ~0 when over-provisioned at F=4/K=5 where only the proxy
+   gap and ~1% alloc overhead remain). Future work: weight gains by
+   E[tokens | hit] to spend the .900-hit headroom on throughput.
+
 ## ★ 32B SAME-MODEL GRID (2026-11-09, the paper's original target:
 ## Qwen3-32B TP=4 + 0.6B draft on 5 GPUs of the 8×A100 box; 131k
 ## instrument, T=0, fast backup, same fixed engine; night32.sh chain,
