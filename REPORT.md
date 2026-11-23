@@ -1,4 +1,4 @@
-# Flash-SSD and SpecSched++: Online Budget Allocation and Mask-Free Kernels for Asynchronous Speculative Decoding
+# Flash-SSD and the dynamic scheduler: Online Budget Allocation and Mask-Free Kernels for Asynchronous Speculative Decoding
 
 ## Abstract
 
@@ -8,7 +8,7 @@ it leaves two quantities fixed that jointly determine its speedup: *where*
 the speculation budget is spent (a constant fan-out grid, identical for
 every request, position, and round) and *what a unit of budget costs* (a
 materialized tree-attention mask whose cost grows with speculation depth).
-We address both. **SpecSched++** allocates the fan-out grid online, per
+We address both. **the dynamic scheduler** allocates the fan-out grid online, per
 round, per request, and per position, by chaining the draft model's own
 per-token confidence into a stopping distribution and solving an exact
 concave top-k; it requires no offline tuning and, in a five-way ablation
@@ -85,7 +85,7 @@ at 32B batch-1 (verification hides the draft entirely), and the
 cross-request allocator level is parity-class, not a win.
 
 **Contributions.**
-- SpecSched++, an online fan-out allocator: a per-token acceptance model,
+- the Dynamic Speculation Scheduler, an online fan-out allocator: a per-token acceptance model,
   a telescoped stopping distribution, and an exact two-level top-k; plus a
   five-way ablation showing raw draft confidence beats calibrated and
   offline-fitted acceptance models at both temperatures (§3).
@@ -133,7 +133,7 @@ independently and the scheduler can issue block ids beyond the smallest
 rank's pool (fixed by an all-reduce MIN; previously an intermittent
 illegal-memory-access under a shared-GPU neighbor).
 
-## 3. SpecSched++: allocating the budget by an online probability model
+## 3. the dynamic scheduler: allocating the budget by an online probability model
 
 ### 3.1 Static allocation has no headroom in shape
 

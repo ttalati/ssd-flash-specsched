@@ -237,7 +237,7 @@ for i, (label, lo, hi) in enumerate(cells):
                  textcoords="offset points", ha="center", fontsize=7.5,
                  color=BLUE, fontweight="bold")
 axa.plot([], [], "o", ms=7, color=GRAY, label="Static fan-out (flash, K=6)")
-axa.plot([], [], "o", ms=7, color=BLUE, label="+ SpecSched++ intra")
+axa.plot([], [], "o", ms=7, color=BLUE, label="+ dynamic scheduler")
 axa.set_xticks(range(len(cells)))
 axa.set_xticklabels([c[0] for c in cells])
 axa.set_ylim(0.75, 0.89)

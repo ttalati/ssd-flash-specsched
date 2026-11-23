@@ -59,7 +59,7 @@ observation; methods novelty alone is not the contribution):
   exist — prefix, staircase, and diagonals become loop bounds and
   log-sum-exp merges.
 
-## Act 1 — the probability model (SpecSched++)
+## Act 1 — the probability model (the dynamic scheduler)
 
 Beat 1 · *Static allocation has no headroom in shape, only in level.*
 The Thm-12 geometric optimum, given its best budget, only ever TIES the
