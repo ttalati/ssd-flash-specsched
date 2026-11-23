@@ -168,7 +168,7 @@ deliberately distorts the draft's proposal distribution to raise hit
 rate. We run that mechanism exactly as the authors shipped it and sweep
 its parameter as one of our ablations: every setting we tried lost
 throughput on this model pair (\S\ref{sec:negative}), so we leave it at
-the authors' default. Draft-side sampling design beyond that one knob
+the authors' default, which applies no distortion. Draft-side sampling design beyond that one knob
 remains open (\S\ref{sec:future}).
 
 \textbf{Components, results, limitations.} The two components are
@@ -863,10 +863,15 @@ $\max(0, p-q)$ larger exactly there, so recovery samples land on cached
 candidates more often and hit rate rises (their Theorem~15). The price
 is the same coin's other face: the draft proposes its best tokens less
 often, so fewer tokens are accepted per round. The knob trades hit rate
-against acceptance length---and on this model pair the trade never pays:
-it loses in both directions of its knob, for both the baseline and our
-system, against a control run with the modification disabled
-($C{=}1$, unmodified draft sampling). Exactness is unaffected
+against acceptance length---and on this model pair the trade never pays
+because its buying side never materializes. At $T{=}0.7$ ($K{=}6$,
+$B{=}8$), $C \in \{0.25, 0.5, 0.75\}$ leaves our system's hit rate
+unmoved ($.84$--$.85$ vs.\ $.84$ plain) while throughput falls
+${\sim}16\%$ (\tps{563.0} to $470.1/468.7/465.8$); on the authors'
+unmodified engine the same knob costs \tps{486.6} $\to$ \tps{402.7} with
+hit rate \emph{dropping} to $.79$. Measured unprofitable in both
+directions, for both systems, against controls with the modification
+disabled. Exactness is unaffected
 throughout, since the accept/reject rule corrects any proposal
 distribution.
 \item \textbf{The cross-request scheduler level} (batch\_global):
