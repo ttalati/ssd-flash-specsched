@@ -115,16 +115,28 @@ answers it only with a \emph{static} geometric schedule whose parameters
 must be pre-fit per workload and whose power-law premise we find fails
 empirically.
 
-\textbf{Why naive fixes fail.} Each obvious fix is measurably
-insufficient. Tuning constants offline is workload- and model-dependent
-(we show the budget choice dominates all other static decisions). The
-theoretically optimal static schedule, at its best budget, only ever
-\emph{ties} the best constant: shaping a static allocation is a wash.
-Fitting an offline acceptance model from logged outcomes---the
-``principled'' approach---turns out to be redundant with a signal the
-draft already computes for free. And tree attention appears to need its
-mask, until one notices the mask's three regions are regular enough to
-become loop bounds.
+\textbf{Why na\"ive fixes fail.} There are four obvious responses, and
+each fails in a way we measure. (1)~\emph{Tune the constants offline}:
+sweep $K$ and $F$ once and hard-code the winners. The best constants
+change with the model pair, workload, and batch size---every deployment
+needs its own sweep---and the tuned grid is still uniform, spending the
+same budget on a token the draft is sure of and one it is guessing on.
+(2)~\emph{Use the paper's own theory}: its Theorem~12 derives the optimal
+\emph{static} allocation shape (more fan-out shallow, less deep). We run
+it, and at its best budget it only ever \emph{ties} the best constant
+grid: reshaping a static allocation buys nothing, and the budget size is
+the only static decision that matters. If allocation is to help, it must
+react per token, online. (3)~\emph{Fit a proper acceptance model
+offline}: log thousands of (confidence, accepted?) outcomes and fit a
+calibration table---the statistically principled approach. We built it,
+and it lost to reading the draft's own per-token confidence unprocessed,
+a number the forward pass already produces for free
+(\S\ref{sec:estimator}). (4)~On the systems side, branch attention
+looks irregular, so the obvious implementation materializes a boolean
+mask saying who may attend to whom. But the mask only ever has three
+regions---a solid prefix block, a staircase, and per-step diagonals---and
+each is regular enough to become a loop bound inside the kernel, so the
+mask never needs to exist.
 
 \textbf{What we do differently.} We make the allocation \emph{online}
 with zero tunable knobs, driven by a probability model whose inputs are
