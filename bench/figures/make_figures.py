@@ -373,3 +373,216 @@ ax.set_title("Component isolation: scheduler × kernels (Qwen3-14B, B=8, greedy)
 ax.annotate("bar labels: tok/s; inside: cache-hit rate",
             (0.0, -0.26), xycoords="axes fraction", fontsize=6.8, color=INK2)
 save(fig, "fig7_factorial")
+
+
+# ===================================================================
+# METHOD DIAGRAMS (fig8-fig11): no data; drawn from the system/paper
+# descriptions (WRITEUP.md, paper sec 2-4). Schematic, not to scale.
+# ===================================================================
+from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Rectangle
+from matplotlib.colors import ListedColormap
+
+def _box(ax, x, y, w, h, text, fc, ec=AXIS, fs=7.2, tc=INK, lw=0.9, bold=False):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.03",
+                                fc=fc, ec=ec, lw=lw))
+    ax.text(x + w/2, y + h/2, text, ha="center", va="center", fontsize=fs,
+            color=tc, fontweight="bold" if bold else "normal")
+
+def _arrow(ax, p0, p1, color=INK2, lw=1.1, style="-|>", ls="-"):
+    ax.add_patch(FancyArrowPatch(p0, p1, arrowstyle=style, color=color,
+                                 lw=lw, linestyle=ls, mutation_scale=9,
+                                 shrinkA=2, shrinkB=2))
+
+# ------------------------------------------------------------------- fig 8
+fig, ax = plt.subplots(figsize=(7.1, 3.0))
+ax.set_xlim(0, 10.15); ax.set_ylim(-0.4, 6.5); ax.axis("off")
+
+ax.text(0.12, 4.75, "Target GPUs\n(TP)", fontsize=7.8, fontweight="bold",
+        color=INK2, va="center", rotation=0)
+ax.text(0.12, 3.05, "Draft GPU", fontsize=7.8, fontweight="bold",
+        color=INK2, va="center")
+
+# round t
+_box(ax, 1.7, 4.2, 3.15, 1.1,
+     "Verify round $t$\n($K$ tokens/request, one batched pass)",
+     "#dce9f9", ec=BLUE, fs=6.7)
+_box(ax, 1.7, 2.5, 3.15, 1.1,
+     "Pre-speculate round $t{+}1$\ncover every $(k,\\ \\mathrm{bonus})$ outcome\n$\\rightarrow$ speculation cache",
+     "#d9f2e8", ec=AQUA, fs=6.6)
+# overlap brace
+ax.annotate("", xy=(4.85, 5.75), xytext=(1.7, 5.75),
+            arrowprops=dict(arrowstyle="<->", color=INK2, lw=0.9))
+ax.text(3.35, 6.05, "same wall-clock window: drafting is hidden behind verification",
+        ha="center", fontsize=6.8, color=INK2, style="italic")
+
+# outcome + cache lookup
+_box(ax, 5.0, 3.35, 2.0, 1.0,
+     "outcome $(k^{*},\\ \\mathrm{bonus}^{*})$\nin cache?", "#f4f3ee", ec=INK2, fs=7.0)
+_arrow(ax, (4.8, 4.75), (5.15, 4.35), color=INK2)
+
+# hit path
+_box(ax, 7.3, 4.2, 2.7, 1.1,
+     "HIT: verify round $t{+}1$ starts\nat once --- drafting cost $= 0$",
+     "#dce9f9", ec=BLUE_DARK, fs=6.7, lw=1.2)
+_arrow(ax, (7.0, 4.1), (7.3, 4.6), color=BLUE_DARK, lw=1.3)
+_box(ax, 7.3, 2.5, 2.7, 1.1,
+     "Pre-speculate round $t{+}2$\n(the cycle continues)", "#d9f2e8", ec=AQUA, fs=6.7)
+
+# miss path
+_box(ax, 4.6, 1.0, 5.45, 1.0,
+     "MISS: stall the whole batch while the draft re-speculates (jit),"
+     "\nor proceed on filler tokens that are mostly rejected (fast)",
+     "#fdeae2", ec=ORANGE, fs=6.6)
+_arrow(ax, (6.0, 3.35), (6.0, 2.0), color=ORANGE, lw=1.2)
+ax.text(6.18, 2.6, "miss", fontsize=6.8, color=ORANGE)
+ax.text(6.95, 4.95, "hit", fontsize=6.8, color=BLUE_DARK)
+
+ax.set_title("One SSD round: pre-speculation overlaps verification; only misses cost time",
+             fontsize=9.0)
+save(fig, "fig8_ssd_flow")
+
+# ------------------------------------------------------------------- fig 9
+K9, F9 = 4, 3   # small grid for the drawing: K=4 -> 5 stop positions, F=3
+fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.55))
+for a in axes:
+    a.set_xlim(-0.7, 6.4); a.set_ylim(-1.55, 5.6); a.axis("off"); a.set_aspect("equal")
+
+def _grid(a, x0, filled, fc, show_labels=False, ec=AXIS, cellw=0.95, ncols=F9):
+    # filled: dict {k: count of candidates covered at stop position k}
+    for k in range(K9 + 1):
+        for m in range(ncols):
+            x, y = x0 + m * cellw, (K9 - k) * cellw
+            on = m < filled.get(k, 0)
+            a.add_patch(Rectangle((x, y), cellw * .86, cellw * .86,
+                        fc=fc if on else "white", ec=ec, lw=0.7,
+                        alpha=1.0 if on else 1.0))
+    if show_labels:
+        for k in range(K9 + 1):
+            a.text(x0 - 0.32, (K9 - k) * cellw + 0.40, f"$k{{=}}{k}$",
+                   ha="right", va="center", fontsize=6.6, color=INK2)
+        a.text(x0 + 0.47 * cellw * ncols, -0.42,
+               "bonus candidates" + (" $1..F$" if ncols == F9 else " $1..f_{\\max}$"), ha="center",
+               fontsize=6.6, color=INK2)
+
+# (a) static
+_grid(axes[0], 1.6, {k: 3 for k in range(5)}, GRAY, show_labels=True)
+axes[0].set_title("(a) SSD: static grid\n$(K{+}1)\\times F$, same for every\nrequest, position, round", fontsize=7.6)
+axes[0].text(2.9, -1.25, "budget $=15$ branches", ha="center", fontsize=6.6, color=INK2)
+
+# (b) dynamic per-request
+_grid(axes[1], 1.1, {0: 1, 1: 2, 2: 3, 3: 5, 4: 4}, BLUE, show_labels=True, ncols=5)
+axes[1].set_title("(b) dynamic scheduler\nsame 15 branches, placed on the\nhighest-$G(k,m)$ outcomes (up to $f_{\\max}$)", fontsize=7.6)
+axes[1].text(2.9, -1.25, "re-decided every round, per request", ha="center",
+             fontsize=6.6, color=INK2)
+
+# (c) cross-request
+_grid(axes[2], 0.25, {0: 1, 1: 2, 2: 2, 3: 1, 4: 1}, BLUE_LIGHT, cellw=0.78)
+_grid(axes[2], 3.6, {0: 2, 1: 3, 2: 3, 3: 3, 4: 3}, BLUE_DARK, cellw=0.78)
+axes[2].text(1.25, 4.6, "request 1\n(confident)", ha="center", fontsize=6.6, color=INK2)
+axes[2].text(4.6, 4.6, "request 2\n(uncertain)", ha="center", fontsize=6.6, color=INK2)
+_arrow(axes[2], (2.6, 2.0), (3.5, 2.0), color=INK2, lw=1.2)
+axes[2].text(3.05, 2.35, "surplus\nslots", ha="center", fontsize=6.2, color=INK2)
+axes[2].set_title("(c) cross-request auction\n(opt-in): budget moves between\nthe $B$ requests of a batch", fontsize=7.6)
+axes[2].text(2.9, -1.25, "floor: $K{+}1$ covered positions each", ha="center",
+             fontsize=6.6, color=INK2)
+fig.suptitle("The speculation budget and who decides where it goes", fontsize=9.0,
+             fontweight="bold", y=1.04)
+save(fig, "fig9_budget_allocation")
+
+# ------------------------------------------------------------------ fig 10
+# worked example: c = (.95,.88,.60,.42), K=4
+import numpy as np
+c10 = np.array([.95, .88, .60, .42])
+P = np.empty(5)
+P[0] = 1 - c10[0]
+P[1] = c10[0] * (1 - c10[1])
+P[2] = c10[0] * c10[1] * (1 - c10[2])
+P[3] = c10[0] * c10[1] * c10[2] * (1 - c10[3])
+P[4] = c10.prod()
+g10 = np.array([.6, .3, .1])
+G10 = np.outer(P, g10)
+
+fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.5), width_ratios=[1.25, 1, 1])
+# panel 1: the chain
+a = axes[0]; a.set_xlim(0, 5.4); a.set_ylim(0, 4.6); a.axis("off")
+for j, cj in enumerate(c10):
+    _box(a, 0.3 + j * 1.25, 2.4, 0.95, 0.95, f"$t_{j+1}$", "#dce9f9", ec=BLUE, fs=8)
+    a.text(0.3 + j * 1.25 + 0.48, 1.95, f"{cj:.2f}", ha="center", fontsize=7.2,
+           color=BLUE_DARK, fontweight="bold")
+    if j: _arrow(a, (0.3 + j * 1.25 - 0.3, 2.88), (0.3 + j * 1.25, 2.88))
+a.text(2.6, 1.25, "$\\hat\\alpha(j) = c(j)$: the softmax probability the draft\n"
+                  "gave the token it itself proposed (free)",
+       ha="center", fontsize=6.8, color=INK2)
+a.set_title("1. read confidences off the chain", fontsize=7.8)
+# panel 2: stopping distribution
+a = axes[1]
+a.bar(range(5), P, color=[BLUE_LIGHT]*4 + [BLUE_DARK], width=0.62)
+for k, p in enumerate(P):
+    a.text(k, p + .012, f"{p:.2f}", ha="center", fontsize=6.4, color=INK2)
+a.set_xticks(range(5)); a.set_xticklabels([f"{k}" for k in range(5)], fontsize=6.6)
+a.set_xlabel("verification stops at $k$ (4 = all accepted)", fontsize=6.8)
+a.set_yticks([]); a.spines["left"].set_visible(False)
+a.set_title("2. chain them: $P(\\mathrm{stop}\\ k)$", fontsize=7.8)
+# panel 3: G heatmap + top-b
+a = axes[2]
+im = a.imshow(G10, cmap="Blues", vmin=0, vmax=G10.max() * 1.15, aspect="auto")
+b10 = 9
+thresh = np.sort(G10.ravel())[::-1][b10 - 1]
+for k in range(5):
+    for m in range(3):
+        if G10[k, m] >= thresh:
+            a.text(m, k, "x", ha="center", va="center", fontsize=7.5,
+                   color="white" if G10[k, m] > G10.max()*.5 else BLUE_DARK,
+                   fontweight="bold")
+a.set_xticks(range(3)); a.set_xticklabels(["$m{=}1$", "$m{=}2$", "$m{=}3$"], fontsize=6.6)
+a.set_yticks(range(5)); a.set_yticklabels([f"$k{{=}}{k}$" for k in range(5)], fontsize=6.6)
+a.set_title("3. $G = P \\cdot g$; cover top-$b$ ($\\times$)", fontsize=7.8)
+fig.suptitle("The scheduler's probability model, on a worked example ($K{=}4$, $F{=}3$, $b{=}9$)",
+             fontsize=9.0, fontweight="bold", y=1.06)
+fig.tight_layout()
+save(fig, "fig10_prob_model")
+
+# ------------------------------------------------------------------ fig 11
+fig, (al, ar) = plt.subplots(1, 2, figsize=(7.2, 3.4), width_ratios=[1.15, 1])
+# left: the vanilla mask (schematic: 6 branch rows; prefix 7 | glue 6 | scratch 6)
+Lp, Wg, Ws, Rr = 7, 6, 6, 6
+M = np.zeros((Rr, Lp + Wg + Ws))
+M[:, :Lp] = 1                                  # prefix block
+forks = [1, 1, 2, 3, 4, 5]                     # staircase: col <= fork
+for i, f in enumerate(forks):
+    M[i, Lp:Lp + f] = 2
+for i in range(Rr):                            # per-step diagonal (own slot)
+    M[i, Lp + Wg + i] = 3
+cmap = ListedColormap(["#ffffff", BLUE_LIGHT, "#c9b8e8", AQUA])
+al.imshow(M, cmap=cmap, aspect="auto", vmin=0, vmax=3)
+al.set_xticks([]); al.set_yticks([])
+for spine in al.spines.values(): spine.set_color(AXIS)
+al.axvline(Lp - 0.5, color=INK2, lw=0.8); al.axvline(Lp + Wg - 0.5, color=INK2, lw=0.8)
+al.text(Lp/2 - .5, -0.9, "prefix block\n(all ones)", ha="center", fontsize=6.6, color=BLUE_DARK)
+al.text(Lp + Wg/2 - .5, -0.9, "glue staircase\n(col $\\leqq$ fork)", ha="center", fontsize=6.6, color="#6a4fa3")
+al.text(Lp + Wg + Ws/2 - .5, -0.9, "per-step diagonals\n(own slots)", ha="center", fontsize=6.6, color=AQUA)
+al.set_ylabel("branch rows ($R$)", fontsize=7)
+al.set_xlabel("keys: prefix $L$  |  scratch (up to $RK$) --- rebuilt and read EVERY step",
+              fontsize=6.8)
+al.set_title("Vanilla: one dense masked attention\n$\\Theta(KR(L{+}RK))$ mask bytes per round (grows with $K$)",
+             fontsize=7.8, pad=30)
+# right: the three stages
+ar.set_xlim(0, 10); ar.set_ylim(0, 10); ar.axis("off")
+_box(ar, 0.4, 7.1, 9.2, 2.3,
+     "Stage 1 --- shared prefix (frozen this round)\nALL branch queries, dense, NO mask\nplanned once per ROUND, reused by all $K$ steps",
+     "#dce9f9", ec=BLUE, fs=6.9)
+_box(ar, 0.4, 4.4, 4.4, 2.1,
+     "Stage 2 --- glue\nloop bound:\ncol $\\leqq$ parent fork", "#e9e2f6", ec="#6a4fa3", fs=6.9)
+_box(ar, 5.2, 4.4, 4.4, 2.1,
+     "Stage 3 --- tree decode\n($\\times K$ steps)\nown slots $0..t$", "#d9f2e8", ec=AQUA, fs=6.9)
+_box(ar, 2.0, 1.1, 6.0, 1.9,
+     "exact log-sum-exp merge of partials\n$(O, L)$ --- same algebra as FlashAttention",
+     "#f4f3ee", ec=INK2, fs=6.9)
+_arrow(ar, (5.0, 7.1), (5.0, 6.6), color=INK2)
+_arrow(ar, (2.6, 4.4), (4.0, 3.0), color=INK2)
+_arrow(ar, (7.4, 4.4), (6.0, 3.0), color=INK2)
+ar.text(5.0, 0.35, "mask bytes: ZERO --- invalid pairs are never computed",
+        ha="center", fontsize=7.0, color=INK, fontweight="bold")
+ar.set_title("Flash-SSD: the mask's structure\nbecomes loop bounds + merges", fontsize=7.8, pad=30)
+fig.tight_layout()
+save(fig, "fig11_mask_vs_stages")

@@ -236,7 +236,7 @@ decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
 
 \subsection{The SSD system}
 
-A round proceeds as follows. The target verifies the draft's $K$
+A round proceeds as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
 speculated tokens for each request in one batched forward pass.
 Verification is prefix-structured: it stops at the first rejected token,
 having accepted $k \in \{0..K\}$ tokens, and emits one \emph{bonus} token
@@ -251,6 +251,19 @@ prefix, a ``glue'' pass that attends each branch's parent chain up to its
 fork point, and $K$ tree-decode steps that extend every branch by one
 token. A covered outcome is a hit (free drafting); a miss falls back to a
 \emph{backup}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{fig8_ssd_flow.pdf}
+\caption{One SSD round. While the target verifies round $t$'s $K$ draft
+tokens, the draft GPU pre-speculates a continuation for every way the
+round could end---every (accepted count $k$, bonus token) pair it can
+afford to cover. If verification lands on a covered outcome (a hit), the
+next round's draft tokens already exist and drafting costs no wall-clock
+time; only on a miss does the system pay, by stalling (jit backup) or by
+spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
+\label{fig:flow}
+\end{figure*}
 
 \subsection{Backup policies and the critical batch}
 \label{sec:backup}
@@ -349,7 +362,37 @@ where $g(k, m)$ is the draft's probability that the bonus token equals
 candidate $m$, after masking out the one token it cannot be---the
 speculated token that was just rejected (had the target wanted it, it
 would have been accepted)---and renormalizing. The scheduler then simply
-covers the $b$ highest-scoring slots.
+covers the $b$ highest-scoring slots. Figure~\ref{fig:alloc} contrasts
+this placement with the static grid, and Figure~\ref{fig:model} walks
+the whole model on a numeric example.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{fig9_budget_allocation.pdf}
+\caption{The speculation budget and the three allocation scopes. (a) SSD
+spends a constant $(K{+}1)\times F$ grid---$K$ = speculation depth, $F$ =
+per-position fan-out; here $15$ branches---identically for every request
+and round, and each of the $B$ requests in a batch gets this grid. (b)
+The dynamic speculation scheduler re-places the same budget every round
+on the outcomes with the highest hit probability $G(k,m)$, up to
+$f_{\max}$ per position. (c) The opt-in cross-request auction
+additionally moves surplus slots between the requests of a batch, with
+every request floored at $K{+}1$ covered positions.}
+\label{fig:alloc}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig10_prob_model.pdf}
+\caption{The scheduler's probability model on a worked example. (1) The
+draft's confidence in each token it proposed is read off its own softmax.
+(2) Chaining the confidences gives the probability that verification
+stops at each position $k$. (3) Multiplying by the bonus-candidate
+probabilities $g$ scores every (position, candidate) cell, and the
+scheduler covers the $b$ best. Here high confidence early in the chain
+makes deep outcomes likely, so the budget concentrates at $k \ge 2$.}
+\label{fig:model}
+\end{figure*}
 
 \textbf{Why top-$k$ placement is optimal.} Verification ends at exactly
 one outcome, so outcomes are mutually exclusive, and the hit probability
@@ -364,7 +407,8 @@ enumeration in unit tests. The one structural constant, the per-position
 cap $f_{\max}$, measures flat ($650.4/651.9/652.2$ tok/s at
 $f_{\max}{=}6/8/10$), supporting the no-pretuning claim.
 
-Two further levels exist. A cross-request auction (``batch\_global'')
+Two further levels exist. A cross-request auction (``batch\_global'',
+Figure~\ref{fig:alloc}c)
 moves surplus slots between requests under a per-request floor of $K{+}1$
 covered positions; it is provably optimal for its objective (unit-tested
 against exhaustive search) and ships opt-in (\S\ref{sec:negative}). A
@@ -497,7 +541,8 @@ mask with three regions: a shared-prefix block (all ones), a
 ``staircase'' for the glue pass (each branch row attends its parent chain
 up to its fork position, constant within a branch and stepping across
 branches), and repeating per-step identity diagonals for tree decode
-(each branch attends only its own new slots). Building and reading this
+(each branch attends only its own new slots; Figure~\ref{fig:masks},
+left). Building and reading this
 mask dominates draft rounds and grows with depth: $24.2 / 50.5 /
 69.9$\,ms at $K = 4 / 8 / 10$ (Figure~\ref{fig:rounds}). Deep speculation
 is thus penalized by the engine itself, independent of whether it would
@@ -516,7 +561,21 @@ flat.}
 \subsection{The approach: three mask-free stages}
 
 The mask's regions are regular enough to never exist; their structure
-becomes loop bounds and merges.
+becomes loop bounds and merges (Figure~\ref{fig:masks}, right).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{fig11_mask_vs_stages.pdf}
+\caption{Why the mask never needs to exist. Left: vanilla SSD
+materializes one boolean mask per step whose three regions are a solid
+prefix block, a glue staircase, and per-step diagonals; building and
+reading it is pure memory traffic in a bandwidth-bound pass, and its area
+grows with $K$. Right: Flash-SSD serves the frozen prefix once per round
+with no mask (stage 1, all branch queries), expresses the staircase and
+diagonals as loop bounds inside the kernels (stages 2--3), and recombines
+the partial results exactly with the FlashAttention log-sum-exp merge.}
+\label{fig:masks}
+\end{figure*}
 
 \textbf{Stage 1 (prefix).} Every query legally sees the whole verified
 prefix, so this region needs no mask at all---what it needs is the right
