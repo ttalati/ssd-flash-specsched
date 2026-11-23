@@ -129,14 +129,21 @@ the only static decision that matters. If allocation is to help, it must
 react per token, online. (3)~\emph{Fit a proper acceptance model
 offline}: log thousands of (confidence, accepted?) outcomes and fit a
 calibration table---the statistically principled approach. We built it,
-and it lost to reading the draft's own per-token confidence unprocessed,
-a number the forward pass already produces for free
-(\S\ref{sec:estimator}). (4)~On the systems side, branch attention
-looks irregular, so the obvious implementation materializes a boolean
-mask saying who may attend to whom. But the mask only ever has three
-regions---a solid prefix block, a staircase, and per-step diagonals---and
-each is regular enough to become a loop bound inside the kernel, so the
-mask never needs to exist.
+and it lost to a number the draft already computes on every token: to
+propose a token at all, the draft's forward pass computes a softmax over
+the vocabulary, and the probability it assigned to the token it picked is
+its \emph{confidence} in that token. Using that probability as-is, with
+no calibration at all, beat every fitted alternative
+(\S\ref{sec:estimator}). (4)~The mask, finally, is a kernel problem, not
+an algorithmic one. Branch attention looks irregular---which token may
+attend to which depends on the tree---so the obvious implementation
+materializes a boolean mask saying who may attend to whom, and pays to
+build it and read it inside a draft pass that is
+memory-bandwidth-bound: the mask's bytes are wall-clock time, and they
+grow with $K$. But the mask only ever has three regions---a solid prefix
+block, a staircase, and per-step diagonals---and each is regular enough
+to become a loop bound inside the kernel, so the mask never needs to
+exist.
 
 \textbf{What we do differently.} We make the allocation \emph{online}
 with zero tunable knobs, driven by a probability model whose inputs are
