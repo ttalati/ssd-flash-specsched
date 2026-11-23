@@ -616,11 +616,14 @@ or 704 tokens, well above the $12$--$18\,\mu$s it would take simply to
 read the KV bytes. Our Triton stage~1 is the opposite design: many small
 programs, one per (request, KV-head, query-tile), so its cost tracks the
 bytes actually read ($15.8\,\mu$s at $L{=}320$, $34.7\,\mu$s at
-$L{=}704$). But that cost grows with context length while FlashInfer's
-stays flat, so past a crossover (near $L{\approx}1.5$k for the base
-kernel; a split-KV variant extends our range at long contexts and small
-batch, and the dispatch flips at contexts ${\gtrsim}3$k) FlashInfer's
-tiling genuinely wins. The dispatcher encodes exactly this: our kernels
+$L{=}704$). But that cost grows with context length---each program walks its
+request's prefix serially, so longer prefixes mean longer loops while
+the rest of the GPU idles---whereas FlashInfer splits a long KV across
+many thread blocks and stays flat. Past a crossover (near
+$L{\approx}1.5$k for the base kernel; a split-KV variant parallelizes
+our chunk loop and extends the range at long contexts and small batch,
+and the dispatch flips at contexts ${\gtrsim}3$k) FlashInfer's tiling
+genuinely wins. The dispatcher encodes exactly this: our kernels
 where the problem is launch-bound for FlashInfer, FlashInfer where the
 problem is big enough to amortize its tiles. The table was built from a
 roofline analysis confirmed by a per-shape timing sweep, so the shipped
