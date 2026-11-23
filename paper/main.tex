@@ -157,9 +157,15 @@ ${\sim}11$--$13$\,ms whether $K$ is 4 or 10, where vanilla's grow
 $24{\to}70$\,ms. At the shapes where an existing library kernel
 (FlashInfer~\cite{flashinfer}) is genuinely better---long contexts, where
 its tiling amortizes---we dispatch to it, so the shipped path never loses
-at any shape (\S\ref{sec:dispatch}). Everything preserves exactness:
-outputs are distributionally identical to the target model at every
-temperature.
+at any shape (\S\ref{sec:dispatch}). Everything preserves exactness: outputs are distributionally identical
+to the target model at every temperature. Notably, this holds even for
+SSD's own draft-side sampling modification---down-weighting the draft's
+most likely tokens so that recovery mass concentrates on cached
+candidates---because the accept/reject rule corrects whatever the draft
+proposes. We keep that mechanism as shipped and evaluate its knob rather
+than redesigning it (it loses in both directions on this model pair,
+\S\ref{sec:negative}); draft-side sampling design beyond that one knob
+remains open (\S\ref{sec:future}).
 
 \textbf{Components, results, limitations.} The two components are
 described in \S\ref{sec:sched} and \S\ref{sec:flash};
@@ -867,6 +873,7 @@ already entropy-conditioned. The second most consequential is the proxy
 gap: hit rate can be bought past the point where it converts to speed.
 
 \section{Future work}
+\label{sec:future}
 
 \begin{itemize}\itemsep1pt
 \item \textbf{Verify/draft budget balancing (open).} At $B{=}8$ the
