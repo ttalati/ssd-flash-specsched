@@ -171,17 +171,26 @@ throughput on this model pair (\S\ref{sec:negative}), so we leave it at
 the authors' default, which applies no distortion. Draft-side sampling design beyond that one knob
 remains open (\S\ref{sec:future}).
 
-\textbf{Components, results, limitations.} The two components are
-described in \S\ref{sec:sched} and \S\ref{sec:flash};
-\S\ref{sec:eval} evaluates them separately, composed, and against four
-kinds of baselines. Headlines: $2.16/2.17/2.05/1.91/1.60\times$
-autoregressive at $B{=}1/2/4/8/16$ on Qwen3-14B; $2.01\times$
-autoregressive and $+47\%$ over the authors' default on their own
-Qwen3-32B setup; the scheduler alone is $+7.8\%$ on the authors'
-unmodified engine. Stated limitations: one model family (Qwen3, 0.6B
-draft), one GPU type (A100-40GB), kernels contribute nothing at 32B
-batch~1 (verification hides the draft entirely), and the cross-request
-scheduler level is parity-class, not a win.
+\textbf{Components, results, limitations.} The dynamic speculation
+scheduler is described in \S\ref{sec:sched} and the Flash-SSD kernels in
+\S\ref{sec:flash}; \S\ref{sec:eval} then evaluates them on their own,
+combined, and against four kinds of baselines. The combined system
+reaches $2.16/2.17/2.05/1.91/1.60\times$ the speed of plain
+autoregressive decoding at batch sizes $1/2/4/8/16$ on Qwen3-14B. On
+Qwen3-32B---the model the original paper itself targets---we reach
+$2.01\times$ autoregressive and $+47\%$ over the authors' default
+configuration. The scheduler is also a win entirely on its own: run as a
+drop-in on the authors' completely unmodified engine, with no kernel
+changes at all, it adds $+7.8\%$. We are equally explicit about scope.
+All results are from one model family (Qwen3, with a 0.6B draft) and one
+GPU type (A100-40GB). The kernels contribute nothing at 32B batch
+size~1, because at that scale verification takes so long that the
+draft's work is hidden behind it entirely---making drafting faster
+cannot show up when drafting was never on the critical path. And the
+scheduler's cross-request level, which allocates budget across requests
+rather than only within each one, raises hit rate but spends its gain on
+its own overhead, landing at throughput parity; we ship it as an opt-in
+rather than claim it as a win.
 
 \textbf{Contributions.}
 \begin{itemize}\itemsep1pt
