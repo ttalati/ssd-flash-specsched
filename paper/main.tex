@@ -30,11 +30,19 @@ identical for every request, position, and round) and \emph{what a unit of
 budget costs} (a materialized tree-attention mask whose cost grows with
 speculation depth). We address both. The \textbf{dynamic speculation
 scheduler} allocates the fan-out grid online, per round, per request, and
-per position, by chaining the draft model's own per-token confidence into
-a stopping distribution and solving an exact concave top-$k$; it requires
-no offline tuning and, in a five-way ablation of acceptance models, the
-\emph{uncalibrated} confidence beats every calibrated and offline-fitted
-alternative. \textbf{Flash-SSD} rewrites the draft's tree attention as
+per position: it estimates each speculated token's acceptance probability,
+chains the estimates into a distribution over where verification will
+stop, and places branches by an exact concave top-$k$, with no offline
+tuning. We ablate the acceptance model five ways---raw draft confidence,
+two calibrated variants that rescale it toward the measured acceptance
+rate ($\gamma$-scaled and EMA-calibrated), a depth-flat per-request rate
+with no per-token signal, and an offline entropy-binned table fitted on
+39{,}498 logged outcomes---and the \emph{uncalibrated} confidence wins at
+both temperatures: the measured rate is prefix-biased, and the confidence
+already carries the entropy signal an offline fit would add. We also
+ablate the allocation level: the per-request scheduler ships as default,
+while a cross-request auction measures hit-positive but overhead-bound
+(parity). \textbf{Flash-SSD} rewrites the draft's tree attention as
 three mask-free stages whose structure lives in loop bounds and
 log-sum-exp merges, holding draft rounds flat at 11--13\,ms where the
 baseline grows $24{\to}70$\,ms with depth. On a 131k-token four-dataset
