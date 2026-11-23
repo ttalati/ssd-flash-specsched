@@ -151,10 +151,13 @@ off a softmax the draft computes anyway: the probability it assigned to
 each token it proposed (chained into ``how deep will verification
 get?'') and the probabilities of the candidate bonus tokens at each
 depth (``which bonus token will the target emit?''). Nothing is logged,
-fit, or tuned. On the systems side, we make budget cheap and
-depth-invariant by eliminating the mask entirely, dispatching to
-FlashInfer~\cite{flashinfer} at the shapes where its tiles win, so the
-shipped path never loses at any shape. Everything preserves exactness:
+fit, or tuned. On the systems side, we make a unit of budget cheap and its price
+independent of depth: eliminating the mask keeps draft rounds at the same
+${\sim}11$--$13$\,ms whether $K$ is 4 or 10, where vanilla's grow
+$24{\to}70$\,ms. At the shapes where an existing library kernel
+(FlashInfer~\cite{flashinfer}) is genuinely better---long contexts, where
+its tiling amortizes---we dispatch to it, so the shipped path never loses
+at any shape (\S\ref{sec:dispatch}). Everything preserves exactness:
 outputs are distributionally identical to the target model at every
 temperature.
 
@@ -564,13 +567,26 @@ Figure~\ref{fig:rounds} measure.
 \subsection{Win-or-dispatch discipline}
 \label{sec:dispatch}
 
-A kernel contribution is only shippable if it never loses: at shapes
-where FlashInfer's~\cite{flashinfer} tiling is genuinely better (long
-prefixes, contexts $\gtrsim$3k tokens), a dispatcher routes stage~1 to
-it; elsewhere our kernels run, with a split-KV variant selected at long
-contexts and small batch. The dispatch table was built from a roofline
-analysis and a per-shape timing sweep, so the shipped path wins or ties
-every shape rather than winning on average.
+A kernel contribution is only shippable if it never loses, and the two
+stage-1 implementations fail in opposite regimes. The stage-1 problem
+each round is small: a handful of branch-query rows per request against
+that request's prefix. FlashInfer's~\cite{flashinfer} prefill kernel is
+built for large prefill problems---its tiles are big, so at our shapes it
+launches too few thread blocks to fill the GPU (about 20 on the A100's
+108 SMs) and runs at a fixed ${\sim}40\,\mu$s whether the prefix is 320
+or 704 tokens, well above the $12$--$18\,\mu$s it would take simply to
+read the KV bytes. Our Triton stage~1 is the opposite design: many small
+programs, one per (request, KV-head, query-tile), so its cost tracks the
+bytes actually read ($15.8\,\mu$s at $L{=}320$, $34.7\,\mu$s at
+$L{=}704$). But that cost grows with context length while FlashInfer's
+stays flat, so past a crossover (near $L{\approx}1.5$k for the base
+kernel; a split-KV variant extends our range at long contexts and small
+batch, and the dispatch flips at contexts ${\gtrsim}3$k) FlashInfer's
+tiling genuinely wins. The dispatcher encodes exactly this: our kernels
+where the problem is launch-bound for FlashInfer, FlashInfer where the
+problem is big enough to amortize its tiles. The table was built from a
+roofline analysis confirmed by a per-shape timing sweep, so the shipped
+path wins or ties every shape rather than winning on average.
 
 \subsection{What it is worth}
 
