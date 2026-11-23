@@ -42,22 +42,23 @@ both temperatures: the measured rate is prefix-biased, and the confidence
 already carries the entropy signal an offline fit would add. We also
 ablate the allocation level: the per-request scheduler ships as default,
 while a cross-request auction measures hit-positive but overhead-bound
-(parity). \textbf{Flash-SSD} rewrites the draft's tree attention as
-three mask-free stages whose structure lives in loop bounds and
-log-sum-exp merges, holding draft rounds flat at 11--13\,ms where the
-baseline grows $24{\to}70$\,ms with depth. On a 131k-token four-dataset
-instrument, the combined system reaches $2.16\times$--$1.60\times$
-autoregressive throughput at batch sizes 1--16 on Qwen3-14B
-($+15$--$27\%$ over the best \emph{tuned} static baseline), and on the
-original paper's Qwen3-32B configuration it reaches $2.01\times$
-autoregressive, $+47\%$ over the authors' shipped default, after first
-reproducing the authors' own headline ratio to within one percent. A
-$2\times2$ factorial shows the two contributions are independent and
-additive, and the scheduler alone is a drop-in $+7.8\%$ on the authors'
-unmodified engine. We also report what failed: our own calibrated
-estimator, an offline-fitted acceptance oracle, a tree-of-trees
-speculation scheme, and the paper's proposed sampling
-modification---each closed with controlled measurements.
+(parity). Secondly, \textbf{Flash-SSD} rewrites the draft model's tree
+attention. The baseline evaluates every speculation branch through a
+large boolean mask that must be built and read every step, and that cost
+grows with speculation depth. Flash-SSD never builds the mask: one stage
+attends the shared prompt once per request, a second gives each branch
+its parent history, and a third extends all branches step by step---the
+mask's structure becomes loop bounds, and partial results combine exactly
+by the same running-softmax trick as FlashAttention. Draft rounds stay
+flat as depth grows instead of tripling. The two changes are independent
+and additive, and together they give large end-to-end gains on Qwen3-14B
+and on the original paper's Qwen3-32B setup---up to $2.2\times$
+autoregressive throughput, and $+47\%$ over the authors' shipped
+configuration at their own model, after first reproducing their reported
+speedup. We also report what failed---our own calibrated estimator, an
+offline acceptance oracle, a tree-of-trees speculation scheme, and the
+paper's proposed sampling modification---each closed with controlled
+measurements.
 \end{abstract}
 
 \section{Introduction}
