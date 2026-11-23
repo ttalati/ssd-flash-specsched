@@ -154,10 +154,10 @@ depth (``which bonus token will the target emit?''). Nothing is logged,
 fit, or tuned. On the systems side, we make a unit of budget cheap and its price
 independent of depth: eliminating the mask keeps draft rounds at the same
 ${\sim}11$--$13$\,ms whether $K$ is 4 or 10, where vanilla's grow
-$24{\to}70$\,ms. At the shapes where an existing library kernel
-(FlashInfer~\cite{flashinfer}) is genuinely better---long contexts, where
-its tiling amortizes---we dispatch to it, so the shipped path never loses
-at any shape (\S\ref{sec:dispatch}). Everything preserves exactness: outputs are distributionally identical
+$24{\to}70$\,ms. At long contexts, where there is enough work to absorb an
+existing library kernel's fixed overheads, we dispatch to that kernel
+(FlashInfer~\cite{flashinfer}), so the shipped path never loses at any
+shape (\S\ref{sec:dispatch}). Everything preserves exactness: outputs are distributionally identical
 to the target model at every temperature. Notably, this holds even for
 SSD's own draft-side sampling modification---down-weighting the draft's
 most likely tokens so that recovery mass concentrates on cached
