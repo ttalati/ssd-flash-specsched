@@ -179,9 +179,9 @@ reaches $2.16/2.17/2.05/1.91/1.60\times$ the speed of plain
 autoregressive decoding at batch sizes $1/2/4/8/16$ on Qwen3-14B. On
 Qwen3-32B---the model the original paper itself targets---we reach
 $2.01\times$ autoregressive and $+47\%$ over the authors' default
-configuration. The scheduler is also a win entirely on its own: run as a
-drop-in on the authors' completely unmodified engine, with no kernel
-changes at all, it adds $+7.8\%$. We are equally explicit about scope.
+configuration. The scheduler is also a win entirely on its own, with no
+kernel changes at all: run on the authors' completely unmodified engine
+it adds $+7.8\%$.
 All results are from one model family (Qwen3, with a 0.6B draft) and one
 GPU type (A100-40GB). The kernels contribute nothing at 32B batch
 size~1, because at that scale verification takes so long that the
