@@ -268,7 +268,8 @@ spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
 \subsection{Backup policies and the critical batch}
 \label{sec:backup}
 
-Two backup policies exist: ``fast'' supplies instant filler tokens (the
+Two backup policies exist (Figure~\ref{fig:backup}): ``fast''
+supplies instant filler tokens (the
 authors' design---the round proceeds with zero stall, but filler is
 usually rejected, so a miss round nets about one token), and ``jit'' runs
 the draft synchronously at the miss (real speculation, but the whole
@@ -284,6 +285,20 @@ delays all $B$ requests, and with hit rate ${\sim}0.82$ some member
 misses in ${\sim}80\%$ of $B{=}8$ rounds---while fast backup's cost (one
 member's weak round) stays per-request. Accordingly, all $B{\ge}2$ cells
 below use fast backup and $B{=}1$ cells use jit.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{fig12_backup_policies.pdf}
+\caption{The two ways to pay for one miss, at $B{=}4$. Requests march in
+lockstep rounds. With jit backup (left), the draft re-speculates for the
+missing request synchronously, and because the batch cannot split, all
+$B$ requests wait out the stall---the cost compounds with batch. With
+fast backup (right), the round proceeds instantly on filler tokens, which
+are almost always rejected, so only the missing request has a weak
+(${\sim}1$-token) round---the cost stays per-request. Measured crossover:
+jit wins only at $B{=}1$ ($b^{*} \in (1,2)$).}
+\label{fig:backup}
+\end{figure*}
 
 \subsection{Instrument, engine, and reproducibility}
 \label{sec:method}

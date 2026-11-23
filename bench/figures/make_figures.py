@@ -586,3 +586,53 @@ ar.text(5.0, 0.35, "mask bytes: ZERO --- invalid pairs are never computed",
 ar.set_title("Flash-SSD: the mask's structure\nbecomes loop bounds + merges", fontsize=7.8, pad=30)
 fig.tight_layout()
 save(fig, "fig11_mask_vs_stages")
+
+
+# ------------------------------------------------------------------ fig 12
+# Backup policies at batch (sec:backup): one member misses; jit stalls the
+# whole lockstep batch, fast costs only that member a weak (filler) round.
+B12 = 4
+fig, (aj, af) = plt.subplots(1, 2, figsize=(7.1, 2.45))
+for a in (aj, af):
+    a.set_xlim(0, 7.6); a.set_ylim(-1.7, B12 + 0.2); a.axis("off")
+    for i in range(B12):
+        a.text(-0.12, i + 0.5, f"req {i+1}", ha="right", va="center",
+               fontsize=6.4, color=INK2)
+
+def _phase(a, x0, x1, label, fc, ec, tc=INK, fs=6.8, lanes=None, hatch=None):
+    lanes = lanes if lanes is not None else range(B12)
+    for i in lanes:
+        a.add_patch(Rectangle((x0, i + 0.06), x1 - x0, 0.88, fc=fc, ec=ec,
+                              lw=0.7, hatch=hatch))
+    if label:
+        a.text((x0 + x1) / 2, -0.85, label,
+               ha="center", va="top", fontsize=6.4, color=tc)
+
+# jit panel
+_phase(aj, 0.2, 2.2, "verify $t$", "#dce9f9", BLUE)
+_phase(aj, 2.2, 4.0, "STALL\n(all $B$ wait)", "#fdeae2", ORANGE, tc=ORANGE)
+_phase(aj, 4.0, 6.0, "verify $t{+}1$", "#dce9f9", BLUE)
+aj.annotate("miss (req 3)", xy=(2.2, 2.5), xytext=(0.9, 3.1),
+            fontsize=6.3, color=ORANGE,
+            arrowprops=dict(arrowstyle="->", color=ORANGE, lw=0.8))
+aj.plot([2.2], [2.5], marker="x", color=ORANGE, ms=6, mew=1.6, zorder=5)
+aj.set_title("jit backup: real speculation, but the stall\nis paid by every request in the lockstep batch",
+             fontsize=7.4)
+
+# fast panel
+_phase(af, 0.2, 2.2, "verify $t$", "#dce9f9", BLUE)
+_phase(af, 2.2, 4.2, "verify $t{+}1$\n(zero stall)", "#dce9f9", BLUE,
+       lanes=[0, 1, 3])
+_phase(af, 2.2, 4.2, None, "#f1f0ea", GRAY, lanes=[2], hatch="///")
+af.annotate("req 3 rides on filler:\nnets ${\\sim}1$ token", xy=(3.3, 2.55),
+            xytext=(4.9, 3.35), fontsize=6.0, color=INK2, ha="center",
+            arrowprops=dict(arrowstyle="->", color=INK2, lw=0.8))
+_phase(af, 4.2, 6.2, "verify $t{+}2$", "#dce9f9", BLUE)
+af.plot([2.2], [2.5], marker="x", color=ORANGE, ms=6, mew=1.6, zorder=5)
+af.set_title("fast backup: the round proceeds on filler;\nonly the missing request has a weak round",
+             fontsize=7.4)
+
+fig.suptitle("One miss, two ways to pay ($B{=}4$): the stall compounds with batch, filler stays per-request",
+             fontsize=8.8, fontweight="bold", y=1.06)
+fig.tight_layout()
+save(fig, "fig12_backup_policies")
