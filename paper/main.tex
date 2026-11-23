@@ -623,7 +623,12 @@ many thread blocks and stays flat. Past a crossover (near
 $L{\approx}1.5$k for the base kernel; a split-KV variant parallelizes
 our chunk loop and extends the range at long contexts and small batch,
 and the dispatch flips at contexts ${\gtrsim}3$k) FlashInfer's tiling
-genuinely wins. The dispatcher encodes exactly this: our kernels
+genuinely wins. The choice is static, not per-request: stage~1 runs
+inside captured CUDA graphs, which bake their kernel in at capture, so
+the automatic rule keys on what is known then---total query rows
+($B \cdot R > 600$ routes to FlashInfer, whose tiles fill the GPU in
+that regime)---while the context-length sides of the table are selected
+per deployment. The dispatcher encodes exactly this: our kernels
 where the problem is launch-bound for FlashInfer, FlashInfer where the
 problem is big enough to amortize its tiles. The table was built from a
 roofline analysis confirmed by a per-shape timing sweep, so the shipped
