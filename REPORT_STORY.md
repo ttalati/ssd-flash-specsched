@@ -28,6 +28,37 @@ But SSD left two things fixed that control its two levers:
 budget cheap and depth-invariant) — and can each be captured with no
 pretuning and no loss of exactness?**
 
+Widom's five intro questions, answered in order: (1) problem = the two
+fixed things above; (2) interesting because hit rate and round time are
+the only two levers of the dominant serving speedup, and SSD's own
+theory says allocation matters but answers it only statically; (3) hard
+because the naive fixes fail measurably — offline-tuned constants are
+workload-dependent, the theoretically optimal static schedule only ties
+a constant, offline acceptance modeling is redundant, and tree attention
+"needs" a mask; (4) unsolved because the paper left allocation static
+(Thm 12) and never touched the draft's kernels; ours differs by being
+online with zero knobs, and mask-free with zero loss; (5) components =
+the two pillars, results = the headline numbers, stated limitations =
+one model pair, A100s, kernels hidden at 32B B=1, batch_global parity.
+End the intro with a contributions bullet list pointing at sections
+(Widom: clear contribution by page 3).
+
+Goals / non-goals / constraints (Fatahalian): GOALS exact outputs at any
+temperature, zero pretuning, same hardware budget as SSD. NON-GOALS:
+changing the draft or target models (no EAGLE/Medusa-style training),
+changing sampling semantics, distributed/multi-node serving. CONSTRAINT:
+every comparison same engine, same box, same instrument.
+
+Central insights, one sentence each (Fatahalian: name the organizing
+observation; methods novelty alone is not the contribution):
+- **Allocator**: the draft model already computes, for free and per
+  token, a well-calibrated estimate of its own acceptance — chaining
+  those into a stopping distribution turns budget allocation into an
+  exact concave optimization with no knobs.
+- **Kernels**: the SSD tree mask has so much structure it never needs to
+  exist — prefix, staircase, and diagonals become loop bounds and
+  log-sum-exp merges.
+
 ## Act 1 — the probability model (SpecSched++)
 
 Beat 1 · *Static allocation has no headroom in shape, only in level.*
@@ -137,6 +168,32 @@ draft-side time; they pay where drafting is nearest the critical path.
    spend the .900-hit headroom on throughput instead (fixes conclusion 6).
 3. Tree-of-trees conditions: regimes where 2nd-best is near-miss
    (code-completion-like, low-entropy forks) — the when-it-pays table.
+
+## Writing prescriptions adopted (Widom + Fatahalian)
+
+- **Abstract**: problem, approach, contributions; minimal background; not
+  repeated verbatim anywhere.
+- **Evaluation covers Widom's four comparisons**: absolute (tok/s, × over
+  AR), vs naive (vanilla SSD at default AND at its tuned best — the
+  dual-baseline rule), vs prior work (the paper's published ratios,
+  replicated 2.28×≈2.29× before being beaten; vLLM externals), and among
+  our own variants (estimator sweep, matched-budget matrix, hillclimb,
+  2×2 factorial).
+- **Fatahalian's responsibility test**: every key design decision gets an
+  ablation showing IT drives the result — estimator choice (5-way sweep),
+  allocator on/off (factorial, both engine paths), kernels on/off
+  (factorial), budget (matrix + hillclimb), objective (log vs flat vs
+  floor), backup policy (b* measurement). Alternatives are discussed per
+  decision ("should", not just "can").
+- **Related work placement**: brief positioning in the intro (SD, SSD,
+  FlashAttention/FlashInfer, trained-draft methods as non-goals); full
+  comparisons live in a late "Discussion and Related Work" since they
+  need our technical content (Thm-12 tie, Saguaro-C negative).
+- **Conclusions**: short, concrete numbers, NOT an abstract repeat; the
+  honest-negatives list stays in the evaluation, not hidden.
+- **Future work**: bullets, flagged as in-progress vs open (ours: open).
+- Mechanics: notation defined before use; figures at top of page near
+  first reference; no nonreferential "this"; print once before submit.
 
 ## Figure map
 
