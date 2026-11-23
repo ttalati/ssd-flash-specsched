@@ -24,16 +24,17 @@ Asynchronous Speculative Decoding}}
 \begin{abstract}
 Speculative-speculative decoding (SSD) hides drafting latency by
 pre-speculating the possible verification outcomes on a separate GPU, but
-it leaves fixed two quantities that jointly determine its speedup:
-\emph{where} the speculation budget is spent (a constant fan-out grid,
-identical for every request, position, and round) and \emph{what a unit
-of budget costs} (a materialized tree-attention mask whose cost grows
-with speculation depth). This project addresses both, improving naive SSD
-in both throughput and speculation hit rate. The first contribution, the
-\textbf{dynamic speculation scheduler}, replaces SSD's fixed fan-out with
-an online policy. Every round, for every request, it places speculation
-branches where they are most likely to pay off. The quantity it models is
-the probability that the target model will accept each token the draft
+it leaves fixed two quantities that jointly determine its speedup,
+leaving room for improvement: \emph{where} the speculation budget is
+spent (a constant fan-out grid, identical for every request, position,
+and round) and \emph{what a unit of budget costs} (a materialized
+tree-attention mask whose cost grows with speculation depth). This
+project addresses both, improving naive SSD in throughput and in
+speculation hit rate. The first contribution, the \textbf{dynamic
+speculation scheduler}, replaces SSD's fixed fan-out with an online
+policy. Every round, for every request, it places speculation branches
+where they are most likely to pay off. The quantity it models is the
+probability that the target model will accept each token the draft
 guessed: multiplying those acceptance probabilities down the chain gives
 the chance that verification survives to each position, and branches go
 to the highest-probability outcomes---a placement that is provably
@@ -42,26 +43,29 @@ contributes independently to the hit rate. Nothing is tuned offline. We
 compare several ways of modeling the acceptance probability, from the
 draft's raw confidence through calibrated variants to a table fitted
 offline from logged outcomes, and the simplest---raw confidence,
-uncorrected---wins every experiment. We also compare allocation scopes:
-each request placing its own branches ships as the default; letting
-requests bid against one another raises hit rate, but its overhead
-cancels the gain. The second contribution, \textbf{Flash-SSD}, rewrites
-the draft model's tree attention. The baseline evaluates every
-speculation branch through a large boolean mask that must be built and
-read every step, a cost that grows with speculation depth. Flash-SSD
-never builds the mask: one stage serves the frozen prompt with an
-unmasked paged kernel planned once per round, a second gives each branch its parent history, and a third
-extends all branches step by step---the mask's structure becomes loop
-bounds, and partial results combine exactly by the same running-softmax
-trick as FlashAttention. Draft rounds stay flat as depth grows instead of
-tripling. The two contributions are independent and additive, and
-together they give large end-to-end gains on Qwen3-14B and on the
-original paper's Qwen3-32B setup---up to $2.2\times$ autoregressive
-throughput, and $+47\%$ over the authors' shipped configuration at their
-own model, after first reproducing their reported speedup. We also report
-what failed---our own calibrated estimator, an offline acceptance oracle,
+uncorrected---wins every experiment. We also compare two allocation
+scopes: each request placing its own branches independently (our
+default), and requests bidding against one another for a shared global
+budget---the auction raises hit rate, but its overhead cancels the gain.
+The second contribution, \textbf{Flash-SSD}, rewrites the draft model's
+tree attention. The baseline evaluates every speculation branch through a
+large boolean mask that must be built and read every step, a cost that we
+show grows with speculation depth. Flash-SSD never builds the mask and
+splits the workload into three parts: one stage serves the frozen prompt
+with an unmasked paged kernel planned once per round, a second gives each
+branch its parent history, and a third extends all branches step by step.
+In these stages the mask's structure becomes loop bounds, and partial
+results combine exactly by the same running-softmax trick as
+FlashAttention; we show that draft rounds then stay nearly flat as depth
+grows, where the baseline's triple. Our two contributions are independent
+and additive, and together they give large end-to-end gains on Qwen3-14B
+and on the original paper's Qwen3-32B setup---up to $2.2\times$
+autoregressive throughput, and $+47\%$ over the authors' shipped
+configuration at their own model, after first reproducing their reported
+speedup. We also report what failed, each closed with controlled
+measurements: our own calibrated estimator, an offline acceptance oracle,
 a tree-of-trees speculation scheme, and the paper's proposed sampling
-modification---each closed with controlled measurements.
+modification.
 \end{abstract}
 
 \section{Introduction}
