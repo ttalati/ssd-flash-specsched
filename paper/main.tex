@@ -14,7 +14,7 @@
 \newcommand{\tps}[1]{#1\,tok/s}
 
 \title{\textbf{Mask-Free Kernels and Dynamic Speculation Scheduling for
-Asynchronous Speculative Decoding}}
+Speculative-Speculative Decoding}}
 \author{Tanush Talati}
 \date{}
 
@@ -59,10 +59,10 @@ results combine exactly by the same running-softmax trick as
 FlashAttention; we show that draft rounds then stay nearly flat as depth
 grows, where the baseline's triple. Our two contributions are independent
 and additive, and together they give large end-to-end gains on Qwen3-14B
-and on the original paper's Qwen3-32B setup---up to $2.2\times$
+and on the original paper's Qwen3-32B setup, up to $2.2\times$
 autoregressive throughput, and $+47\%$ over the authors' shipped
 configuration at their own model, after first reproducing their reported
-speedup. We also report what failed, each closed with controlled measurements---our
+speedup. We also report what failed: our
 own calibrated estimator, an offline acceptance oracle, a tree-of-trees
 speculation scheme, and the paper's proposed sampling modification---and
 close with future lines of work that follow directly from the data.
@@ -147,11 +147,10 @@ each is regular enough to become a loop bound inside the kernel, so the
 mask never needs to exist.
 
 \textbf{What we do differently.} We make the allocation \emph{online}
-with zero tunable knobs. The probability model's inputs are two readings
+with zero tunable knobs so ideally it should be robust to any serving traffic pattern. The probability model's inputs are two readings
 off a softmax the draft computes anyway: the probability it assigned to
-each token it proposed (chained into ``how deep will verification
-get?'') and the probabilities of the candidate bonus tokens at each
-depth (``which bonus token will the target emit?''). Nothing is logged,
+each token it proposed and the probabilities of the candidate bonus tokens at each
+depth. Importantly, nothing is logged,
 fit, or tuned. On the systems side, we make a unit of budget cheap and its price
 independent of depth: eliminating the mask keeps draft rounds nearly
 flat, ${\sim}11$--$13$\,ms whether $K$ is 4 or 10, where vanilla's grow
@@ -168,8 +167,7 @@ deliberately distorts the draft's proposal distribution to raise hit
 rate. We run that mechanism exactly as the authors shipped it and sweep
 its parameter as one of our ablations: every setting we tried lost
 throughput on this model pair (\S\ref{sec:negative}), so we leave it at
-the authors' default, which applies no distortion. Draft-side sampling design beyond that one knob
-remains open (\S\ref{sec:future}).
+the authors' default (which amounts to no distorting of the draft proposal). Draft-side sampling design beyond that is a path of future exploration (\S\ref{sec:future}).
 
 \textbf{Components, results, limitations.} The dynamic speculation
 scheduler is described in \S\ref{sec:sched} and the Flash-SSD kernels in
@@ -194,28 +192,32 @@ cross-request level, which allocates budget across requests rather than
 only within each one, raises hit rate but pays for it in time: the
 global auction must compare every request's branch scores (the
 per-branch hit probabilities of \S\ref{sec:model}) across the whole
-batch on the CPU every round, and the round cannot proceed without its answer, so
-the allocation cost sits on the critical path and eats the small
-hit-rate edge it buys. It lands at throughput parity, and we ship it as
-an opt-in rather than claim it as a win.
+batch on the CPU every round, and the round cannot proceed without its
+answer, so the allocation cost sits on the critical path and eats the
+small hit-rate edge it buys. Overall the throughput does not change.
+Potential future work could improve or optimize this so the gains in hit
+rate do lead to throughput gains.
 
 \textbf{Contributions.} Putting the pieces together, this work
 contributes the following:
 \begin{itemize}\itemsep1pt
 \item The dynamic speculation scheduler, an online fan-out allocator: a
 per-token acceptance model, a telescoped stopping distribution, and an
-exact two-level top-$k$; plus a five-way ablation showing raw draft
+exact top-$k$ placement (a fast two-level procedure---over positions,
+then candidates within a position---that provably matches the
+brute-force optimum); plus a five-way ablation showing raw draft
 confidence beats calibrated and offline-fitted acceptance models at both
 temperatures (\S\ref{sec:sched}).
 \item Flash-SSD, a three-stage mask-free draft attention with fused
-log-sum-exp merges and shape-based dispatch; draft rounds flat in $K$
+log-sum-exp merges and shape-based dispatch; this makes draft rounds flat in $K$
 (\S\ref{sec:flash}).
 \item A measurement methodology and results: a 12-cell matched-budget
-matrix, a $2\times2$ factorial proving independence and additivity,
+matrix, an isolation grid (scheduler on/off $\times$ kernels on/off)
+proving the two contributions independent and additive,
 cross-batch and cross-scale grids with dual static baselines, and a
 replication of the original paper's headline before beating it
 (\S\ref{sec:eval}).
-\item Controlled negative results: tree-of-trees speculation, the paper's
+\item Some negative results: tree-of-trees speculation, the paper's
 Saguaro-C sampling knob, calibrated estimators, an offline acceptance
 oracle, and an unfloored cross-request objective (\S\ref{sec:negative}).
 \end{itemize}
@@ -229,7 +231,6 @@ best static baseline is tuned per batch size. Synchronous speculative
 decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
 \label{fig:scaling}
 \end{figure*}
-
 \section{Background and methodology}
 \label{sec:background}
 
@@ -533,7 +534,7 @@ O \;=\; \frac{2^{L_1} O_1 + 2^{L_2} O_2}{2^{L_1} + 2^{L_2}},
 L \;=\; \log_2\!\bigl(2^{L_1} + 2^{L_2}\bigr),
 \end{equation*}
 the same algebra FlashAttention~\cite{dao2022} uses (base-2 for cheap
-exponentials). Stage~1 is planned once per round and reused.
+exponentials).
 
 \textbf{Stage 2 (glue) and Stage 3 (tree decode).} The glue pass gives
 every branch its attention over the parent chain: the staircase becomes
@@ -546,6 +547,7 @@ row, so no intermediate softmax and no mask tensor are ever materialized,
 and cells the mask would zero are never computed rather than
 computed-and-discarded. Exactness is enforced by byte-level output gates
 against the masked reference implementation.
+
 
 \subsection{Where the savings come from}
 \label{sec:accounting}
@@ -573,22 +575,24 @@ split exploits the fact that the two regions differ in precisely the two
 properties a kernel cares about. The prefix is \emph{ragged} across
 requests but \emph{frozen} within a round: stage~1 serves it as dense
 unmasked paged attention (no legality checks exist to encode), planned
-once per round and reused across all $K$ steps. The glue and scratch
-regions are \emph{uniform} but \emph{growing}: the fused stage-2+3 kernel
-evaluates them with the legality rule as a register comparison (column
-$\le$ fork position; own slots $0..t$), so invalid pairs are never
-computed rather than computed-and-discarded. Softmax associativity makes
-the split exact---the two partial results recombine by the log-sum-exp
-merge---and is also the answer to ``why not one kernel'': a single kernel
-over the union must decide legality per pair, which is a mask again,
-while splitting anywhere else mismatches cadence or layout (folding the
-prefix into the per-step kernel forfeits once-per-round planning over the
-largest KV region; folding the growing scratch into the planned kernel
-forfeits the plan's reuse). In total, the baseline's per-round overhead
-of $\Theta(K R (L + RK))$ wasted scores and equal mask bytes becomes
-zero, the planning cost drops from per-step to per-round, and the
-remaining (identical) valid work runs in kernels shaped for their access
-patterns---which is what the flat $11$--$13$\,ms rounds of
+once per round and reused across all $K$ steps; at round start the glue
+queries are shared by every branch of a request, so that phase needs only
+one query set per request. The glue and scratch regions are
+\emph{uniform} but \emph{growing}: the fused stage-2+3 kernel evaluates
+them with the legality rule as a register comparison
+(column $\le$ fork position; own slots $0..t$), so invalid pairs are
+never computed rather than computed-and-discarded. Softmax associativity
+makes the split exact---the two partial results recombine by the
+log-sum-exp merge---and is also the answer to ``why not one kernel'': a
+single kernel over the union must decide legality per pair, which is a
+mask again, while splitting anywhere else mismatches cadence or layout
+(folding the prefix into the per-step kernel forfeits once-per-round
+planning over the largest KV region; folding the growing scratch into the
+planned kernel forfeits the plan's reuse). In total, the baseline's
+per-round overhead of $\Theta(K R (L + RK))$ wasted scores and equal mask
+bytes becomes zero, the planning cost drops from per-step to per-round,
+and the remaining (identical) valid work runs in kernels shaped for their
+access patterns---which is what the flat $11$--$13$\,ms rounds of
 Figure~\ref{fig:rounds} measure.
 
 \textbf{Predicted scaling, checked.} The byte accounting makes a testable
@@ -681,7 +685,7 @@ critical.
 \section{Evaluation of the composed system}
 \label{sec:eval}
 
-\subsection{The \texorpdfstring{$2\times2$}{2x2} factorial: the contributions are independent}
+\subsection{Isolating the two contributions}
 \label{sec:factorial}
 
 \begin{table}[t]
@@ -696,16 +700,16 @@ no scheduler, $K{=}6$ & 550.9 (.804) & 719.9 (.804) \\
 + scheduler, $K{=}6$ & 594.0 (.879) & 752.7 (.878) \\
 \bottomrule
 \end{tabular}
-\caption{The $2\times2$ factorial (scheduler $\times$ kernels) at two
-budgets. Kernels add ${\sim}{+}25\%$ in both rows; the scheduler adds its
-hit points in both columns.}
+\caption{Component isolation (scheduler on/off $\times$ kernels on/off)
+at two budgets. Kernels add ${\sim}{+}25\%$ in both rows; the scheduler
+adds its hit points in both columns.}
 \label{tab:factorial}
 \end{table}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{fig7_factorial.pdf}
-\caption{The $2\times2$ factorial as a picture: each group isolates one
+\caption{The component isolation as a picture: each group isolates one
 budget, and the four bars progress vanilla SSD $\to$ scheduler only
 $\to$ kernels only $\to$ full stack. The ordering full stack $>$ kernels
 $>$ scheduler $>$ vanilla holds at both budgets; bar interiors show
@@ -714,7 +718,8 @@ time).}
 \label{fig:factorial}
 \end{figure}
 
-Table~\ref{tab:factorial} and Figure~\ref{fig:factorial}: the kernels add ${\sim}{+}25\%$ with or
+Table~\ref{tab:factorial} and Figure~\ref{fig:factorial}: the kernels
+add ${\sim}{+}25\%$ with or
 without the scheduler; the scheduler adds $+6$--$8$ hit points with or
 without the kernels. Neither contribution is an artifact of the other,
 and the scheduler's throughput conversion is \emph{larger} on the slower
@@ -918,9 +923,8 @@ ${\sim}16\%$ (\tps{563.0} to $470.1/468.7/465.8$); on the authors'
 unmodified engine the same knob costs \tps{486.6} $\to$ \tps{402.7} with
 hit rate \emph{dropping} to $.79$. Measured unprofitable in both
 directions, for both systems, against controls with the modification
-disabled. Exactness is unaffected
-throughout, since the accept/reject rule corrects any proposal
-distribution.
+disabled. Exactness is unaffected throughout, since the accept/reject
+rule corrects any proposal distribution.
 \item \textbf{The cross-request scheduler level} (batch\_global):
 hit-positive (best hit rate in the suite before the raw-confidence flip)
 but overhead-bound---parity-class, costing ${\sim}1.5$--$2\%$ in

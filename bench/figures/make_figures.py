@@ -368,7 +368,7 @@ ax.grid(True, axis="y")
 ax.set_axisbelow(True)
 ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncols=4,
           fontsize=7.2, columnspacing=1.1, handlelength=1.4)
-ax.set_title("2×2 factorial: scheduler × kernels (Qwen3-14B, B=8, greedy)",
+ax.set_title("Component isolation: scheduler × kernels (Qwen3-14B, B=8, greedy)",
              pad=26)
 ax.annotate("bar labels: tok/s; inside: cache-hit rate",
             (0.0, -0.26), xycoords="axes fraction", fontsize=6.8, color=INK2)
