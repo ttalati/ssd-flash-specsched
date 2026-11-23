@@ -115,35 +115,36 @@ answers it only with a \emph{static} geometric schedule whose parameters
 must be pre-fit per workload and whose power-law premise we find fails
 empirically.
 
-\textbf{Why na\"ive fixes fail.} There are four obvious responses, and
-each fails in a way we measure. (1)~\emph{Tune the constants offline}:
-sweep $K$ and $F$ once and hard-code the winners. The best constants
-change with the model pair, workload, and batch size---every deployment
-needs its own sweep---and the tuned grid is still uniform, spending the
-same budget on a token the draft is sure of and one it is guessing on.
-(2)~\emph{Use the paper's own theory}: its Theorem~12 derives the optimal
-\emph{static} allocation shape (more fan-out shallow, less deep). We run
-it, and at its best budget it only ever \emph{ties} the best constant
-grid: reshaping a static allocation buys nothing, and the budget size is
-the only static decision that matters. If allocation is to help, it must
+\textbf{Why na\"ive fixes fail.} There are four alternative approaches,
+and each fails in a way we measure. (1)~\emph{Tune the constants
+offline}: sweep $K$ and $F$ once and hard-code the winners. The best
+constants change with the model pair, workload, and batch size---every
+deployment needs its own sweep---and the tuned grid is still uniform.
+This does not scale, nor is it robust to the shifts in workload
+distribution that modern serving systems see.
+(2)~\emph{Use the original SSD paper's own theory}: its Theorem~12
+derives the optimal \emph{static} allocation shape (more fan-out shallow,
+less deep). We run it, and at its best budget it only ever \emph{ties}
+the best constant grid: surprisingly, the mathematically optimal static
+shape yields no benefit---which may explain why the authors' released
+code defaults to a constant fan-out rather than the schedule their
+theorem calls optimal. Therefore, if allocation is to help, it must
 react per token, online. (3)~\emph{Fit a proper acceptance model
 offline}: log thousands of (confidence, accepted?) outcomes and fit a
-calibration table---the statistically principled approach. We built it,
-and it lost to a number the draft already computes on every token: to
-propose a token at all, the draft's forward pass computes a softmax over
-the vocabulary, and the probability it assigned to the token it picked is
-its \emph{confidence} in that token. Using that probability as-is, with
-no calibration at all, beat every fitted alternative
-(\S\ref{sec:estimator}). (4)~The mask, finally, is a kernel problem, not
-an algorithmic one. Branch attention looks irregular---which token may
-attend to which depends on the tree---so the obvious implementation
-materializes a boolean mask saying who may attend to whom, and pays to
-build it and read it inside a draft pass that is
-memory-bandwidth-bound: the mask's bytes are wall-clock time, and they
-grow with $K$. But the mask only ever has three regions---a solid prefix
-block, a staircase, and per-step diagonals---and each is regular enough
-to become a loop bound inside the kernel, so the mask never needs to
-exist.
+calibration table. We built it, and it lost to a number the draft already
+computes on every token: to propose a token at all, the draft's forward
+pass computes a softmax over the vocabulary, and the probability it
+assigned to the token it picked is its \emph{confidence} in that token.
+Using that probability as-is, with no calibration, beat every fitted
+alternative (\S\ref{sec:estimator}). (4)~\emph{Materialize the mask}:
+branch attention looks irregular---which token may attend to which
+depends on the tree---so the obvious implementation builds a boolean mask
+saying who may attend to whom, and pays to build and read it inside a
+draft pass that is memory-bandwidth-bound: the mask's bytes are
+wall-clock time, and they grow with $K$. But the mask only ever has three
+regions---a solid prefix block, a staircase, and per-step diagonals---and
+each is regular enough to become a loop bound inside the kernel, so the
+mask never needs to exist.
 
 \textbf{What we do differently.} We make the allocation \emph{online}
 with zero tunable knobs. The probability model's inputs are two readings
@@ -152,8 +153,8 @@ each token it proposed (chained into ``how deep will verification
 get?'') and the probabilities of the candidate bonus tokens at each
 depth (``which bonus token will the target emit?''). Nothing is logged,
 fit, or tuned. On the systems side, we make a unit of budget cheap and its price
-independent of depth: eliminating the mask keeps draft rounds at the same
-${\sim}11$--$13$\,ms whether $K$ is 4 or 10, where vanilla's grow
+independent of depth: eliminating the mask keeps draft rounds nearly
+flat, ${\sim}11$--$13$\,ms whether $K$ is 4 or 10, where vanilla's grow
 $24{\to}70$\,ms. At long contexts, where there is enough work to absorb an
 existing library kernel's fixed overheads, we dispatch to that kernel
 (FlashInfer~\cite{flashinfer}), so the shipped path never loses at any
