@@ -192,8 +192,9 @@ requests and drafting re-approaches the critical path, where the full
 stack is $+47\%$ over the authors' default. And the scheduler's
 cross-request level, which allocates budget across requests rather than
 only within each one, raises hit rate but pays for it in time: the
-global auction must compare candidate gains across the whole batch on
-the CPU every round, and the round cannot proceed without its answer, so
+global auction must compare every request's branch scores (the
+per-branch hit probabilities of \S\ref{sec:model}) across the whole
+batch on the CPU every round, and the round cannot proceed without its answer, so
 the allocation cost sits on the critical path and eats the small
 hit-rate edge it buys. It lands at throughput parity, and we ship it as
 an opt-in rather than claim it as a win.
@@ -825,6 +826,24 @@ Per-dataset wins at $B{=}8$, $T{=}0$ (ours vs.\ the authors' default) are
 $+22.8\%$ (GSM8K), $+19.7\%$ (HumanEval), $+40.6\%$ (Alpaca), and
 $+45.5\%$ (UltraFeedback)---largest where acceptance is lowest, i.e.,
 where cheap rounds matter most.
+
+\textbf{Anatomy of the batch axis.} Three forces move as $B$ grows, and
+together they explain why absolute throughput rises while the multiplier
+over autoregressive falls ($2.16{\times} \to 1.60{\times}$). First, the
+bar itself rises: autoregressive decode is bandwidth-bound, so batching
+amortizes the weight reads and makes the baseline cheaper per token.
+Second, the verify leg grows with $B$ while the pre-speculated draft
+work rides in parallel beside it, so a longer verification hides more of
+the draft (the overlap economics of \S\ref{sec:overlap}); the kernels'
+edge over the default accordingly peaks mid-batch
+($+33/+45/+31/+22\%$ at $B{=}2/4/8/16$). Third, misses hurt more at
+batch---requests march in lockstep rounds, so one member's miss idles
+the rest (\S\ref{sec:backup})---which is why hit rate is worth
+protecting at every $B$: the scheduler delivers a flat $.883$--$.884$
+across the sweep, and its throughput contribution rises monotonically
+with $B$. The composition of the win therefore shifts along the batch
+axis: kernel-dominated where drafting is the long leg, increasingly
+hit-dominated as verification takes over.
 
 \textbf{Qwen3-32B---the paper's own setup} (Table~\ref{tab:32b}): our
 faithful baseline first \emph{replicates} the paper---vanilla SSD at
