@@ -324,3 +324,52 @@ fig.suptitle("Matched-budget matrix (Qwen3-14B, B=8, greedy, single box)",
              fontsize=9.5, fontweight="bold", y=1.04)
 fig.tight_layout()
 save(fig, "fig6_matched_budget_pareto")
+
+
+# ===================================================================
+# Fig 7 — 2x2 factorial decomposition: scheduler alone, kernels alone,
+# full stack (★ FULL-STACK PROMOTION + MATCHED-BUDGET MATRIX, item 4;
+# flash hits from ★ CROSS-BATCH GRID / matrix rows). B=8, 14B, greedy.
+# ===================================================================
+groups = ["K=4 F=3\n(authors' best budget)", "K=6 F=3\n(authors' default)"]
+#          vanilla        +scheduler     +kernels       full stack
+vals = [[742.3, 754.3, 930.6, 941.1],   # K=4
+        [550.9, 594.0, 719.9, 752.7]]   # K=6
+hits = [[".823", ".884", ".822", ".884"],
+        [".804", ".879", ".804", ".878"]]
+labels = ["vanilla SSD", "+ scheduler", "+ kernels", "full stack"]
+colors = [GRAY, AQUA, BLUE_LIGHT, BLUE_DARK]
+
+fig, ax = plt.subplots(figsize=(5.4, 3.0))
+W, GAP = 0.19, 0.055
+import numpy as np
+xg = np.array([0.0, 1.05])
+for i, (lab, col) in enumerate(zip(labels, colors)):
+    xs = xg + (i - 1.5) * (W + GAP)
+    ys = [vals[0][i], vals[1][i]]
+    ax.bar(xs, ys, width=W, color=col, label=lab, zorder=3)
+    for x, y, h in zip(xs, ys, [hits[0][i], hits[1][i]]):
+        ax.annotate(f"{y:.0f}", (x, y), xytext=(0, 3), ha="center",
+                    textcoords="offset points", fontsize=7.5, color=INK,
+                    fontweight="bold" if col == BLUE_DARK else "normal")
+        ax.annotate(h, (x, y / 2), ha="center", va="center", fontsize=6.6,
+                    color="white", rotation=90)
+# effect annotations: scheduler-only and kernels-only deltas per group
+for g, (sch, ker) in enumerate([("+1.6%", "+25.4%"), ("+7.8%", "+30.7%")]):
+    x0 = xg[g]
+    ax.annotate(f"scheduler alone {sch}\nkernels alone {ker}",
+                (x0, max(vals[g]) + 95), ha="center", fontsize=7,
+                color=INK2)
+ax.set_xticks(xg)
+ax.set_xticklabels(groups)
+ax.set_ylabel("Throughput (tok/s)")
+ax.set_ylim(0, 1120)
+ax.grid(True, axis="y")
+ax.set_axisbelow(True)
+ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncols=4,
+          fontsize=7.2, columnspacing=1.1, handlelength=1.4)
+ax.set_title("2×2 factorial: scheduler × kernels (Qwen3-14B, B=8, greedy)",
+             pad=26)
+ax.annotate("bar labels: tok/s; inside: cache-hit rate",
+            (0.0, -0.26), xycoords="axes fraction", fontsize=6.8, color=INK2)
+save(fig, "fig7_factorial")
