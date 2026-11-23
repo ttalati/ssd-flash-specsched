@@ -159,13 +159,16 @@ $24{\to}70$\,ms. At long contexts, where there is enough work to absorb an
 existing library kernel's fixed overheads, we dispatch to that kernel
 (FlashInfer~\cite{flashinfer}), so the shipped path never loses at any
 shape (\S\ref{sec:dispatch}). Everything preserves exactness: outputs are distributionally identical
-to the target model at every temperature. Notably, this holds even for
-SSD's own draft-side sampling modification---down-weighting the draft's
-most likely tokens so that recovery mass concentrates on cached
-candidates---because the accept/reject rule corrects whatever the draft
-proposes. We keep that mechanism as shipped and evaluate its knob rather
-than redesigning it (it loses in both directions on this model pair,
-\S\ref{sec:negative}); draft-side sampling design beyond that one knob
+to the target model at every temperature. This is a structural guarantee
+of speculative decoding---the accept/reject rule yields exact target
+outputs \emph{no matter what distribution the draft proposes from}, with
+a worse proposal costing only speed, never correctness. It therefore
+also covers SSD's own draft-side sampling modification, which
+deliberately distorts the draft's proposal distribution to raise hit
+rate. We run that mechanism exactly as the authors shipped it and sweep
+its parameter as one of our ablations: every setting we tried lost
+throughput on this model pair (\S\ref{sec:negative}), so we leave it at
+the authors' default. Draft-side sampling design beyond that one knob
 remains open (\S\ref{sec:future}).
 
 \textbf{Components, results, limitations.} The two components are
@@ -842,11 +845,21 @@ less. A second-tree hedging variant converts 73\% of fork wins but is
 capped by the 1.6--2\% fork-win rate (ceiling ${\sim}{+}1\%$). Breadth
 beats depth. The lossless forking machinery ships flag-off with this
 when-it-pays analysis.
-\item \textbf{Saguaro-C} (the paper's proposed sampling modification,
-which down-weights the top-$F$ draft tokens so recovery mass concentrates
-on cached candidates): loses in both directions of its knob on this model
-pair, for both the baseline and our system---closed with a vanilla
-control.
+\item \textbf{Saguaro-C} (the paper's proposed sampling modification):
+a hit requires the target's bonus token to be among the $F$ candidates
+the draft cached, and those candidates are the draft's top-$F$ tokens.
+Saguaro-C multiplies the top-$F$ tokens' weights in the draft's
+\emph{proposal} distribution by $C \in [0,1]$: lowering $q$ on those
+tokens makes the rejection-time recovery distribution
+$\max(0, p-q)$ larger exactly there, so recovery samples land on cached
+candidates more often and hit rate rises (their Theorem~15). The price
+is the same coin's other face: the draft proposes its best tokens less
+often, so fewer tokens are accepted per round. The knob trades hit rate
+against acceptance length---and on this model pair the trade never pays:
+it loses in both directions of its knob, for both the baseline and our
+system, closed with a vanilla control. Exactness is unaffected
+throughout, since the accept/reject rule corrects any proposal
+distribution.
 \item \textbf{The cross-request scheduler level} (batch\_global):
 hit-positive (best hit rate in the suite before the raw-confidence flip)
 but overhead-bound---parity-class, costing ${\sim}1.5$--$2\%$ in
