@@ -72,29 +72,48 @@ close with future lines of work that follow directly from the data.
 
 \textbf{The problem.} Speculative decoding accelerates LLM inference by
 letting a small draft model propose tokens that the large target model
-verifies in a single forward pass; the accept/reject rule keeps the output
-distribution exactly that of the target~\cite{leviathan2023}. SSD
-(``speculative speculative decoding'')~\cite{kumar2026} removes the
-remaining serial bottleneck: while the target verifies round $t$, a
-dedicated draft GPU pre-speculates for every way round $t$ could end,
-caching a speculation for each (accepted count, bonus token) outcome. When
-verification lands on a covered outcome---a \emph{cache hit}---the next
-round's draft tokens are already available, and drafting costs no
-wall-clock time at all. SSD fixes two things, however. First, the
+verifies in a single forward pass; the accept/reject rule is crafted so
+that the output distribution stays exactly that of the
+target~\cite{leviathan2023}. The win comes from arithmetic: decoding one
+token at a time is memory-bandwidth-bound, so verifying several proposed
+tokens at once costs the target little more than generating one. One
+serial dependence remains, though: each round, the verifier must wait for
+the draft to finish proposing. SSD (``speculative speculative
+decoding'')~\cite{kumar2026} hides exactly that wait. While the target
+verifies round $t$, a dedicated draft GPU pre-speculates for every way
+round $t$ could end, caching a speculation for each (accepted count,
+bonus token) outcome. When verification lands on a covered outcome---a
+\emph{cache hit}---the next round's draft tokens are already waiting, and
+drafting costs no wall-clock time at all. On a \emph{miss}, the round
+pays one way or the other: either the whole batch stalls while the draft
+speculates from scratch, or the round proceeds on instant filler tokens
+that are almost always rejected, wasting most of a verify pass
+(\S\ref{sec:backup}). SSD keeps two things fixed, however. First, the
 pre-speculation budget, a grid of $(K{+}1)\times F$ branches ($K$ =
 speculation depth, $F$ = per-position fan-out), is spent uniformly: the
 same allocation for every request, position, and round, although
-acceptance probability varies enormously per token. Second, the draft
-computes its branch-structured attention through a materialized boolean
-mask whose construction and reading cost grows with $K$, making depth
-itself expensive.
+acceptance probability varies enormously per token and between requests.
+Second, the draft computes its branch-structured attention through a
+materialized boolean mask whose construction and reading cost grows with
+$K$, making depth itself expensive.
 
-\textbf{Why it matters.} Hit rate and round time are the only two levers
-of this speedup, and the two fixed choices above control exactly those
-levers. The SSD paper's own theory (its Theorem~12) acknowledges that
-allocation matters, but answers it only with a \emph{static} geometric
-schedule whose parameters must be pre-fit per workload and whose power-law
-premise we find fails empirically.
+\textbf{Why it matters.} SSD's promise is the full speculative-decoding
+speedup with the draft's cost hidden entirely---but only on hits. Misses
+are therefore the whole remaining drafting cost, and covering more
+outcomes with the same hardware is a \emph{budget allocation} problem:
+the grid holds a fixed number of branches, and every branch spent
+covering an unlikely outcome is a branch not covering a likely one. The
+price of each branch matters just as much: pre-speculation is only free
+while the draft finishes inside the verify window, and if draft rounds
+grow with speculation depth, deeper (better-covering) budgets push the
+draft onto the critical path. Hit rate and round time are the only two
+levers of the speedup, and the two fixed choices above control exactly
+those levers; since decoding is the dominant cost of serving, moving
+them moves end-to-end latency and throughput directly. The SSD paper's
+own theory (its Theorem~12) acknowledges that allocation matters, but
+answers it only with a \emph{static} geometric schedule whose parameters
+must be pre-fit per workload and whose power-law premise we find fails
+empirically.
 
 \textbf{Why naive fixes fail.} Each obvious fix is measurably
 insufficient. Tuning constants offline is workload- and model-dependent
