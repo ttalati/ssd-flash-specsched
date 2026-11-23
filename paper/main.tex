@@ -186,11 +186,17 @@ All results are from one model family (Qwen3, with a 0.6B draft) and one
 GPU type (A100-40GB). The kernels contribute nothing at 32B batch
 size~1, because at that scale verification takes so long that the
 draft's work is hidden behind it entirely---making drafting faster
-cannot show up when drafting was never on the critical path. And the
-scheduler's cross-request level, which allocates budget across requests
-rather than only within each one, raises hit rate but spends its gain on
-its own overhead, landing at throughput parity; we ship it as an opt-in
-rather than claim it as a win.
+cannot show up when drafting was never on the critical path. The 32B
+gains live at batch instead: by $B{=}8$ verification is amortized across
+requests and drafting re-approaches the critical path, where the full
+stack is $+47\%$ over the authors' default. And the scheduler's
+cross-request level, which allocates budget across requests rather than
+only within each one, raises hit rate but pays for it in time: the
+global auction must compare candidate gains across the whole batch on
+the CPU every round, and the round cannot proceed without its answer, so
+the allocation cost sits on the critical path and eats the small
+hit-rate edge it buys. It lands at throughput parity, and we ship it as
+an opt-in rather than claim it as a win.
 
 \textbf{Contributions.} Putting the pieces together, this work
 contributes the following:
