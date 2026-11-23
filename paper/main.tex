@@ -22,43 +22,46 @@ Asynchronous Speculative Decoding}}
 \maketitle
 
 \begin{abstract}
-Asynchronous speculative decoding (SSD) hides drafting latency by
-pre-speculating all possible verification outcomes on a separate GPU, but
-it leaves two quantities fixed that jointly determine its speedup:
+Speculative-speculative decoding (SSD) hides drafting latency by
+pre-speculating the possible verification outcomes on a separate GPU, but
+it leaves fixed two quantities that jointly determine its speedup:
 \emph{where} the speculation budget is spent (a constant fan-out grid,
-identical for every request, position, and round) and \emph{what a unit of
-budget costs} (a materialized tree-attention mask whose cost grows with
-speculation depth). We address both. The \textbf{dynamic speculation
-scheduler} allocates the fan-out grid online, per round, per request, and
-per position: it estimates each speculated token's acceptance probability,
-chains the estimates into a distribution over where verification will
-stop, and places branches by an exact concave top-$k$, with no offline
-tuning. We ablate the acceptance model five ways---raw draft confidence,
-two calibrated variants that rescale it toward the measured acceptance
-rate ($\gamma$-scaled and EMA-calibrated), a depth-flat per-request rate
-with no per-token signal, and an offline entropy-binned table fitted on
-39{,}498 logged outcomes---and the \emph{uncalibrated} confidence wins at
-both temperatures: the measured rate is prefix-biased, and the confidence
-already carries the entropy signal an offline fit would add. We also
-ablate the allocation level: the per-request scheduler ships as default,
-while a cross-request auction measures hit-positive but overhead-bound
-(parity). Secondly, \textbf{Flash-SSD} rewrites the draft model's tree
-attention. The baseline evaluates every speculation branch through a
-large boolean mask that must be built and read every step, and that cost
-grows with speculation depth. Flash-SSD never builds the mask: one stage
-attends the shared prompt once per request, a second gives each branch
-its parent history, and a third extends all branches step by step---the
-mask's structure becomes loop bounds, and partial results combine exactly
-by the same running-softmax trick as FlashAttention. Draft rounds stay
-flat as depth grows instead of tripling. The two changes are independent
-and additive, and together they give large end-to-end gains on Qwen3-14B
-and on the original paper's Qwen3-32B setup---up to $2.2\times$
-autoregressive throughput, and $+47\%$ over the authors' shipped
-configuration at their own model, after first reproducing their reported
-speedup. We also report what failed---our own calibrated estimator, an
-offline acceptance oracle, a tree-of-trees speculation scheme, and the
-paper's proposed sampling modification---each closed with controlled
-measurements.
+identical for every request, position, and round) and \emph{what a unit
+of budget costs} (a materialized tree-attention mask whose cost grows
+with speculation depth). This project addresses both, improving naive SSD
+in both throughput and speculation hit rate. The first contribution, the
+\textbf{dynamic speculation scheduler}, replaces SSD's fixed fan-out with
+an online policy. Every round, for every request, it places speculation
+branches where they are most likely to pay off. The quantity it models is
+the probability that the target model will accept each token the draft
+guessed: multiplying those acceptance probabilities down the chain gives
+the chance that verification survives to each position, and branches go
+to the highest-probability outcomes---a placement that is provably
+optimal, since each branch covers one mutually exclusive outcome and so
+contributes independently to the hit rate. Nothing is tuned offline. We
+compare several ways of modeling the acceptance probability, from the
+draft's raw confidence through calibrated variants to a table fitted
+offline from logged outcomes, and the simplest---raw confidence,
+uncorrected---wins every experiment. We also compare allocation scopes:
+each request placing its own branches ships as the default; letting
+requests bid against one another raises hit rate, but its overhead
+cancels the gain. The second contribution, \textbf{Flash-SSD}, rewrites
+the draft model's tree attention. The baseline evaluates every
+speculation branch through a large boolean mask that must be built and
+read every step, a cost that grows with speculation depth. Flash-SSD
+never builds the mask: one stage attends the shared prompt once per
+request, a second gives each branch its parent history, and a third
+extends all branches step by step---the mask's structure becomes loop
+bounds, and partial results combine exactly by the same running-softmax
+trick as FlashAttention. Draft rounds stay flat as depth grows instead of
+tripling. The two contributions are independent and additive, and
+together they give large end-to-end gains on Qwen3-14B and on the
+original paper's Qwen3-32B setup---up to $2.2\times$ autoregressive
+throughput, and $+47\%$ over the authors' shipped configuration at their
+own model, after first reproducing their reported speedup. We also report
+what failed---our own calibrated estimator, an offline acceptance oracle,
+a tree-of-trees speculation scheme, and the paper's proposed sampling
+modification---each closed with controlled measurements.
 \end{abstract}
 
 \section{Introduction}
@@ -246,12 +249,14 @@ request, per position, per round.
 \subsection{The model}
 \label{sec:model}
 
-For each speculated token at depth $j$, let $c(j)$ be the draft's own
+The quantity the scheduler needs is simple to state: for every token the
+draft guesses, \emph{the probability that the target model will accept
+it}. For the speculated token at depth $j$, let $c(j)$ be the draft's own
 probability of the token it chose---a free by-product of its forward
 pass. The scheduler estimates the acceptance probability as
 $\hat\alpha(j) = \mathrm{clip}(c(j))$ (clipped to $[0.01, 0.999]$ so no
-position is treated as certain) and chains these into a proper stopping
-distribution,
+position is treated as certain) and chains these into a distribution over
+where verification will stop,
 \begin{align*}
 P(\text{stop at } k) &= \Bigl(\textstyle\prod_{j \le k}
 \hat\alpha(j)\Bigr)\bigl(1 - \hat\alpha(k{+}1)\bigr),\\
@@ -266,13 +271,21 @@ G(k, m) \;=\; P(\text{stop at } k) \cdot g(k, m),
 where $g(k, m)$ is the draft's probability that the bonus token equals
 candidate $m$, after masking out the one token it cannot be---the
 speculated token that was just rejected (had the target wanted it, it
-would have been accepted)---and renormalizing. Since $g$ is sorted
-non-increasing in $m$, each position's payoff curve is concave, so an
-exact two-level top-$k$ over all $G(k,m)$ of a request is provably the
-optimal allocation of its $b$ slots: no search, no tuning. The one
-structural constant, the per-position cap $f_{\max}$, measures flat
-($650.4/651.9/652.2$ tok/s at $f_{\max}{=}6/8/10$), supporting the
-no-pretuning claim.
+would have been accepted)---and renormalizing. The scheduler then simply
+covers the $b$ highest-scoring slots.
+
+\textbf{Why top-$k$ placement is optimal.} Verification ends at exactly
+one outcome, so outcomes are mutually exclusive, and the hit probability
+of any chosen set of slots is simply $\sum G(k,m)$ over the set: each
+slot contributes a fixed value, independent of the others. Maximizing a
+sum of $b$ independent values means taking the $b$ largest, which is what
+the top-$k$ does. Sortedness of $g$ additionally guarantees the chosen
+slots at each position form a prefix (the $m$-th candidate is never worth
+taking before the $(m{-}1)$-th), which is what the fast two-level
+implementation exploits; we verify optimality against exhaustive
+enumeration in unit tests. The one structural constant, the per-position
+cap $f_{\max}$, measures flat ($650.4/651.9/652.2$ tok/s at
+$f_{\max}{=}6/8/10$), supporting the no-pretuning claim.
 
 Two further levels exist. A cross-request auction (``batch\_global'')
 moves surplus slots between requests under a per-request floor of $K{+}1$
@@ -318,6 +331,19 @@ round lowers predictions instead of being renormalized away; a depth-flat
 prior using only $\bar\alpha$; and an offline oracle---an entropy-binned
 rank-CDF table fitted on 39{,}498 logged (draft entropy, target-token
 rank) outcomes, blended into the prior with fixed entropy edges.
+
+Each alternative had a principled motivation; we record them because the
+finding is precisely that none of the sophistication paid. The confidence
+is the draft talking about \emph{itself}, while acceptance is agreement
+with a different, larger model, so there is no a-priori reason the two
+numbers should match---rescaling the level toward the measured acceptance
+rate is the textbook correction for a miscalibrated forecaster. The EMA
+variant repairs a real flaw in that correction: dividing by the current
+round's mean confidence lets a genuinely hard round cancel itself out.
+The depth-flat prior asks whether the per-token signal matters at all,
+and the offline table is the ``do it properly'' endpoint: measure the
+truth directly from logged outcomes, conditioned on how unsure the draft
+was. All four are reasonable; all four lost.
 
 Three findings, each with its explaining model:
 \begin{enumerate}\itemsep1pt
