@@ -146,8 +146,12 @@ to become a loop bound inside the kernel, so the mask never needs to
 exist.
 
 \textbf{What we do differently.} We make the allocation \emph{online}
-with zero tunable knobs, driven by a probability model whose inputs are
-free by-products of the draft's forward pass; and we make budget cheap and
+with zero tunable knobs. The probability model's inputs are two readings
+off a softmax the draft computes anyway: the probability it assigned to
+each token it proposed (chained into ``how deep will verification
+get?'') and the probabilities of the candidate bonus tokens at each
+depth (``which bonus token will the target emit?''). Nothing is logged,
+fit, or tuned. On the systems side, we make budget cheap and
 depth-invariant by eliminating the mask entirely, dispatching to
 FlashInfer~\cite{flashinfer} at the shapes where its tiles win, so the
 shipped path never loses at any shape. Everything preserves exactness:
