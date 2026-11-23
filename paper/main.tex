@@ -49,8 +49,8 @@ cancels the gain. The second contribution, \textbf{Flash-SSD}, rewrites
 the draft model's tree attention. The baseline evaluates every
 speculation branch through a large boolean mask that must be built and
 read every step, a cost that grows with speculation depth. Flash-SSD
-never builds the mask: one stage attends the shared prompt once per
-request, a second gives each branch its parent history, and a third
+never builds the mask: one stage serves the frozen prompt with an
+unmasked paged kernel planned once per round, a second gives each branch its parent history, and a third
 extends all branches step by step---the mask's structure becomes loop
 bounds, and partial results combine exactly by the same running-softmax
 trick as FlashAttention. Draft rounds stay flat as depth grows instead of
@@ -441,12 +441,16 @@ flat.}
 The mask's regions are regular enough to never exist; their structure
 becomes loop bounds and merges.
 
-\textbf{Stage 1 (shared prefix).} All branches of a request share the
-prompt prefix, so prefix attention is computed \emph{once per request}
-with a single query row---not once per branch---as a paged split-KV
-kernel: the key/value history is split into chunks, each chunk produces a
-partial output $O_i$ with its log-sum-exp $L_i$, and partials merge
-exactly by the running-softmax rule
+\textbf{Stage 1 (prefix).} Every query legally sees the whole verified
+prefix, so this region needs no mask at all---what it needs is the right
+kernel. The prefix is ragged across requests but \emph{frozen} within a
+round, so stage~1 serves all branch queries as dense, unmasked paged
+attention whose plan is built once per round and reused across all $K$
+decode steps (at round start, the glue queries are shared by every branch
+of a request, so that phase needs only one query set per request). Long
+prefixes split into chunks: each chunk produces a partial output $O_i$
+with its log-sum-exp $L_i$, and partials merge exactly by the
+running-softmax rule
 \begin{equation*}
 O \;=\; \frac{2^{L_1} O_1 + 2^{L_2} O_2}{2^{L_1} + 2^{L_2}},
 \qquad
@@ -466,6 +470,50 @@ row, so no intermediate softmax and no mask tensor are ever materialized,
 and cells the mask would zero are never computed rather than
 computed-and-discarded. Exactness is enforced by byte-level output gates
 against the masked reference implementation.
+
+\subsection{Where the savings come from}
+\label{sec:accounting}
+
+Let $L$ be the request's prefix length, $R = (K{+}1)F$ the branch rows,
+and $W_t \le RK$ the scratch width at step $t$. Both systems compute the
+same attention, so the \emph{valid} query--key pairs are identical:
+per step, $R \cdot L$ prefix pairs (every query legally sees the whole
+prefix) plus $O(R \cdot (K{+}t))$ local pairs (each branch sees its
+parent chain and its own $t$ slots). The difference is everything else.
+The baseline evaluates each step as one dense masked attention of
+$R \times (L + W_t)$: it computes
+$\Theta\!\bigl(K R (L + RK)\bigr)$ score entries per round where only
+$\Theta\!\bigl(K R L + R K^2\bigr)$ are valid---a factor-$R$ overcompute
+in the scratch region---and it builds and reads a boolean mask of the
+same $\Theta\!\bigl(K R (L + RK)\bigr)$ area, which is pure memory
+traffic. At draft-model scale (a 0.6B model, short rows) the kernel is
+bandwidth-bound rather than FLOP-bound, so the mask bytes, not the wasted
+arithmetic, dominate the measured cost; both grow with $K$, which is why
+baseline rounds scale $24{\to}70$\,ms while the valid work alone would
+not.
+
+Flash-SSD computes exactly the valid set and moves zero mask bytes. The
+split exploits the fact that the two regions differ in precisely the two
+properties a kernel cares about. The prefix is \emph{ragged} across
+requests but \emph{frozen} within a round: stage~1 serves it as dense
+unmasked paged attention (no legality checks exist to encode), planned
+once per round and reused across all $K$ steps. The glue and scratch
+regions are \emph{uniform} but \emph{growing}: the fused stage-2+3 kernel
+evaluates them with the legality rule as a register comparison (column
+$\le$ fork position; own slots $0..t$), so invalid pairs are never
+computed rather than computed-and-discarded. Softmax associativity makes
+the split exact---the two partial results recombine by the log-sum-exp
+merge---and is also the answer to ``why not one kernel'': a single kernel
+over the union must decide legality per pair, which is a mask again,
+while splitting anywhere else mismatches cadence or layout (folding the
+prefix into the per-step kernel forfeits once-per-round planning over the
+largest KV region; folding the growing scratch into the planned kernel
+forfeits the plan's reuse). In total, the baseline's per-round overhead
+of $\Theta(K R (L + RK))$ wasted scores and equal mask bytes becomes
+zero, the planning cost drops from per-step to per-round, and the
+remaining (identical) valid work runs in kernels shaped for their access
+patterns---which is what the flat $11$--$13$\,ms rounds of
+Figure~\ref{fig:rounds} measure.
 
 \subsection{Win-or-dispatch discipline}
 \label{sec:dispatch}
