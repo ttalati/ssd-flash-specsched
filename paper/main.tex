@@ -390,12 +390,14 @@ outcomes most likely to occur). The taper rate comes from two workload
 constants fit offline: how fast the probability of stopping at position
 $k$ decays with $k$, and a power-law fit of how hit rate saturates as
 more candidates are added per position---exactly the pretuning we want to
-avoid. Empirically, we could not verify any benefit from the geometry:
-given its best budget, the geometric schedule only ever \emph{ties} (or
-slightly trails) the best constant fan-out, at every batch size at 14B
-($245.4\approx245.9$, $399.9$ vs.\ $418.6$, $746.1\approx742.3$,
-$1239.5\approx1240.7$ tok/s at $B{=}2/4/8/16$) and again at 32B
-($725.7\approx726.3$). The static baseline's entire strength is its
+avoid. Empirically, we could not verify any benefit from the geometry. We
+swept the budget for the geometric schedule exactly as for the constant
+one and compared each at its own best cell---so budget is tuned out on
+both sides and shape is the only remaining difference---and the geometric
+schedule still only ever \emph{ties} (or slightly trails) the best
+constant fan-out, at every batch size at 14B ($245.4\approx245.9$,
+$399.9$ vs.\ $418.6$, $746.1\approx742.3$, $1239.5\approx1240.7$ tok/s at
+$B{=}2/4/8/16$) and again at 32B ($725.7\approx726.3$). The static baseline's entire strength is its
 \emph{budget} $(K, F)$; the shape of a static schedule contributes
 nothing. (This also justifies the baseline tuning in \S\ref{sec:eval}:
 the strongest static opponent is simply the best constant.) If allocation
