@@ -355,9 +355,14 @@ finishes---but it was tried and rejected: under a cap every completion
 triggers a one-sequence prefill pass to refill its slot, each such pass
 interrupts the asynchronous draft pipeline, and over 512 prompts that
 steady drip costs $-19\%$ on asynchronous cells. The watermark instead
-admits in occasional bursts, paying the interruption rarely. The second is a tensor-parallel sizing
-race. Each TP rank sizes its own KV block pool by probing its own GPU's
-free memory, so when one GPU is under outside memory pressure, that rank
+admits in occasional bursts, paying the interruption rarely. The second
+fix is a tensor-parallel sizing race. Under TP the cache is sharded by
+attention head---each rank stores K/V only for its slice of heads---but
+the block \emph{addressing} is shared: one block table, where block id
+$n$ means row $n$ of every rank's cache tensor, so the tensors must agree
+on their number of rows. Each rank, however, sizes its own pool by
+probing its own GPU's free memory, so when one GPU is under outside
+memory pressure, that rank
 builds a smaller pool than its peers---while the scheduler issues block
 ids as if all pools matched, and an id past the smallest pool's end
 crashes with an intermittent illegal memory access. The fix is one
