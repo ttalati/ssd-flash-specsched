@@ -331,20 +331,27 @@ ${\sim}1\%$ (three healthy runs of the same $B{=}8$ cell measure
 929.6/930.6/\tps{939.0}); we treat differences inside that band as
 parity. Cross-machine anchors agree within ${\sim}1\%$ as well.
 
-Two upstream engine defects found during this work are fixed in all
-reported cells, for \emph{every} system including baselines. First, the
-request scheduler's bulk admission policy thrashes the KV pool under deep
-queues: with 512 queued prompts at low batch, continuous admission
-saturates the block pool and forces re-prefills (autoregressive $B{=}2$
-measured \tps{59.2} before the fix, \tps{131.2} after a free-block
-watermark guard; a stricter admission cap was rejected after measuring
-$-19\%$ on asynchronous cells from per-completion pipeline
-interruptions). Second, a tensor-parallel KV-pool sizing race: each rank
-probes its own free memory to size the block pool, so under asymmetric
-external memory pressure the request scheduler can issue block ids beyond
-the smallest rank's pool, producing intermittent illegal-memory-access
-crashes; fixed by an all-reduce (MIN) of the pool size across the TP
-group. Exactness of every kernel and scheduling change is enforced by
+Also notably, two upstream engine defects found during this work are
+fixed in all reported cells, for \emph{every} system including baselines.
+The first is admission thrash. The engine stores the KV cache as a pool
+of fixed-size blocks, and the scheduler admits queued prompts whenever
+blocks are free. With 512 prompts queued at low batch, that policy spends
+every freed block on admitting a \emph{new} request, leaving none for the
+requests already running---which get evicted and must redo their prefill
+from scratch, over and over. The fix is a watermark: admit new work only
+while a cushion of free blocks remains, so running requests can always
+finish (autoregressive $B{=}2$ went from \tps{59.2} to \tps{131.2}). A
+harsher fix, a hard cap on in-flight requests, was tried and rejected: a
+cap refills the batch one request at a time as each completes, and every
+single admission interrupts the asynchronous draft pipeline, costing
+$-19\%$ on asynchronous cells. The second is a tensor-parallel sizing
+race. Each TP rank sizes its own KV block pool by probing its own GPU's
+free memory, so when one GPU is under outside memory pressure, that rank
+builds a smaller pool than its peers---while the scheduler issues block
+ids as if all pools matched, and an id past the smallest pool's end
+crashes with an intermittent illegal memory access. The fix is one
+all-reduce (MIN) of the pool size across the TP group, so every rank
+adopts the smallest. Exactness of every kernel and scheduling change is enforced by
 byte-level output gates against the reference implementation. All tables,
 scripts, the measurement ledger (including every negative result), and
 the figure sources are in the project repository.
