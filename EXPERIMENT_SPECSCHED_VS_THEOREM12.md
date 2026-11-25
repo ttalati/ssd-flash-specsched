@@ -109,6 +109,40 @@ results. [Original SSD paper and Theorem 12](https://arxiv.org/html/2603.03251v2
   pilot finds no qualifying budget, inspect its timing and correctness
   evidence before collecting held-out measurements.
 
+## Pilot budgets
+
+The pilot profiled on five A100s at commit `d4ce924` using 16 prompts
+and 64 generated tokens per run. The timings are medians over full-batch
+rounds on the pilot profiling split.
+
+| Batch | Backup | K | Branch rows per request | Draft overlap (ms) | Verifier (ms) | Draft / verifier | Theorem 12 fan-out |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | JIT | 4 | 15 | 20.846 | 21.276 | 0.9798 | `[4, 3, 3, 2, 3]` |
+| 16 | Fast | 2 | 9 | 18.697 | 23.165 | 0.8071 | `[3, 2, 4]` |
+
+The batch-size-1 pair passed the greedy-output and branch-row checks.
+Both batch-size-16 arms used nine rows per request, and their greedy output
+hashes differed. Independent replays reproduced both output streams. At the
+first divergence of each of four affected prompts, both arms ranked the same
+two tokens highest. One arm had an exact BF16 tie and the other separated
+the tokens by 0.125, one representable BF16 step at these scores.
+
+| Pilot prompt index | First differing output token index | SpecSched++ top-two margin | Theorem 12 top-two margin |
+| ---: | ---: | ---: | ---: |
+| 2 | 4 | 0 | 0.125 |
+| 3 | 63 | 0.125 | 0 |
+| 4 | 19 | 0 | 0.125 |
+| 10 | 61 | 0 | 0.125 |
+
+The indices are zero-based. This is the numerical case covered by the
+repository's [D10 tie-adjudication rule](AUDIT_AND_DEVIATIONS.md#d10--byte-identity-at-t0-is-tie-conditional-not-an-invariant-2026-11-01).
+The current experiment gate requires identical token sequences. The full
+comparison has yet to start and will profile its own budgets on the larger
+workload.
+
+On this host, the run used the project environment's Ninja binary and set
+`NCCL_NET_PLUGIN=none`, `NCCL_IB_DISABLE=1`, and `NCCL_NET=Socket`.
+
 ## Run commands
 
 The experiment has its own runner. The existing benchmark CLI and test
@@ -138,7 +172,5 @@ counts, frozen selections, and summary JSON. Reusing the output directory
 resumes completed blocks when the manifest matches. A pilot directory
 cannot be resumed as a full experiment.
 
-**Status** — The runner, official model checkpoints, and processed prompt
-splits passed CPU preflight. The 14 existing CPU SpecSched tests passed.
-The five-GPU pilot and data collection are deferred until the shared
-GPU workloads finish.
+**Status** — Five-GPU pilot profiling and calibration finished. The
+batch-size-16 pair failed strict token identity at four verified BF16 ties.
