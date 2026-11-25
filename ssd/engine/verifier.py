@@ -29,6 +29,8 @@ class Verifier(VerifierBase):
         self.jit_speculate = jit_speculate
         self.tokenizer = tokenizer
         self.metrics = metrics
+        self.record_cache_transitions = os.environ.get("SSD_RECORD_CACHE_TRANSITIONS") == "1"
+        self.record_cuda_timing = "SSD_BENCH_WARMUP_REQUESTS" in os.environ
 
     def prefill(self, seqs: list[Sequence], eagle: bool = False) -> VerifyResult:
         result = self.target_model_runner.call("run", seqs, True)
@@ -252,6 +254,10 @@ class Verifier(VerifierBase):
             _vt0 = perf_counter()
 
         _pt = os.environ.get("SSD_PROFILE_TARGET", "0") == "1"
+        if self.record_cuda_timing:
+            verify_start = torch.cuda.Event(enable_timing=True)
+            verify_end = torch.cuda.Event(enable_timing=True)
+            verify_start.record()
         _tv0 = perf_counter()
         result = self.target_model_runner.call("run", seqs, False, False, True)
         # Target-side section split (mirrors the draft's _sec discipline):
@@ -305,6 +311,9 @@ class Verifier(VerifierBase):
 
         self.metrics["target_verify_times"].append(perf_counter() - _tv0)
         self.metrics.setdefault("verify_post_times", []).append(perf_counter() - _tvp)
+        if self.record_cuda_timing:
+            verify_end.record()
+            self.metrics.setdefault("target_verify_cuda_events", []).append((batch_size, verify_start, verify_end))
 
         if _prof:
             torch.cuda.synchronize()
@@ -335,6 +344,12 @@ class Verifier(VerifierBase):
                     self.metrics["accepted_suffix_lens_on_hit"].append(suffix_len)
                 else:
                     self.metrics["accepted_suffix_lens_on_miss"].append(suffix_len)
+            if self.record_cache_transitions:
+                observations = self.metrics.setdefault("cache_transitions", [])
+                for seq, hit, suffix in zip(seqs, _ch_cpu.tolist(), new_suffixes):
+                    previous_hit = getattr(seq, "_previous_cache_hit", None)
+                    observations.append((previous_hit, bool(hit), len(suffix) - 1))
+                    seq._previous_cache_hit = bool(hit)
 
         # Print mean length of new suffixes for monitoring
         if __debug__ and new_suffixes:

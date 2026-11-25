@@ -3,6 +3,7 @@ import time
 import torch
 import torch.distributed as dist
 import dataclasses
+from statistics import median
 
 from ssd.engine.model_runner import ModelRunner
 from ssd.config import Config
@@ -46,6 +47,9 @@ class DraftRunner(ModelRunner):
         # whether the USER asked for eager — if not, we capture our own graphs.
         self._orig_enforce_eager = cfg.enforce_eager
         super().__init__(self.draft_cfg, rank=rank, event=None, is_draft=True, num_tp_gpus=1, init_q=init_q)
+        run_seed = os.environ.get("SSD_DRAFT_RUN_SEED")
+        if run_seed is not None:
+            torch.cuda.manual_seed(int(run_seed))
         
         if self.config.use_eagle:
             assert self.config.jit_speculate, \
@@ -229,6 +233,7 @@ class DraftRunner(ModelRunner):
 
         # 7) clean up
         reset_context()
+        return batch_size
 
     def _reset_tree_cache_tensors(self):
         """Reset tensor-backed tree cache to empty."""
@@ -266,6 +271,7 @@ class DraftRunner(ModelRunner):
                       draft_block_tables: torch.Tensor,
                       target_recovery_activations: torch.Tensor = None):
         
+        timing = self._sec_begin('jit_backup') if getattr(self, '_bench_measuring', False) else None
         input_ids = request_keys[:, -1]
         pos_offset = -1 if self.config.use_eagle else 0
         positions = num_tokens - 1 + pos_offset # want to write rec token at post N-1 since [0, ..., N-2] filled by prefill 
@@ -322,6 +328,8 @@ class DraftRunner(ModelRunner):
             pos_in_block = positions % self.block_size
             slot_map = draft_block_tables[batch_indices, block_idx] * self.block_size + pos_in_block
 
+        if timing is not None:
+            self._sec_end(timing)
         return spec_activations
 
     def hit_cache_and_respond(self, request_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations=None, fixup_mask=None):
@@ -331,8 +339,13 @@ class DraftRunner(ModelRunner):
         V = self.hf_config.vocab_size
 
         # Init miss slots with valid random logits so token IDs are in-vocab (fixes B>1 crash)
+        timing = None
+        if getattr(self, '_bench_measuring', False) and not self.config.jit_speculate:
+            timing = self._sec_begin('fast_placeholder')
         out_logits = torch.empty((B, K, V), dtype=self.hf_config.torch_dtype, device=self.device).uniform_()
         out_tokens = out_logits.argmax(dim=-1)
+        if timing is not None:
+            self._sec_end(timing)
         cache_hits = torch.zeros(B, dtype=torch.int64, device=self.device)
 
         assert request_keys.shape == (B, 3), f"ERROR in hit_cache_and_respond: request_keys should be (B, 3), got {request_keys.shape}"
@@ -627,7 +640,7 @@ class DraftRunner(ModelRunner):
         self.model(fixup_tokens.reshape(-1), pos.reshape(-1))
         reset_context()
 
-    def _service_spec_request(self):
+    def _service_spec_request(self, measure_overlap=False):
         """Receives a speculation request, serves it from cache, and sends results back in a single response."""
         _tree_b = self.config.dynamic_mode == "tree_reject"
         if _tree_b:
@@ -767,6 +780,8 @@ class DraftRunner(ModelRunner):
             dist.send(fused_response, dst=0, group=self.async_pg)
             dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
 
+        overlap = (self._sec_begin('overlap')
+                   if measure_overlap and B == self.config.max_num_seqs else None)
         partial_tree_decode_args = {
             "num_tokens": num_tokens,
             "seq_ids": seq_ids,
@@ -786,7 +801,7 @@ class DraftRunner(ModelRunner):
             "returned_logits": out_logits,
         }
 
-        return glue_decode_input_ids, partial_tree_decode_args
+        return glue_decode_input_ids, partial_tree_decode_args, overlap
 
     def prepare_prefill_ctxt(
         self,
@@ -1782,6 +1797,11 @@ class DraftRunner(ModelRunner):
           1 = prefill, 0 = spec request, 2 = exit.
         """
         assert self.draft_async, "draft_loop only runs in async-draft mode"
+        warmup_setting = os.environ.get("SSD_BENCH_WARMUP_REQUESTS")
+        warmup_remaining = int(warmup_setting) if warmup_setting is not None else None
+        observed_rounds = 0
+        self._bench_measuring = False
+        invalid_counts = torch.zeros((), dtype=torch.bool, device=self.device) if warmup_setting is not None else None
 
         while True:
             # 1) Wait for the next command (may be PREFILL, SPEC_REQUEST, or EXIT)
@@ -1791,8 +1811,19 @@ class DraftRunner(ModelRunner):
 
             # PREFILL: run the draft prefill and then loop back
             if cmd == 1:
+                if warmup_remaining == 0 and not self._bench_measuring:
+                    self._sec, self._sec_ev = {}, {}
+                    self._draft_step_times.clear()
+                    self._prefill_times = []
+                    torch.cuda.reset_peak_memory_stats(self.device)
+                    run_seed = os.environ.get("SSD_DRAFT_RUN_SEED")
+                    if run_seed is not None:
+                        torch.cuda.manual_seed(int(run_seed))
+                    self._bench_measuring = True
                 _pf0 = time.perf_counter()
-                self.draft_async_prefill()
+                prefills = self.draft_async_prefill()
+                if warmup_remaining is not None and not self._bench_measuring:
+                    warmup_remaining -= prefills
                 torch.cuda.synchronize()
                 if not hasattr(self, '_prefill_times'):
                     self._prefill_times = []
@@ -1823,7 +1854,8 @@ class DraftRunner(ModelRunner):
                     _d0 = time.perf_counter()
 
                 _tk = self._sec_begin('service')
-                glue_decode_input_ids, partial_tree_decode_args = self._service_spec_request()
+                glue_decode_input_ids, partial_tree_decode_args, overlap = self._service_spec_request(
+                    measure_overlap=self._bench_measuring)
                 self._sec_end(_tk)
 
                 if _prof or PROFILE_DRAFT:
@@ -1835,6 +1867,12 @@ class DraftRunner(ModelRunner):
                 _tk = self._sec_begin('build')
                 tree_decode_args = self._build_tree_batch(partial_tree_decode_args, glue_decode_input_ids)
                 self._sec_end(_tk)
+                if self._bench_measuring:
+                    requests = tree_decode_args["cache_hits"].numel()
+                    rows = tree_decode_args["input_ids"].numel()
+                    if rows != requests * self.config.MQ_LEN:
+                        raise RuntimeError(f"Expected {self.config.MQ_LEN} branch rows per request; got {rows} for {requests}")
+                    observed_rounds += 1
 
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()
@@ -1852,7 +1890,13 @@ class DraftRunner(ModelRunner):
                 # Populate the local cache so future spec-requests can hit
                 _tk = self._sec_begin('populate')
                 self._populate_tree_cache(tree_decode_args, tokens, logits, tree_decode_args["cache_hits"], activations)
+                if overlap is not None:
+                    self._sec_end(overlap)
                 self._sec_end(_tk)
+                if self._bench_measuring and self.config._current_counts_b is not None:
+                    counts = self.config._current_counts_b
+                    invalid_counts.logical_or_((counts.sum(dim=1) != self.config.MQ_LEN).any())
+                    invalid_counts.logical_or_(((counts < 0) | (counts > self.config.f_max)).any())
 
                 # Mode B v2 (#24): second tree in the idle window — fork-win
                 # requests hit its (seq, 1000+m, rec') entries next round.
@@ -1881,6 +1925,17 @@ class DraftRunner(ModelRunner):
 
             # EXIT: clean up and break out of the loop
             elif cmd == 2:
+                if self._bench_measuring:
+                    if invalid_counts.item():
+                        raise RuntimeError("Observed dynamic fan-out outside the configured row budget or cap")
+                    overlap_events = self._sec_ev.get('overlap', [])
+                    if overlap_events:
+                        torch.cuda.synchronize(self.device)
+                        overlap_ms = median(start.elapsed_time(end) for start, end in overlap_events)
+                        print(f"[metrics] Full-batch draft overlap median_ms={overlap_ms:.9f} "
+                              f"rounds={len(overlap_events)}", flush=True)
+                    print(f"[metrics] Measured branch rows/request={self.config.MQ_LEN} rounds={observed_rounds} "
+                          f"draft_peak_allocated_bytes={torch.cuda.max_memory_allocated(self.device)}", flush=True)
                 if self._draft_step_times:
                     avg_ms = sum(self._draft_step_times) * 1000 / len(self._draft_step_times)
                     print(f"[metrics] Avg draft step time (ms): {avg_ms:.2f}", flush=True)
