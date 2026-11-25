@@ -249,8 +249,11 @@ under outcome keys $(k, t^{*})$. The branch rows of a round are evaluated
 together as one tree-structured attention problem: a shared prompt
 prefix, a ``glue'' pass that attends each branch's parent chain up to its
 fork point, and $K$ tree-decode steps that extend every branch by one
-token. A covered outcome is a hit (free drafting); a miss falls back to a
-\emph{backup}.
+token. Vanilla SSD encodes this structure as a boolean attention mask
+with three regions---a solid prefix block, a glue staircase, and per-step
+diagonals; Figure~\ref{fig:masks} (left) shows its shape, and what
+materializing it costs is the subject of \S\ref{sec:flash}. A covered
+outcome is a hit (free drafting); a miss falls back to a \emph{backup}.
 
 \begin{figure*}[t]
 \centering
@@ -263,6 +266,20 @@ next round's draft tokens already exist and drafting costs no wall-clock
 time; only on a miss does the system pay, by stalling (jit backup) or by
 spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
 \label{fig:flow}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{fig11_mask_vs_stages.pdf}
+\caption{Why the mask never needs to exist. Left: vanilla SSD
+materializes one boolean mask per step whose three regions are a solid
+prefix block, a glue staircase, and per-step diagonals; building and
+reading it is pure memory traffic in a bandwidth-bound pass, and its area
+grows with $K$. Right: Flash-SSD serves the frozen prefix once per round
+with no mask (stage 1, all branch queries), expresses the staircase and
+diagonals as loop bounds inside the kernels (stages 2--3), and recombines
+the partial results exactly with the FlashAttention log-sum-exp merge.}
+\label{fig:masks}
 \end{figure*}
 
 \subsection{Backup policies and the critical batch}
@@ -577,20 +594,6 @@ flat.}
 
 The mask's regions are regular enough to never exist; their structure
 becomes loop bounds and merges (Figure~\ref{fig:masks}, right).
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.94\textwidth]{fig11_mask_vs_stages.pdf}
-\caption{Why the mask never needs to exist. Left: vanilla SSD
-materializes one boolean mask per step whose three regions are a solid
-prefix block, a glue staircase, and per-step diagonals; building and
-reading it is pure memory traffic in a bandwidth-bound pass, and its area
-grows with $K$. Right: Flash-SSD serves the frozen prefix once per round
-with no mask (stage 1, all branch queries), expresses the staircase and
-diagonals as loop bounds inside the kernels (stages 2--3), and recombines
-the partial results exactly with the FlashAttention log-sum-exp merge.}
-\label{fig:masks}
-\end{figure*}
 
 \textbf{Stage 1 (prefix).} Every query legally sees the whole verified
 prefix, so this region needs no mask at all---what it needs is the right
