@@ -414,8 +414,11 @@ dynamic: per request, per position, per round.
 The quantity the scheduler needs is simple to state: for every token the
 draft guesses, \emph{the probability that the target model will accept
 it}. For the speculated token at depth $j$, let $c(j)$ be the draft's own
-probability of the token it chose---a free by-product of its forward
-pass. The scheduler estimates the acceptance probability as
+probability of the token it chose: a single scalar per position, read off
+the softmax over the vocabulary that the forward pass already computes to
+pick the token (under greedy drafting it is simply that softmax's maximum
+entry)---so it is a free by-product, with no extra model or extra pass.
+The scheduler estimates the acceptance probability as
 $\hat\alpha(j) = \mathrm{clip}(c(j))$ (clipped to $[0.01, 0.999]$ so no
 position is treated as certain) and chains these into a distribution over
 where verification will stop,
