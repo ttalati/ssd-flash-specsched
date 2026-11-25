@@ -420,6 +420,16 @@ pick the token (under greedy drafting it is simply that softmax's maximum
 entry, whose \emph{value} still varies token to token---near $1$ on an
 easy continuation, small on an uncertain one; that spread is the
 signal)---so it is a free by-product, with no extra model or extra pass.
+Why is this draft-side number a sensible stand-in for the \emph{target's}
+behavior? Both models are trained to predict the same thing---the next
+token of the same text distribution---so the draft's softmax is its best
+available estimate of what the target will emit, and its value on the
+chosen token is its estimate that the target agrees. Nor must the
+estimate be perfectly calibrated: the allocator only \emph{ranks}
+outcomes with it, so what matters is that higher $c$ reliably means
+higher acceptance (Figure~\ref{fig:hitedge}, right), and
+\S\ref{sec:estimator} shows that every attempt to recalibrate the raw
+value makes the system measurably worse.
 The scheduler estimates the acceptance probability as
 $\hat\alpha(j) = \mathrm{clip}(c(j))$ (clipped to $[0.01, 0.999]$ so no
 position is treated as certain) and chains these into a distribution over
