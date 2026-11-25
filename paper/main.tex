@@ -402,9 +402,11 @@ size at 14B ($245.4\approx245.9$, $399.9$ vs.\ $418.6$,
 $746.1\approx742.3$, $1239.5\approx1240.7$ tok/s at $B{=}2/4/8/16$) and
 again at 32B ($725.7\approx726.3$). The static baseline's entire strength is its
 \emph{budget} $(K, F)$; the shape of a static schedule contributes
-nothing. (This also justifies the baseline tuning in \S\ref{sec:eval}:
-the strongest static opponent is simply the best constant.) If allocation
-is to help, it must be dynamic: per request, per position, per round.
+nothing. (This result also protects the evaluation in \S\ref{sec:eval}:
+our tuned static baseline there is the best \emph{constant} fan-out, and
+since no static shape beats the best constant, no stronger static
+opponent was left untested.) If allocation is to help, it must be
+dynamic: per request, per position, per round.
 
 \subsection{The model}
 \label{sec:model}
