@@ -17,6 +17,7 @@ from time import perf_counter
 from types import SimpleNamespace
 
 from theorem12_policy import fan_out, fit
+from theorem12_greedy import attach_trace, first_divergences, verified_tie
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASETS = ("humaneval", "alpaca", "gsm8k", "ultrafeedback")
@@ -116,6 +117,7 @@ def worker(job_path, result_path):
         sample_params = SamplingParams(temperature=0.0, ignore_eos=True, max_new_tokens=output_len)
         repeats = math.ceil(batch / len(warmup))
         llm.generate(warmup * repeats, warmup_params, use_tqdm=False)
+        trace = attach_trace(llm, job["witnesses"]) if "witnesses" in job else None
         torch.manual_seed(job["seed"])
         torch.cuda.reset_peak_memory_stats(0)
         started = perf_counter()
@@ -153,6 +155,10 @@ def worker(job_path, result_path):
         }
         if job["phase"] == "calibration":
             result["calibration"] = calibration_observations(metrics, width, k)
+        if job["phase"] == "evaluation":
+            result["output_tokens"] = tokens
+        if trace is not None:
+            result["greedy_trace"] = trace
     finally:
         llm.exit(hard=False)
     write_json(result_path, result)
@@ -224,7 +230,7 @@ def run_block(directory, phase, batch, repetition, configurations, splits, timeo
             order.reverse()
     else:
         random.Random(f"{name}-20261125").shuffle(order)
-    results = []
+    results, jobs = [], []
     attempt = 1
     while (directory / f"{name}-attempt{attempt}").exists():
         attempt += 1
@@ -237,14 +243,42 @@ def run_block(directory, phase, batch, repetition, configurations, splits, timeo
                "output_len": 64 if pilot else 256, "seed": 71291 + repetition,
                "prompts": splits[phase], "warmup": splits["warmup"]}
         print(f"{name} {arm} K={k} MQ={sum(rows)}", flush=True)
+        jobs.append(job)
         results.append(execute(attempt_dir / f"{arm}-k{k}-f{width}", job, timeout))
     for key in ("prompt_token_hash", "tokenizer", "torch_version", "cuda_version"):
         if len({row[key] for row in results}) != 1:
             raise RuntimeError(f"{key} differs across arms in {attempt_dir}")
-    if phase == "evaluation" and len({row["output_token_hash"] for row in results}) != 1:
-        raise RuntimeError(f"Greedy outputs differ across arms in {attempt_dir}")
+    if phase == "evaluation":
+        gate = check_greedy_pair(results, jobs, attempt_dir, timeout)
+        for row in results:
+            row.pop("output_tokens")
+            row["greedy_gate"] = gate
     write_json(block, results)
     return results
+
+
+def check_greedy_pair(results, jobs, directory, timeout):
+    if results[0]["output_token_hash"] == results[1]["output_token_hash"]:
+        return {"status": "exact", "divergences": 0}
+    witnesses = first_divergences(*(row["output_tokens"] for row in results))
+    print(f"{directory.name}: replaying both arms to check {len(witnesses)} greedy divergences", flush=True)
+    replays = []
+    for measured, job in zip(results, jobs):
+        replay = execute(directory / f"{job['arm']}-greedy-replay", {**job, "witnesses": witnesses}, timeout)
+        if any(replay[key] != measured[key] for key in ("output_token_hash", "prompt_token_hash")):
+            raise RuntimeError(f"Greedy output was not reproduced by {job['arm']} in {directory}")
+        replays.append(replay)
+
+    evidence = {}
+    for index, witness in witnesses.items():
+        left, right = (row["greedy_trace"].get(index) for row in replays)
+        passed = left is not None and right is not None and verified_tie(witness, left, right)
+        evidence[index] = {**witness, jobs[0]["arm"]: left, jobs[1]["arm"]: right, "verified_tie": passed}
+    write_json(directory / "greedy-adjudication.json", evidence)
+    failures = sum(not row["verified_tie"] for row in evidence.values())
+    if failures:
+        raise RuntimeError(f"D10 did not explain {failures} greedy divergences in {directory}")
+    return {"status": "verified_ties", "divergences": len(witnesses)}
 
 
 def backup_for(batch):
@@ -294,7 +328,7 @@ def summarize(runs, selected):
     pairs = [repetitions[rep] for rep in sorted(repetitions)]
     fields = ("throughput", "wall_seconds", "cache_hit_rate", "accepted_draft_tokens_per_request_round",
               "draft_overlap_median_ms", "target_verify_median_ms", "target_wait_for_draft_host_ms",
-              "draft_sections")
+              "draft_sections", "greedy_gate")
     return {
         "selected": selected,
         "paired_throughput": paired_stats([pair["specsched"]["throughput"] for pair in pairs],
@@ -349,7 +383,7 @@ def experiment(args):
             "target_ranks": list(range(TARGET_TP)), "draft_rank": TARGET_TP,
             "batches": list(batches), "backup": {str(batch): backup_for(batch) for batch in batches},
             "temperature": 0.0, "flash_ssd": False, "profiling_grid": BUDGETS,
-            "calibration_widths": WIDTHS, "evaluation_repetitions": repetitions}
+            "calibration_widths": WIDTHS, "evaluation_repetitions": repetitions, "greedy_gate": "D10"}
     if args.plan:
         print(json.dumps(plan, indent=2))
         return
@@ -362,6 +396,7 @@ def experiment(args):
     args.output.mkdir(parents=True, exist_ok=True)
     source_files = sorted((ROOT / "ssd").rglob("*.py")) + [
         Path(__file__).resolve(), ROOT / "bench/theorem12_policy.py", ROOT / "bench/bench_helpers.py",
+        ROOT / "bench/theorem12_greedy.py",
     ]
     devices = [torch.cuda.get_device_properties(rank) for rank in range(WORLD_SIZE)]
     placement = [{"rank": rank, "role": "verifier" if rank < TARGET_TP else "drafter",
@@ -378,6 +413,7 @@ def experiment(args):
                     "environment": {key: os.environ[key] for key in (
                         "SSD_HF_CACHE", "SSD_DATASET_DIR", "SSD_CUDA_ARCH", "TORCH_CUDA_ARCH_LIST",
                         "CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER",
+                        "NCCL_NET_PLUGIN", "NCCL_IB_DISABLE", "NCCL_NET",
                     ) if key in os.environ}}
     manifest_path = args.output / "manifest.json"
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != json.loads(json.dumps(run_metadata)):

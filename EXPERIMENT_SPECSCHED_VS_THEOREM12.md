@@ -94,10 +94,15 @@ results. [Original SSD paper and Theorem 12](https://arxiv.org/html/2603.03251v2
 - Run five paired repetitions per resolved batch size. Alternate which
   arm runs first, and use the same warmup, ordered prompts, output length,
   and seed within each pair.
-- Require each arm to finish the complete workload. Require exact agreement
-  of greedy output token sequences, identical prompt tokens, and verified
-  runtime branch-row accounting. Keep each failed attempt's logs and rerun
-  the whole pair when resuming.
+- Require each arm to finish the complete workload with identical prompt
+  tokens and verified runtime branch-row accounting. Compare greedy output
+  tokens exactly first. If they differ, replay both arms and require each
+  to reproduce its measured stream. At the first divergence of every
+  affected prompt, require both choices to be among the two highest target
+  logits in both replays and an exact tie between those choices in at least
+  one replay. Archive the verifier evidence. Exclude replay timings from
+  the throughput comparison. Keep failed attempts' logs and rerun the
+  whole pair when resuming.
 - Report per-arm throughput and the paired absolute and relative throughput
   differences. Include individual repetitions, the standard deviation of
   paired differences, and a 95% percentile bootstrap interval over paired
@@ -136,9 +141,8 @@ the tokens by 0.125, one representable BF16 step at these scores.
 
 The indices are zero-based. This is the numerical case covered by the
 repository's [D10 tie-adjudication rule](AUDIT_AND_DEVIATIONS.md#d10--byte-identity-at-t0-is-tie-conditional-not-an-invariant-2026-11-01).
-The current experiment gate requires identical token sequences. The full
-comparison has yet to start and will profile its own budgets on the larger
-workload.
+The batch-size-16 pilot pair passes D10. The full comparison uses the same
+rule and profiles its own budgets on the larger workload.
 
 On this host, the run used the project environment's Ninja binary and set
 `NCCL_NET_PLUGIN=none`, `NCCL_IB_DISABLE=1`, and `NCCL_NET=Socket`.
@@ -172,5 +176,5 @@ counts, frozen selections, and summary JSON. Reusing the output directory
 resumes completed blocks when the manifest matches. A pilot directory
 cannot be resumed as a full experiment.
 
-**Status** — Five-GPU pilot profiling and calibration finished. The
-batch-size-16 pair failed strict token identity at four verified BF16 ties.
+**Status** — The five-GPU pilot passed. Batch size 1 matched exactly,
+and batch size 16 passed D10 with four verified BF16 ties.

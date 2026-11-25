@@ -31,6 +31,7 @@ class Verifier(VerifierBase):
         self.metrics = metrics
         self.record_cache_transitions = os.environ.get("SSD_RECORD_CACHE_TRANSITIONS") == "1"
         self.record_cuda_timing = "SSD_BENCH_WARMUP_REQUESTS" in os.environ
+        self.greedy_trace = None
 
     def prefill(self, seqs: list[Sequence], eagle: bool = False) -> VerifyResult:
         result = self.target_model_runner.call("run", seqs, True)
@@ -314,6 +315,8 @@ class Verifier(VerifierBase):
         if self.record_cuda_timing:
             verify_end.record()
             self.metrics.setdefault("target_verify_cuda_events", []).append((batch_size, verify_start, verify_end))
+        if self.greedy_trace is not None:
+            self.greedy_trace(seqs, logits_p, new_suffixes, recovery_tokens)
 
         if _prof:
             torch.cuda.synchronize()
