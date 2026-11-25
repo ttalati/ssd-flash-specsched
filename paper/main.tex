@@ -336,15 +336,26 @@ fixed in all reported cells, for \emph{every} system including baselines.
 The first is admission thrash. The engine stores the KV cache as a pool
 of fixed-size blocks, and the scheduler admits queued prompts whenever
 blocks are free. With 512 prompts queued at low batch, that policy spends
-every freed block on admitting a \emph{new} request, leaving none for the
-requests already running---which get evicted and must redo their prefill
-from scratch, over and over. The fix is a watermark: admit new work only
-while a cushion of free blocks remains, so running requests can always
-finish (autoregressive $B{=}2$ went from \tps{59.2} to \tps{131.2}). A
-harsher fix, a hard cap on in-flight requests, was tried and rejected: a
-cap refills the batch one request at a time as each completes, and every
-single admission interrupts the asynchronous draft pipeline, costing
-$-19\%$ on asynchronous cells. The second is a tensor-parallel sizing
+every freed block on admitting a \emph{new} request, so when a running
+request needs a block to grow, the scheduler makes room by evicting the
+youngest running request, which must later redo its prefill from scratch.
+The oldest requests always keep their blocks, so progress never stops---but
+each completion's freed blocks admit yet another prompt that re-saturates
+the pool, and the evict-and-re-prefill cycle repeats (${\sim}13$M
+re-prefilled tokens over the 131k-token instrument). The fix we chose was
+simple: keep the bulk admission but place a watermark under it---stop
+admitting whenever either pool's free blocks fall below a reserve sized
+to cover many rounds of growth for every running request---so running
+requests can always grow without evicting anyone, and completions re-open
+admission by freeing blocks (and we saw that autoregressive $B{=}2$ went
+from \tps{59.2} to \tps{131.2}, with healthy cells unchanged). A harsher
+fix, a hard cap on in-flight requests, would also prevent saturation---
+never hold more than the batch size, admit a new prompt only when one
+finishes---but it was tried and rejected: under a cap every completion
+triggers a one-sequence prefill pass to refill its slot, each such pass
+interrupts the asynchronous draft pipeline, and over 512 prompts that
+steady drip costs $-19\%$ on asynchronous cells. The watermark instead
+admits in occasional bursts, paying the interruption rarely. The second is a tensor-parallel sizing
 race. Each TP rank sizes its own KV block pool by probing its own GPU's
 free memory, so when one GPU is under outside memory pressure, that rank
 builds a smaller pool than its peers---while the scheduler issues block
