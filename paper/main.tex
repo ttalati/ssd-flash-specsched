@@ -446,7 +446,15 @@ P(\text{stop at } k) &= \Bigl(\textstyle\prod_{j \le k}
 P(\text{all } K \text{ accepted}) &= \textstyle\prod_{j \le K}
 \hat\alpha(j),
 \end{align*}
-which telescopes to total mass one. Each candidate branch (position $k$,
+which telescopes to total mass one. Note the chain does not automatically
+pile budget onto the early positions: each $P(\text{stop at } k)$ carries
+the product of all earlier $\hat\alpha$'s but only a single rejection
+factor $(1 - \hat\alpha(k{+}1))$, so for a confident draft the largest
+single outcome is full acceptance---uniform $\hat\alpha = 0.9$ at $K{=}4$
+gives $P = 0.10/0.09/0.08/0.07/0.66$---and the budget flows \emph{deep}.
+Mass concentrates early only when confidence actually drops early; in
+general it peaks just before the first weak link in the chain
+(Figure~\ref{fig:model}). Each candidate branch (position $k$,
 candidate $m$) is scored by its hit probability
 \begin{equation*}
 G(k, m) \;=\; P(\text{stop at } k) \cdot g(k, m),
@@ -499,6 +507,24 @@ implementation exploits; we verify optimality against exhaustive
 enumeration in unit tests. The one structural constant, the per-position
 cap $f_{\max}$, measures flat ($650.4/651.9/652.2$ tok/s at
 $f_{\max}{=}6/8/10$), supporting the no-pretuning claim.
+
+\textbf{What the model costs at runtime.} Although $g$ is defined over
+the whole vocabulary, the scheduler never materializes it there: only the
+top $f_{\max}$ candidates per position can ever be covered, so per
+position it takes one top-$(f_{\max}{+}1)$ of the logits and one
+log-sum-exp over the vocabulary, shared by everything downstream. The
+rejected-token mask is applied analytically---that token's mass is
+subtracted from the normalizer,
+$\mathrm{lse}_{\text{masked}} = \mathrm{lse} + \log\bigl(1 -
+e^{\,s - \mathrm{lse}}\bigr)$ for the rejected token's logit $s$---rather
+than by a second full-vocabulary softmax, and the same pass yields the
+confidences $c(j)$ and the fork-token candidates, so nothing
+vocabulary-sized is computed twice. Placement is one top-$k$ over the
+$(K{+}1)\cdot f_{\max}$ scores per request, and the whole chain runs
+without a single CPU--GPU synchronization. Tuned this way the allocator
+adds $0.23$\,ms of GPU time per draft round, down from $2.27$\,ms in its
+first integration---about $2\%$ of an $11$--$13$\,ms round, which is what
+lets a ``free'' signal stay effectively free.
 
 Two further levels exist. A cross-request auction (``batch\_global'',
 Figure~\ref{fig:alloc}c)
