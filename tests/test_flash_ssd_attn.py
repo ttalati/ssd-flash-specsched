@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ssd.engine.flash_ssd_attn import (  # noqa: E402
     FlashSSDScratchpad,
+    RaggedTritonStage1,
+    TritonStage1,
     merge_lse,
     ref_full_attention,
     ref_stage1,
@@ -25,6 +27,48 @@ from ssd.engine.flash_ssd_attn import (  # noqa: E402
 )
 
 CUDA = torch.cuda.is_available()
+
+
+@pytest.mark.skipif(not CUDA, reason="CUDA required")
+@pytest.mark.parametrize("splits", [1, 2])
+def test_stage1_specializations_replay_variable_branch_counts(splits):
+    torch.manual_seed(7)
+    bs, mq, hq, hkv, dim, page = 4, 9, 4, 2, 32, 128
+    device, dtype = torch.device("cuda"), torch.bfloat16
+    prefix = torch.tensor([193, 485, 161, 1], dtype=torch.int32)
+    pages_per_seq = 4
+    dbt = torch.arange(bs * pages_per_seq, dtype=torch.int32).view(bs, pages_per_seq)
+    q = torch.randn(bs * mq, hq, dim, device=device, dtype=dtype)
+    cache_shape = (bs * pages_per_seq, page, hkv, dim)
+    keys = torch.randn(cache_shape, device=device, dtype=dtype)
+    values = torch.randn_like(keys)
+    args = (bs, mq, hq, hkv, dim, page, pages_per_seq, device, dtype)
+    fixed = TritonStage1(*args, splits=splits)
+    ragged = RaggedTritonStage1(*args, max_rows=bs * mq, splits=splits)
+    fixed.plan_round(prefix, dbt)
+    ragged.plan_round(prefix, dbt)
+    fixed_expected = tuple(output.clone() for output in fixed.run(q, (keys, values)))
+    ragged.run(q, (keys, values))
+    torch.cuda.synchronize()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        output = ragged.run(q, (keys, values))
+
+    graph.replay()
+    for actual, expected in zip(output, fixed_expected):
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+    # Three live requests in a four-request graph. One receives zero branches.
+    counts = torch.tensor([0, 23, 4], dtype=torch.int32)
+    ragged.plan_round(prefix, dbt, counts)
+    graph.replay()
+    slots = torch.arange(bs).repeat_interleave(torch.tensor([0, 23, 4, mq]))
+    prefix_shape = (bs, pages_per_seq * page, hkv, dim)
+    expected_o, expected_lse = ref_stage1(
+        q.float().cpu(), keys.view(prefix_shape).float().cpu(), values.view(prefix_shape).float().cpu(),
+        slots, prefix, dim ** -0.5)
+    torch.testing.assert_close(output[0].float().cpu(), expected_o, rtol=0.025, atol=0.02)
+    torch.testing.assert_close(output[1].cpu(), expected_lse, rtol=0.005, atol=0.02)
 
 
 def make_case(seed=0, B=3, M=8, Hq=4, Hkv=2, D=16, K=3, Lmax=24, dtype=torch.float32):

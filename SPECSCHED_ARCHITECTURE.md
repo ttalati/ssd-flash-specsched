@@ -96,6 +96,8 @@ The batch has a fixed total budget `B * MQ_LEN`, but requests can receive differ
 
 This mode creates ragged request trees, so it requires `--flash-ssd`. The runner preserves the total output shape required by the communication path and passes per-row counts into tree construction. In the current implementation, bypassed rows are heavily deprioritized but may still receive budget if other rows cannot use the remaining capacity.
 
+Flash-SSD selects the branch layout when it captures its CUDA graphs. Fixed per-request budgets use the original Triton prefix kernels with constant-stride row indexing. Batch-global allocation uses a separate Triton specialization that reads per-request branch counts and offsets. When FlashInfer supplies prefix attention, its query offsets describe the selected layout. Both paths reuse the same attention kernels for glue and branch history, which already take a request index for each branch.
+
 ### `tree_beam` and `tree_reject`
 
 These modes start with the intra-request allocation. When a position receives enough branches and its top candidate dominates, some sibling guesses can be converted into a small beam below that candidate.

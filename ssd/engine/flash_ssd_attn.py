@@ -843,11 +843,10 @@ class TritonStage1:
     DIRECT_NC = 6   # split-KV v2: <= this many chunks (L<=384) runs the v1
                     # single-pass path in-kernel; above it, SPLITS CTAs share
                     # the chunk loop and a merge kernel combines partials
+    ragged = False
 
     def __init__(self, bs, mq, num_qo_heads, num_kv_heads, head_dim,
-                 page_size, max_blocks, device, dtype,
-                 ragged: bool = False, max_rows: int | None = None,
-                 splits: int = 1):
+                 page_size, max_blocks, device, dtype, splits: int = 1):
         assert page_size % self.BLOCK_N == 0
         self.bs, self.mq = bs, mq
         self.hq, self.hkv, self.d = num_qo_heads, num_kv_heads, head_dim
@@ -861,12 +860,9 @@ class TritonStage1:
                               dtype=dtype, device=device)
         self.lse1 = torch.empty(bs * mq, num_qo_heads,
                                 dtype=torch.float32, device=device)
-        # Ledger #10 (batch_global): per-request row counts vary; the grid
-        # covers the per-request MAX tile count and surplus tiles early-exit.
-        self.ragged = ragged
-        self.max_rows = min(max_rows, bs * mq) if ragged else mq
-        self.roff = torch.zeros(bs, dtype=torch.int32, device=device)
-        self.rcnt = torch.full((bs,), mq, dtype=torch.int32, device=device)
+        self.max_rows = mq
+        # Unused pointer arguments in the fixed-budget kernel specialization.
+        self.roff = self.rcnt = self.plen
         # Split-KV v2 partials (zero-init: empty splits park -inf LSE and the
         # merge multiplies their O by weight 0 — must never be NaN)
         self.splits = max(1, int(splits))
@@ -878,26 +874,10 @@ class TritonStage1:
                                     float("-inf"), dtype=torch.float32,
                                     device=device)
 
-    def plan_round(self, prefix_cpu: torch.Tensor, dbt_cpu: torch.Tensor,
-                   row_totals_cpu: torch.Tensor | None = None):
-        """prefix_cpu: [bs] int32 prefix lengths; dbt_cpu: [bs, <=max_blocks];
-        row_totals_cpu (ragged only): [<=bs] per-request row counts."""
+    def plan_round(self, prefix_cpu: torch.Tensor, dbt_cpu: torch.Tensor):
+        """Stage [bs] prefix lengths and [bs, <=max_blocks] block tables."""
         self.plen.copy_(prefix_cpu, non_blocking=True)
         self.dbt[:, : dbt_cpu.shape[1]].copy_(dbt_cpu, non_blocking=True)
-        if self.ragged:
-            if row_totals_cpu is None:
-                # Capture/warmup plan: no round exists yet — uniform rows per
-                # request (matches the buffers' init and the captured shapes).
-                rt = torch.full((self.bs,), self.mq, dtype=torch.int32)
-            else:
-                rt = row_totals_cpu.to(torch.int32)
-            B = rt.shape[0]
-            cnt = torch.zeros(self.bs, dtype=torch.int32)
-            cnt[:B] = rt                       # pad requests: 0 rows
-            off = torch.zeros(self.bs, dtype=torch.int32)
-            off[1:] = torch.cumsum(cnt, 0)[:-1]
-            self.rcnt.copy_(cnt, non_blocking=True)
-            self.roff.copy_(off, non_blocking=True)
 
     @torch.inference_mode()
     def run(self, q, paged_kv, return_lse=True):
@@ -954,3 +934,32 @@ class TritonStage1:
             num_warps=self.NUM_WARPS, num_stages=self.NUM_STAGES,
         )
         return self.o1, self.lse1
+
+
+class RaggedTritonStage1(TritonStage1):
+    """Batch-global variant with its own compiled row-addressing kernels."""
+
+    ragged = True
+
+    def __init__(self, bs, mq, num_qo_heads, num_kv_heads, head_dim,
+                 page_size, max_blocks, device, dtype, *, max_rows, splits=1):
+        super().__init__(bs, mq, num_qo_heads, num_kv_heads, head_dim,
+                         page_size, max_blocks, device, dtype, splits=splits)
+        self.max_rows = min(max_rows, bs * mq)
+        self.roff = torch.arange(bs, dtype=torch.int32, device=device) * mq
+        self.rcnt = torch.full((bs,), mq, dtype=torch.int32, device=device)
+
+    def plan_round(self, prefix_cpu, dbt_cpu, row_totals_cpu=None):
+        counts = torch.full((self.bs,), self.mq, dtype=torch.int32)
+        if row_totals_cpu is not None:
+            batch = row_totals_cpu.numel()
+            if (row_totals_cpu.ndim != 1 or not 0 < batch <= self.bs
+                    or (row_totals_cpu < 0).any() or (row_totals_cpu > self.max_rows).any()
+                    or row_totals_cpu.sum() != batch * self.mq):
+                raise ValueError("Batch-global branch counts do not match the captured budget")
+            counts[:batch] = row_totals_cpu
+        # Padding requests consume MQ rows each against their dummy prefix.
+        offsets = counts.cumsum(0, dtype=torch.int32) - counts
+        super().plan_round(prefix_cpu, dbt_cpu)
+        self.rcnt.copy_(counts, non_blocking=True)
+        self.roff.copy_(offsets, non_blocking=True)

@@ -1527,9 +1527,14 @@ class DraftRunner(ModelRunner):
         dbt = payload["block_tables"]  # [B, M] - constant across steps
         
         # Use compiled function for batch-size independent computations
-        _, step_rope_positions, step_context_lens, step_slot_maps = self._compute_step_positions_and_slot_maps(
-            initial_positions, initial_rope_positions, dbt, B, K, F, N, self.config.MQ_LEN
-        )
+        if self.config.dynamic_mode == "batch_global":
+            # Ragged Flash-SSD uses scratchpad rows and explicit sequence indices.
+            step_rope_positions = initial_rope_positions[None, :] + self._step_rope_offsets[:K]
+            step_context_lens = step_slot_maps = None
+        else:
+            _, step_rope_positions, step_context_lens, step_slot_maps = self._compute_step_positions_and_slot_maps(
+                initial_positions, initial_rope_positions, dbt, B, K, F, N, self.config.MQ_LEN
+            )
 
         _prof = os.environ.get("SSD_PROFILE", "0") == "1"
         if "_all_greedy" not in payload:
@@ -1895,8 +1900,11 @@ class DraftRunner(ModelRunner):
                 self._sec_end(_tk)
                 if self._bench_measuring and self.config._current_counts_b is not None:
                     counts = self.config._current_counts_b
-                    invalid_counts.logical_or_((counts.sum(dim=1) != self.config.MQ_LEN).any())
-                    invalid_counts.logical_or_(((counts < 0) | (counts > self.config.f_max)).any())
+                    if self.spec_sched.mode == "batch_global":
+                        invalid_counts.logical_or_(counts.sum() != counts.shape[0] * self.config.MQ_LEN)
+                    else:
+                        invalid_counts.logical_or_((counts.sum(dim=1) != self.config.MQ_LEN).any())
+                    invalid_counts.logical_or_(((counts < 0) | (counts > self.spec_sched.f_max)).any())
 
                 # Mode B v2 (#24): second tree in the idle window — fork-win
                 # requests hit its (seq, 1000+m, rec') entries next round.

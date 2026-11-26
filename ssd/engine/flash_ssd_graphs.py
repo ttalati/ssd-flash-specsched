@@ -30,7 +30,7 @@ import os
 
 import torch
 
-from ssd.engine.flash_ssd_attn import FlashSSDPayload, TritonStage1
+from ssd.engine.flash_ssd_attn import FlashSSDPayload, RaggedTritonStage1, TritonStage1
 from ssd.utils.context import reset_context, set_context
 
 
@@ -62,6 +62,7 @@ class FlashSSDGraphs:
         self.glue1_graphs = {}  # bs -> (graph, out_logits), D2 1-token glue
         self.glue2_graphs = {}  # bs -> (graph, out_logits), Mode B v2 (#24)
         self._tree2 = cfg.tree2_k > 0 and cfg.dynamic_mode == "tree_reject"
+        self.batch_global = cfg.dynamic_mode == "batch_global"
         self.g2_mask = torch.tril(torch.ones(self.K, self.K, dtype=torch.bool,
                                              device=d))
         self.stage1 = {}        # bs -> graph-mode FlashInfer wrapper
@@ -131,7 +132,6 @@ class FlashSSDGraphs:
                 _s1 = "fi" if bs * self.MQ > 600 else "triton"
             _sp_env = os.environ.get("SSD_S1_SPLITS")
             _s1_splits = int(_sp_env) if _sp_env else (8 if bs == 1 else 1)
-            _bg_ragged = cfg.dynamic_mode == "batch_global"
             if _s1 == "fi":
                 self.stage1[bs] = flashinfer.BatchPrefillWithPagedKVCacheWrapper(
                     runner.workspace_buffer, "NHD",
@@ -143,17 +143,15 @@ class FlashSSDGraphs:
                     paged_kv_last_page_len_buf=torch.zeros(bs, dtype=torch.int32, device=d),
                 )
             else:
-                # Triton tiny-tile stage-1 (graph-timed 15.8us @ L=320 vs
-                # FlashInfer 41us; see TritonStage1). Same run() contract.
-                # batch_global (ledger #10) uses the RAGGED variant: same
-                # kernel, row lookup via per-request offsets/counts instead of
-                # the uniform b*MQ arithmetic — removes the FlashInfer tax.
+                # Choose a kernel specialization before CUDA graph capture.
                 nqo, nkv, hd, ps, dt = self._plan_cfg
-                self.stage1[bs] = TritonStage1(
-                    bs, self.MQ, nqo, nkv, hd, ps, self.max_blocks, d, dt,
-                    ragged=_bg_ragged,
-                    max_rows=(cfg.f_max * (self.K + 1)) if _bg_ragged else None,
-                    splits=_s1_splits)
+                args = (bs, self.MQ, nqo, nkv, hd, ps, self.max_blocks, d, dt)
+                if self.batch_global:
+                    self.stage1[bs] = RaggedTritonStage1(
+                        *args, max_rows=runner.spec_sched.f_max * (self.K + 1),
+                        splits=_s1_splits)
+                else:
+                    self.stage1[bs] = TritonStage1(*args, splits=_s1_splits)
 
         self._capture_all()
 
@@ -171,7 +169,7 @@ class FlashSSDGraphs:
         """Per-round Stage-1 plan (verified prefix only), on CPU tensors to
         avoid device syncs inside plan. Pads dead rows with page 0 / length 1.
         row_totals_cpu (ledger #10, batch_global): ragged per-request query
-        counts summing to B*MQ_LEN; pad requests get 0 queries."""
+        counts summing to B*MQ_LEN; pad requests get MQ_LEN dummy queries."""
         bs = self.pick_bs(B)
         pos_offset = -1 if self.r.config.use_eagle else 0
         prefix = (num_tokens + pos_offset - 1).to(torch.int32).cpu()
@@ -180,11 +178,12 @@ class FlashSSDGraphs:
             prefix = torch.cat([prefix, torch.ones(bs - B, dtype=torch.int32)])
             pad_rows = torch.zeros(bs - B, dbt_cpu.shape[1], dtype=dbt_cpu.dtype)
             dbt_cpu = torch.cat([dbt_cpu, pad_rows], dim=0)
-        if isinstance(self.stage1[bs], TritonStage1):
-            # Async H2D buffer copies; no FlashInfer plan at all. Ragged mode
-            # (batch_global) additionally stages per-request row offsets/counts.
-            self.stage1[bs].plan_round(prefix, dbt_cpu.to(torch.int32),
-                                       row_totals_cpu=row_totals_cpu)
+        stage1 = self.stage1[bs]
+        if isinstance(stage1, RaggedTritonStage1):
+            stage1.plan_round(prefix, dbt_cpu.to(torch.int32), row_totals_cpu)
+            return bs
+        if isinstance(stage1, TritonStage1):
+            stage1.plan_round(prefix, dbt_cpu.to(torch.int32))
             return bs
         counts = (prefix + self.block_size - 1) // self.block_size
         kv_indptr = torch.zeros(bs + 1, dtype=torch.int32)
@@ -205,7 +204,7 @@ class FlashSSDGraphs:
                     1, bs - B + 1, dtype=torch.int32) * self.MQ
         else:
             qo = self.bufs[bs]["plan_qo"]
-        self.stage1[bs].plan(
+        stage1.plan(
             qo, kv_indptr, kv_indices, lpl.to(torch.int32),
             nqo, nkv, hd, ps, causal=False, q_data_type=dt, kv_data_type=dt,
         )
@@ -340,10 +339,13 @@ class FlashSSDGraphs:
                 self.tree_graphs[(bs, step)] = (g, out)
                 reset_context()
         torch.cuda.synchronize()
+        layout = "batch-global" if self.batch_global else "fixed per-request"
+        stage1_backends = ", ".join(f"{bs}:{type(stage).__name__}" for bs, stage in self.stage1.items())
         print(f"[Flash-SSD] captured {len(self.glue_graphs)} glue + "
               f"{len(self.glue1_graphs)} glue1 (D2) + "
               f"{len(self.tree_graphs)} tree-step CUDA graphs "
-              f"(bs={self.bs_list})", flush=True)
+              f"(bs={self.bs_list}, {layout} branch budget)", flush=True)
+        print(f"[Flash-SSD] prefix kernels by batch size: {stage1_backends}", flush=True)
 
     # ---------------------------------------------------------------- replay
 
