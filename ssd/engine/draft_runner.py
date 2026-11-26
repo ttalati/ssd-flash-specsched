@@ -78,8 +78,10 @@ class DraftRunner(ModelRunner):
                     mq_len=self.config.MQ_LEN,
                     device=self.device,
                     mode=_dyn,
-                    f_max=getattr(self.config, 'f_max', 8),
+                    f_max=self.config.f_max,
                     beam_tau=getattr(self.config, 'beam_tau', 0.5),
+                    max_batch_size=self.config.max_num_seqs,
+                    vocab_size=self.hf_config.vocab_size,
                 )
                 print(f'[SpecSched++] {_dyn} allocator on, MQ_LEN={self.config.MQ_LEN}, '
                       f'f_max={self.spec_sched.f_max}', flush=True)

@@ -90,6 +90,8 @@ The sequence of gains at a position is non-increasing. Therefore, taking a prefi
 
 Each request receives the same total budget `MQ_LEN`. The allocator flattens its gains across all `K+1` stopping positions, selects the largest `MQ_LEN` gains, and counts how many selected candidates belong to each position. This is an exact optimum for the model's per-request objective and fixed budget. It uses one `topk` per request over a small `[K+1, f_max]` tensor.
 
+By default, each outcome can receive the entire request budget if its candidates have the highest estimated gains. Use `--f-max N` to limit candidates and eligible branches at each outcome, or set `f_max=N` in the Python engine configuration. This option reduces the width of the per-outcome candidate and gain tensors. Batch-global allocation uses the available batch budget as the default candidate bound and keeps its existing per-request floor.
+
 ### `batch_global`
 
 The batch has a fixed total budget `B * MQ_LEN`, but requests can receive different budgets. It first builds each request's hit curve, then allocates extra branches using log utility so weakly covered requests are not starved by requests with already high predicted coverage. A floor reserves branches for every request before distributing the surplus. Low-acceptance requests can be bypassed after warm-up and filled through n-gram lookup.

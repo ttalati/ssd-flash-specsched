@@ -121,7 +121,7 @@ class SpecSchedAllocator:
         mq_len: int,
         device: torch.device,
         mode: str = "intra_seq",
-        f_max: int = 8,
+        f_max: int | None = None,
         bypass_threshold: float = 0.25,
         warmup_rounds: int = 3,
         beta_warmup: float = 0.3,
@@ -130,17 +130,24 @@ class SpecSchedAllocator:
         cdf_blend: float = 0.5,
         cold_start_alpha: float = 0.7,
         beam_tau: float = 0.5,
+        max_batch_size: int | None = None,
+        vocab_size: int | None = None,
     ):
         assert mode in ("intra_seq", "batch_global", "tree_beam", "tree_reject"), f"unknown mode {mode}"
         self.beam_tau = beam_tau
         self._beam_convert = None  # [B, K+1] bool, set per round in tree modes
-        assert 1 <= mq_len <= f_max * (K + 1), (
-            f"mq_len={mq_len} cannot exceed f_max*(K+1)={f_max * (K + 1)}"
-        )
         self.K = K
         self.mq_len = mq_len  # per-request budget (and per-request row length)
         self.mode = mode
-        self.f_max = min(f_max, mq_len)
+        # A single outcome can receive every available row. For batch-global
+        # allocation the rows can come from the entire live batch.
+        self.f_max = mq_len * (max_batch_size or max_seqs) if mode == "batch_global" else mq_len
+        if f_max is not None:
+            self.f_max = min(f_max, self.f_max)
+        if vocab_size is not None:
+            self.f_max = min(vocab_size - 1, self.f_max)
+        if self.f_max < 1 or not 1 <= mq_len <= self.f_max * (K + 1):
+            raise ValueError(f"Budget {mq_len} cannot fit {K + 1} outcomes with {self.f_max} candidates each")
         self.device = device
         self.bypass_threshold = bypass_threshold
         self.warmup_rounds = warmup_rounds
@@ -374,7 +381,10 @@ class SpecSchedAllocator:
         and drop the masked token from the candidate list where it appears.
         """
         logits = glue_logits  # no clone, no full-V fp32 materialization
-        topv, topi = torch.topk(logits, self.f_max + 1, dim=-1)  # [B,K+1,f+1]
+        width = min(self.f_max, logits.size(-1) - 1)
+        if width < 1 or width * (self.K + 1) < self.mq_len:
+            raise ValueError("Draft vocabulary cannot supply enough distinct candidates for the row budget")
+        topv, topi = torch.topk(logits, width + 1, dim=-1)
         topv = topv.float()
         lse = torch.logsumexp(logits.float(), dim=-1, keepdim=True)  # [B,K+1,1]
 
@@ -396,8 +406,8 @@ class SpecSchedAllocator:
         is_s[:, :-1] = topi[:, :-1] == s_tok.unsqueeze(2)
         topv = topv.masked_fill(is_s, float("-inf"))
         topv, perm = torch.sort(topv, dim=-1, descending=True)
-        cand_idx = topi.gather(2, perm)[..., : self.f_max]  # [B, K+1, f_max]
-        topv = topv[..., : self.f_max]
+        cand_idx = topi.gather(2, perm)[..., :width]
+        topv = topv[..., :width]
         live = torch.exp(topv - lse_masked)
         live = torch.nan_to_num(live, nan=0.0, posinf=0.0, neginf=0.0)
 
@@ -408,7 +418,9 @@ class SpecSchedAllocator:
             ent_l = -(
                 probs_l * torch.where(probs_l > 0, probs_l.log(), probs_l)
             ).sum(-1)
-            self._rc_cand[self._last_seq_slots] = cand_idx
+            if width < self.f_max:
+                self._rc_cand[self._last_seq_slots] = -1
+            self._rc_cand[self._last_seq_slots, :, :width] = cand_idx
             self._rc_ent[self._last_seq_slots] = ent_l
             self._rc_valid[self._last_seq_slots] = True
 
@@ -424,11 +436,14 @@ class SpecSchedAllocator:
             bins = torch.bucketize(ent, self.cdf_edges).clamp(0, nbins - 1)
         else:
             bins = (ent / (ent.max().clamp_min(1e-6)) * (nbins - 1)).long().clamp(0, nbins - 1)
-        table_h = self.cdf_table[bins][..., : self.f_max]  # [B, K+1, f_max] CDF
+        table_h = self.cdf_table[bins][..., :width]
         table_g = torch.diff(
             table_h, dim=-1, prepend=torch.zeros_like(table_h[..., :1])
         )
-        return self.cdf_blend * table_g + (1 - self.cdf_blend) * live, cand_idx, token_conf
+        # A fitted table supplies no empirical increment beyond its last rank.
+        blended = (1 - self.cdf_blend) * live
+        blended[..., :table_g.shape[-1]] += self.cdf_blend * table_g
+        return blended, cand_idx, token_conf
 
     # -------------------------------------------------------------- allocation
 
@@ -460,7 +475,8 @@ class SpecSchedAllocator:
             token_confidences = conf  # same exp(s_logit - lse), computed once
         alpha_hat = self.calibrated_alpha(token_confidences, seq_ids)  # [B, K]
         P = self.stopping_distribution(alpha_hat)  # [B, K+1]
-        G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * self.f_max)
+        width = g.shape[-1]
+        G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * width)
 
         if self.mode in ("intra_seq", "tree_beam", "tree_reject"):
             # Uniform budget: pass the Python int so no .item() sync is needed
@@ -477,9 +493,10 @@ class SpecSchedAllocator:
                 # a net loss). Stored as per-round state (same idiom as
                 # config._current_counts_b); the caller must AND it with its
                 # per-request greedy mask (AUDIT D3).
-                g3 = G.view(B, Kp1, self.f_max)
-                self._beam_convert = (counts >= 3) & (
-                    g3[:, :, 1] < self.beam_tau * g3[:, :, 0])
+                self._beam_convert = counts >= 3
+                if width >= 3:
+                    g3 = G.view(B, Kp1, width)
+                    self._beam_convert &= g3[:, :, 1] < self.beam_tau * g3[:, :, 0]
             return counts, bypass, fork_idx
 
         # batch_global: Level 1 curves + Level 2 log-utility knapsack.
@@ -491,7 +508,7 @@ class SpecSchedAllocator:
         warm = self._rounds[slots] >= self.warmup_rounds
         bypass = warm & (self.alpha_bar(seq_ids) < self.bypass_threshold)  # [B]
         B_draft = B * self.mq_len
-        b_cap = min(self.f_max * Kp1, B_draft)
+        b_cap = min(width * Kp1, B_draft)
 
         # #13 overhead trim: one sort shared with _level1_counts (was a sort
         # here + a full-width topk there), and the log-curve chain fused to
@@ -532,7 +549,7 @@ class SpecSchedAllocator:
             _, flat_idx = torch.topk(G.reshape(-1), k=B_draft)
             counts = torch.zeros(B, Kp1, dtype=torch.int64, device=G.device)
             rows_f = flat_idx // G.shape[1]
-            k_f = (flat_idx % G.shape[1]) // self.f_max
+            k_f = (flat_idx % G.shape[1]) // width
             counts.index_put_((rows_f, k_f),
                               torch.ones_like(rows_f), accumulate=True)
             return counts, bypass, fork_idx
@@ -572,13 +589,14 @@ class SpecSchedAllocator:
         """
         B = G.shape[0]
         Kp1 = self.K + 1
+        width = G.shape[1] // Kp1
         counts = torch.zeros(B, Kp1, dtype=torch.int64, device=G.device)
         if uniform_budget is not None:
             b = min(uniform_budget, G.shape[1])
             if b == 0:
                 return counts
             _, idx = torch.topk(G, k=b, dim=1)  # [B, b]
-            k_of_idx = idx // self.f_max
+            k_of_idx = idx // width
             counts.scatter_add_(1, k_of_idx, torch.ones_like(k_of_idx))
             return counts
         # Static full-width topk (G is only (K+1)*f_max wide): no
@@ -592,7 +610,7 @@ class SpecSchedAllocator:
             torch.arange(idx.shape[1], device=G.device).unsqueeze(0)
             < budgets.unsqueeze(1)
         )
-        k_of_idx = idx // self.f_max  # outcome position of each selected branch
+        k_of_idx = idx // width  # outcome position of each selected branch
         ones = torch.ones_like(k_of_idx)
         counts.scatter_add_(1, k_of_idx.masked_fill(~keep, 0),
                             ones.masked_fill(~keep, 0))

@@ -35,7 +35,7 @@ class Config:
 
     # SpecSched++ / Flash-SSD (see AUDIT_AND_DEVIATIONS.md)
     dynamic_mode: str = "none"  # none | intra_seq | batch_global | tree_beam | tree_reject
-    f_max: int = 8              # max branches per (request, outcome position)
+    f_max: int | None = None   # optional max branches per (request, outcome position)
     ngram_fallback: bool = False
     flash_ssd: bool = False
     # tree_beam (Pillar 3 Mode A): when an outcome holds W>=3 slots and its
@@ -88,6 +88,8 @@ class Config:
         return (self.max_model_len + self.kvcache_block_size - 1) // self.kvcache_block_size
 
     def __post_init__(self):
+        if self.f_max is not None and self.f_max < 1:
+            raise ValueError("f_max must be positive when supplied")
         model = self.model 
         assert os.path.isdir(model)
 

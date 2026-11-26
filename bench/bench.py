@@ -40,7 +40,7 @@ def parse_arguments():
     parser.add_argument("--backup", type=str, choices=["jit", "fast"], default="jit", help="Backup strategy (jit or fast)")
     parser.add_argument("--dynamic-mode", type=str, choices=["none", "intra_seq", "batch_global", "tree_beam", "tree_reject"], default="none",
                         help="SpecSched++ dynamic fan-out allocation (see AUDIT_AND_DEVIATIONS.md)")
-    parser.add_argument("--f-max", type=int, default=8, help="SpecSched++ max branches per (request, position)")
+    parser.add_argument("--f-max", type=int, help="Optional SpecSched++ branch cap per request and outcome")
     parser.add_argument("--tree-w", type=int, default=3, help="Mode B (tree_reject): max verified paths per request incl. the spine")
     parser.add_argument("--tree2-k", type=int, default=0, help="Mode B v2: second-tree chain depth (0 = off)")
     parser.add_argument("--tree2-f", type=int, default=2, help="Mode B v2: candidates per fork outcome in the second tree")
@@ -88,6 +88,8 @@ def parse_arguments():
                              "Each dict also supports 'name' for wandb run name.")
 
     args = parser.parse_args()
+    if args.f_max is not None and args.f_max < 1:
+        parser.error("--f-max must be positive")
     assert not (args.qwen and '--llama' in sys.argv), "--llama and --qwen are mutually exclusive"
     if args.qwen:
         args.llama = False

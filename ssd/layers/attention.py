@@ -183,8 +183,9 @@ class Attention(nn.Module):
                 if self.only_prefill_wrapper is not None:
                     prefill_wrapper = self.only_prefill_wrapper
                 else:
-                    mq_len = self.F * (self.K+1)
-                    bs = q.shape[0] // mq_len
+                    # The captured context includes one entry per request.
+                    # Integer row budgets need not equal F * (K+1).
+                    bs = context.context_lens.shape[0]
                     wrapper_bs = None
                     for available_bs in sorted(self.prefill_wrappers.keys()):
                         if available_bs >= bs:

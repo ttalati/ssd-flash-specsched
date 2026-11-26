@@ -25,7 +25,6 @@ TARGET_TP = 4
 WORLD_SIZE = TARGET_TP + 1
 BATCHES = (1, 2, 4, 8, 16)
 BUDGETS = ((2, 3), (4, 3), (4, 4), (6, 3), (6, 4))
-CAP = 8
 WIDTHS = (2, 3, 4, 6, 8)
 
 
@@ -98,7 +97,7 @@ def worker(job_path, result_path):
     llm = LLM(model_path, draft=draft_path, num_gpus=WORLD_SIZE, speculate=True,
               draft_async=True, speculate_k=k, async_fan_out=width,
               fan_out_list=job["fan_out"], jit_speculate=job["backup"] == "jit",
-              max_num_seqs=batch, max_model_len=8192, f_max=CAP, flash_ssd=False,
+              max_num_seqs=batch, max_model_len=8192, f_max=job.get("f_max"), flash_ssd=False,
               dynamic_mode="intra_seq" if job["arm"] == "specsched" else "none")
     try:
         if llm.num_tp_gpus != TARGET_TP or llm.model_runner.draft_rank != TARGET_TP:
@@ -219,7 +218,7 @@ def execute(stem, job, timeout):
     return result
 
 
-def run_block(directory, phase, batch, repetition, configurations, splits, timeout, snapshots, pilot):
+def run_block(directory, phase, batch, repetition, configurations, splits, timeout, snapshots, pilot, f_max=None):
     name = f"{phase}-b{batch}-r{repetition}"
     block = directory / (name + ".json")
     if block.exists():
@@ -238,7 +237,7 @@ def run_block(directory, phase, batch, repetition, configurations, splits, timeo
     attempt_dir.mkdir()
     for arm, k, width, rows in order:
         job = {"phase": phase, "arm": arm, "batch": batch, "temperature": 0.0,
-               "repetition": repetition, "k": k, "width": width, "fan_out": rows,
+               "repetition": repetition, "k": k, "width": width, "fan_out": rows, "f_max": f_max,
                "backup": backup_for(batch), "snapshots": snapshots,
                "output_len": 64 if pilot else 256, "seed": 71291 + repetition,
                "prompts": splits[phase], "warmup": splits["warmup"]}
@@ -379,11 +378,15 @@ def pinned_snapshots(splits):
 def experiment(args):
     batches = (1, 16) if args.pilot else BATCHES
     repetitions = 1 if args.pilot else 5
+    budgets = tuple((k, width) for k, width in BUDGETS if args.f_max is None or width <= args.f_max)
+    widths = tuple(width for width in WIDTHS if args.f_max is None or width <= args.f_max)
+    if not budgets or len(widths) < 2:
+        raise ValueError("The supplied cap leaves no profiling grid or fewer than two calibration widths")
     plan = {"pilot": args.pilot, "target": "Qwen/Qwen3-32B", "draft": "Qwen/Qwen3-0.6B",
             "target_ranks": list(range(TARGET_TP)), "draft_rank": TARGET_TP,
             "batches": list(batches), "backup": {str(batch): backup_for(batch) for batch in batches},
-            "temperature": 0.0, "flash_ssd": False, "profiling_grid": BUDGETS,
-            "calibration_widths": WIDTHS, "evaluation_repetitions": repetitions, "greedy_gate": "D10"}
+            "temperature": 0.0, "flash_ssd": False, "profiling_grid": budgets, "f_max": args.f_max,
+            "calibration_widths": widths, "evaluation_repetitions": repetitions, "greedy_gate": "D10"}
     if args.plan:
         print(json.dumps(plan, indent=2))
         return
@@ -421,7 +424,8 @@ def experiment(args):
     write_json(manifest_path, run_metadata)
 
     def run(phase, batch, rep, configs):
-        results = run_block(args.output, phase, batch, rep, configs, splits, args.timeout, snapshots, args.pilot)
+        results = run_block(args.output, phase, batch, rep, configs, splits, args.timeout,
+                            snapshots, args.pilot, args.f_max)
         if any(row["prompt_token_hash"] != prompt_token_hashes[phase] for row in results):
             raise RuntimeError(f"Prompt tokens in {phase} differ from the frozen manifest")
         return results
@@ -429,7 +433,7 @@ def experiment(args):
     parameters = {}
     for batch in (1, 2):
         backup = backup_for(batch)
-        probes = [("constant", 4, width, [width] * 5) for width in WIDTHS]
+        probes = [("constant", 4, width, [width] * 5) for width in widths]
         observations = [row["calibration"] for row in run("calibration", batch, 0, probes)]
         parameters[backup] = fit(observations, 4)
         write_json(args.output / f"calibration-{backup}.json",
@@ -437,12 +441,12 @@ def experiment(args):
 
     selections = {}
     for batch in batches:
-        design = [("specsched", k, width, [width] * (k + 1)) for k, width in BUDGETS]
+        design = [("specsched", k, width, [width] * (k + 1)) for k, width in budgets]
         selection = select_budget(run("profiling", batch, 0, design))
         selected = selection["selected"]
         if selected is not None:
             fit_for_backup = parameters[backup_for(batch)]
-            selected["theorem12_fan_out"] = fan_out(selected["k"], selected["branch_rows"], CAP,
+            selected["theorem12_fan_out"] = fan_out(selected["k"], selected["branch_rows"], args.f_max,
                                                    fit_for_backup["acceptance"], fit_for_backup["exponent"])
         selection["status"] = "selected" if selected is not None else "unresolved"
         selections[batch] = selection
@@ -468,10 +472,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot", action="store_true", help="Use short, non-confirmatory prompts at B=1 and B=16")
     parser.add_argument("--plan", action="store_true", help="Print the run matrix without importing CUDA libraries")
+    parser.add_argument("--f-max", type=int, help="Optional branch cap per request and outcome")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--timeout", type=int, default=7200, help="Seconds allowed per subprocess")
     parser.add_argument("--worker", nargs=2, type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.f_max is not None and args.f_max < 1:
+        parser.error("--f-max must be positive")
     if args.worker:
         worker(*args.worker)
     else:

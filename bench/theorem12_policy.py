@@ -34,8 +34,9 @@ def fit(calibration: list[dict], k: int) -> dict:
     return {"acceptance": accepted / trials, "exponent": xy / xx, "probe_k": k}
 
 
-def fan_out(k: int, budget: int, cap: int, acceptance: float, exponent: float) -> list[int]:
+def fan_out(k: int, budget: int, cap: int | None, acceptance: float, exponent: float) -> list[int]:
     """Minimize the theorem's modeled misses at fixed integer row count."""
+    cap = budget if cap is None else cap
     if k < 0 or cap < 1 or not k + 1 <= budget <= cap * (k + 1):
         raise ValueError("The budget must allow 1..cap rows at each outcome")
     if not 0 < acceptance < 1 or not math.isfinite(exponent) or exponent <= 0:
