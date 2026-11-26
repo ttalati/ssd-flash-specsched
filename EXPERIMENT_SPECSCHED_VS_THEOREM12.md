@@ -53,7 +53,7 @@ sizes 1 and 16 to exercise both backup modes and the masked path.
    `(4,3)`, `(4,4)`, `(6,3)`, and `(6,4)`. Here `F` encodes the total
    budget `MQ = (K+1) × F`, giving 9, 15, 20, 21, and 28 branch rows per
    request, respectively. The shared prefix is outside this count. Both
-   arms have a cap of eight rows per outcome.
+   arms used a cap of eight rows per outcome in the original experiment.
 2. Time the drafter with CUDA events from the end of sending its response to
    completion of the next cache population. Time verifier rank 0 from the
    start of target verification through the acceptance decision, including
@@ -193,6 +193,119 @@ sides.
 Indices are zero-based. The raw timings and gate evidence are in the local
 run artifacts `bench/results/theorem12/selections.json` and
 `bench/results/theorem12/evaluation-b1-r0-attempt1/greedy-adjudication.json`.
+
+## Integer budget refinement
+
+The follow-up sweep uses the same models, GPUs, and backups. Batch size 1
+uses 64 profiling prompts. Batch sizes 2, 4, 8, and 16 use 24 prompts, with
+six from each dataset. The sweep runs a separate integer binary search at
+each lookahead from `K=2` through `K=6`. Batch size 1 also has a `K=1`
+reference. Each lookahead stays fixed when comparing adjacent row counts.
+With the default uncapped allocation, the search doubles the initial trial
+until it finds a budget that exceeds the timing threshold, then bisects
+the integer interval. It moves on as soon as a budget's confirmed median
+ratio is strictly above 99% and below 100%. `--max-rows` optionally sets a
+total search limit.
+
+Each candidate is judged by the existing strict draft-to-verifier timing
+ratio cutoff of 1. Candidates initially within two percentage points of
+the cutoff and both available endpoints of the final boundary get three
+measurements. The median of the three ratios determines whether the budget
+fits or meets the 99% target. For each batch size, the reported budget is
+the largest qualifying budget found across the five lookaheads, with ties
+resolved in favor of smaller `K`. If the search reaches the 99% target,
+it reports that fit without requiring the next integer to fail. If the
+target is skipped between adjacent integers, the sweep records the fitting
+budget and the next failing integer. Binary search assumes a single
+fit-to-fail transition at each fixed lookahead.
+
+Report every `(batch size, K)` boundary, even when another lookahead fits
+more rows. For a fitting budget of `M` rows, report `M/(K+1)` as the
+equivalent average fan-out and `floor(M/(K+1))` as the uniform integer
+fan-out that this budget can cover at every outcome. SpecSched++ still allocates the
+integer row budget dynamically. Use `--f-max N` to set a per-outcome
+cap and bound the candidate-gain tensor. Reprofiling is needed when the
+cap changes because the candidate set and row allocation can change even
+at the same total budget.
+
+Run the 24-prompt refinement with
+`python bench/profile_draft_budget.py --prompts-per-dataset 6 --batches 2 4 8 16`.
+Raw logs and timing evidence are written to
+`bench/results/theorem12-budget-refinement-k2-6-uncapped-target99-p24/`. The earlier
+cap-eight and cap-sixteen measurements are archived separately. At batch
+size 1 and `K=2`, the cap-sixteen probe with 25 rows fit at 68.05% of the
+verifier's time.
+
+The accepted budgets, nearest lower probes, and lowest observed failures
+are recorded for each search. [Draft budget test results](budget_test.md)
+
+### Profiling prompt-count validation
+
+Use the 64-prompt boundaries at batch size 1 and `K=1, 2, 4` as references.
+Complete the pending `K=4` reference first and measure `K=1` on the same
+64 prompts. Then run independent searches using the first two profiling
+prompts from each dataset. If all three selected row counts match exactly,
+repeat with the first prompt from each dataset. Use the smallest split that
+matches all three references for the rest of profiling. Keep the 64-prompt
+split if the eight-prompt comparison fails. The timing rule, repetitions,
+model snapshots, and 256-token output length are shared across the trials.
+
+The reduced splits use dataset rows 128–129 or row 128 in the original
+interleaved order. When a batch is larger than the selected prompt set,
+repeat the set in order to fill that batch and record the unique prompt and
+request counts. This keeps full-batch timing available. The held-out split
+uses its original prompt count.
+
+The validation and subsequent sweep write to
+`bench/results/theorem12-profiling-short-split/`.
+
+The eight-prompt split reproduced the 64-prompt selection at `K=4` only.
+
+| `B=1` lookahead | Rows with 64 prompts | Rows with 8 prompts | Exact match |
+| ---: | ---: | ---: | --- |
+| 1 | 819 | 786 | No |
+| 2 | 381 | 375 | No |
+| 4 | 15 | 15 | Yes |
+
+The four-prompt check was skipped under the validation rule above. The
+remaining probes use a 24-prompt split at the user's direction, with six
+prompts per dataset from zero-based rows 128–133. The completed 64-prompt
+`B=1` results and partial `B=2` results remain separate. No 64-prompt timing
+is reused to choose a budget on the 24-prompt split.
+
+### Refined timing boundaries
+
+Each ratio is the median of three full profiling runs. The selected row
+count is the largest qualifying budget found across the five lookaheads.
+Uniform F is derived as floor(rows / (K+1)) for the reported row budget.
+Profile tokens/s is the median for SpecSched++ at the fitting
+budget on the profiling split.
+
+| Batch | Lookahead | Fitting rows | Avg. F | Uniform F | Profile tokens/s | Draft / verifier | Next rows | Draft / verifier | Selected |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 2 | 2 | 192 | 64.000 | 64 | 182.07 | 99.19% | — | — | Yes |
+| 2 | 3 | 38 | 9.500 | 9 | 226.92 | 99.52% | — | — |  |
+| 2 | 4 | 16 | 3.200 | 3 | 238.01 | 98.61% | 17 | 111.18% |  |
+| 2 | 5 | — | — | — | — | — | 6 | 117.09% |  |
+| 2 | 6 | — | — | — | — | — | 7 | 133.93% |  |
+| 4 | 2 | 96 | 32.000 | 32 | 335.81 | 98.00% | 97 | 104.44% | Yes |
+| 4 | 3 | 24 | 6.000 | 6 | 386.32 | 98.53% | 25 | 102.01% |  |
+| 4 | 4 | 6 | 1.200 | 1 | 414.17 | 99.53% | — | — |  |
+| 4 | 5 | — | — | — | — | — | 6 | 116.30% |  |
+| 4 | 6 | — | — | — | — | — | 7 | 131.73% |  |
+| 8 | 2 | 48 | 16.000 | 16 | 595.88 | 97.49% | 49 | 103.52% | Yes |
+| 8 | 3 | 13 | 3.250 | 3 | 653.69 | 99.30% | — | — |  |
+| 8 | 4 | — | — | — | — | — | 5 | 108.32% |  |
+| 8 | 5 | — | — | — | — | — | 6 | 130.25% |  |
+| 8 | 6 | — | — | — | — | — | 7 | 152.59% |  |
+| 16 | 2 | 17 | 5.667 | 5 | 852.70 | 98.32% | 18 | 101.17% | Yes |
+| 16 | 3 | 5 | 1.250 | 1 | 896.79 | 96.07% | 6 | 102.99% |  |
+| 16 | 4 | — | — | — | — | — | 5 | 106.45% |  |
+| 16 | 5 | — | — | — | — | — | 6 | 115.86% |  |
+| 16 | 6 | — | — | — | — | — | 7 | 143.14% |  |
+
+The comparison between the two allocation policies has yet to be rerun at
+these refined budgets.
 
 ## Run commands
 
