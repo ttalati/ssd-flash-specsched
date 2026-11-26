@@ -304,8 +304,32 @@ budget on the profiling split.
 | 16 | 5 | — | — | — | — | — | 6 | 115.86% |  |
 | 16 | 6 | — | — | — | — | — | 7 | 143.14% |  |
 
-The comparison between the two allocation policies has yet to be rerun at
-these refined budgets.
+### Theorem 12 at the refined budgets
+
+Theorem 12 used static geometric fan-out at the four selected operating
+points, all at `K=2`. Each setting ran three times on the same 24
+profiling prompts, with the same per-repetition seeds, model snapshots,
+and five-GPU placement as the SpecSched++ sweep. The fitted fast-backup
+parameters were `a = 0.771058` and `r = 1.224876`. They came from the
+batch-size-2 calibration at `K=4` on 64 separate prompts, using uniform
+fan-outs of 2, 3, 4, 6, and 8. The integer allocator used the full row
+budget with no per-outcome cap. The listed fan-outs correspond to
+accepting zero, one, and two draft tokens.
+
+| Batch | Rows per request | Theorem 12 fan-out | Theorem 12 tokens/s | SpecSched++ tokens/s | Throughput difference | Theorem 12 draft / verifier |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | 192 | `[56, 50, 86]` | 186.84 | 182.07 | +2.62% | 98.35% |
+| 4 | 96 | `[28, 25, 43]` | 346.05 | 335.81 | +3.05% | 97.80% |
+| 8 | 48 | `[14, 12, 22]` | 562.67 | 595.88 | -5.57% | 96.94% |
+| 16 | 17 | `[5, 4, 8]` | 877.64 | 852.70 | +2.92% | 98.95% |
+
+Throughput values are medians of three runs. The difference is relative
+to the archived SpecSched++ median. These profiles were collected in
+separate runs on the profiling split. The paired held-out D10 comparison
+at the refined budgets remains pending.
+
+Local measurements are in
+`bench/results/theorem12-static-refined-budgets-p24/`.
 
 ## Run commands
 
