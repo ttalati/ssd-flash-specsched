@@ -8,8 +8,8 @@ and **normal (synchronous) speculative decoding (`sd`)** when serving `TP=4`
 target models on A100-SXM4-40GB GPUs at batch sizes `1` and `2`?
 
 Primary outcomes per `(model, batch_size)` cell:
-- **Decode throughput** (generated tokens / wall-clock seconds, `tok/s`).
-- **End-to-end throughput** (prompt + generated tokens / wall-clock seconds, `tok/s`).
+- **Decode-only throughput** (generated tokens / decode-only seconds, `tok/s`,
+  excluding prefill time).
 - **Relative speedups**: `ssd` vs. SGLang and vLLM in both `ar` and `sd` modes,
   and each engine's `sd` speedup over its own `ar` baseline.
 
@@ -77,8 +77,18 @@ evaluate **6 arms** (all on 4 GPUs, `TP=4`):
 - **Dataset**: Interleaved 4-dataset instrument (`humaneval`, `alpaca`, `gsm8k`,
   `ultrafeedback`), **128 prompts per dataset (512 total)**, raw prompts without
   chat template (`--all --numseqs 128`).
-- **Generation**: Greedy (`temp = 0.0`), `ignore_eos = True`, `output_len = 256`
-  (131,072 total generated tokens per run, matching `paper/main.tex` §3.2).
+- **Generation**: Greedy (`temp = 0.0`), `ignore_eos = True`, `output_len = 512`
+  (262,144 total generated tokens per run, matching `bench/bench.py` and
+  `bench/README.md`).
+- **Decode-only timing (excluding prefill)**:
+  - In `ssd`: use `METRICS["decode_total_tokens"] / METRICS["decode_total_time"]`
+    (already excludes prefill steps in `ssd/engine/llm_engine.py`).
+  - In SGLang and vLLM: `bench/sglang_eval_client.py` and
+    `bench/vllm_eval_client.py` currently divide `total_completion_tokens` by
+    end-to-end request wall-clock time (which includes prefill). Update both
+    clients to measure decode-only time (e.g., via `stream=True` to subtract
+    time-to-first-token per batch/request, or server `/metrics` decode ITL) so
+    prefill is excluded consistently across all three engines.
 - **Warmup**: Run at least one full-batch warmup request before starting the
   timed loop (exclude server startup, weight loading, and CUDA graph capture).
 - **Clean GPU state**: Between every run, terminate stale server/worker
@@ -97,10 +107,11 @@ worktree before executing `B = 2` comparisons:
    requests sequentially (`for prompt in batch: requests.post(...)`) even when
    `--b > 1`. Update `vllm_eval_client.py` to dispatch each batch concurrently
    via `asyncio` + `aiohttp` (matching `bench/sglang_eval_client.py`).
-3. **Token-count & EOS consistency**: Verify `ignore_eos=True` is honored by
-   both SGLang and vLLM so every arm generates the same `512 × 256 = 131,072`
-   completion tokens, and log server-reported completion token counts alongside
-   wall-clock time.
+3. **Token-count, EOS, & decode-only timing**: Verify `ignore_eos=True` is
+   honored by both SGLang and vLLM so every arm generates the same
+   `512 × 512 = 262,144` completion tokens, log server-reported completion token
+   counts, and exclude prefill time (via streaming TTFT subtraction or `/metrics`)
+   to match `ssd`'s decode-only metric.
 
 ## Execution & reporting protocol
 
@@ -111,9 +122,9 @@ worktree before executing `B = 2` comparisons:
 2. **Paired repetitions**: Run **3 repetitions** per `(Model, B, Arm)` cell,
    alternating engine order to control for thermal/system drift.
 3. **Metrics to record**:
-   - Decode throughput (`tok/s`), end-to-end throughput (`tok/s`), mean/median
-     across repetitions, and min-max spread.
-   - Latency per request (`s/req`).
+   - Decode-only throughput (`tok/s`, excluding prefill), mean/median across
+     repetitions, and min-max spread.
+   - Decode latency per request (`s/req`).
    - Speedup of `ssd-ar` / `ssd-sync-sd` vs. `vllm-ar` / `vllm-sd` and
      `sglang-ar` / `sglang-sd`, plus `sd / ar` speedup within each engine.
    - For `ssd-sync-sd`: mean accepted tokens per verification step.
