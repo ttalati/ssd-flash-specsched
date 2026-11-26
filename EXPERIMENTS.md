@@ -9,4 +9,7 @@ SpecSched++ versus Theorem 12 comparison.
    branch-row budget per batch size. [Full experiment results](EXPERIMENT_SPECSCHED_VS_THEOREM12.md#full-experiment-results)
    record all five selected budgets and the correctness failure that stopped
    held-out evaluation.
+2. [Underallocated-request bonus for batch-global allocation](EXPERIMENT_BATCH_GLOBAL_FAIRNESS.md)
+   tests whether a modest priority boost for requests receiving fewer surplus
+   branches improves end-to-end performance at a fixed batch branch budget.
 
