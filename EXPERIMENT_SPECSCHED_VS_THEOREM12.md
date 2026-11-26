@@ -147,6 +147,53 @@ rule and profiles its own budgets on the larger workload.
 On this host, the run used the project environment's Ninja binary and set
 `NCCL_NET_PLUGIN=none`, `NCCL_IB_DISABLE=1`, and `NCCL_NET=Socket`.
 
+## Full experiment results
+
+Both calibration sweeps and all 25 profiling cases completed at commit
+`d1af59d`. The full run froze one shared budget per batch size. The first
+held-out pair failed the approved D10 correctness gate, and the runner stopped
+before accepting any held-out pair. The run produced no confirmatory throughput
+comparison or confidence interval.
+
+| Batch | Lookahead `K` | Rows per request | Draft overlap (ms) | Verifier (ms) | Draft / verifier | Theorem 12 fan-out |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 4 | 15 | 21.249 | 21.261 | 99.94% | `[3, 3, 3, 2, 4]` |
+| 2 | 4 | 15 | 21.369 | 21.514 | 99.32% | `[3, 3, 3, 2, 4]` |
+| 4 | 2 | 9 | 15.500 | 21.674 | 71.52% | `[3, 2, 4]` |
+| 8 | 2 | 9 | 17.395 | 21.878 | 79.51% | `[3, 2, 4]` |
+| 16 | 2 | 9 | 18.490 | 22.909 | 80.71% | `[3, 2, 4]` |
+
+At batch sizes 4, 8, and 16, nine rows was the only tested budget that fit
+inside the verifier's time. The grid left budgets from 10 to 14 unmeasured.
+The JIT fit gave acceptance 0.7859 and miss exponent 1.2790. The fast-backup
+fit gave acceptance 0.7711 and miss exponent 1.2249.
+
+### First held-out pair (batch size 1)
+
+Both timed arms generated all 131,072 tokens with `K=4` and 15 branch rows
+per request. These measurements are diagnostic because the pair failed D10.
+
+| Policy | Throughput (tokens/s) | Wall time (s) | Cache hit rate | Accepted draft tokens per request-round |
+| --- | ---: | ---: | ---: | ---: |
+| SpecSched++ | 113.89 | 1,150.89 | 84.49% | 2.0553 |
+| Theorem 12 | 116.07 | 1,129.22 | 77.02% | 2.0543 |
+
+In that attempt, SpecSched++ had 7.47 percentage points more cache hits and
+1.88% lower throughput. Both arms reproduced their own output streams on
+replay. Of 512 prompts, 25 had different outputs. D10 verified an exact tie
+at the first divergence for 23 prompts. In the two remaining prompts, the
+verifier favored a different token in each arm with a 0.125 margin on both
+sides.
+
+| Prompt index | First differing token index | Theorem 12 winner | SpecSched++ winner |
+| ---: | ---: | ---: | ---: |
+| 39 | 194 | `12945` (27.250 vs. 27.125) | `6583` (27.125 vs. 27.000) |
+| 269 | 80 | `785` (19.875 vs. 19.750) | `10061` (19.875 vs. 19.750) |
+
+Indices are zero-based. The raw timings and gate evidence are in the local
+run artifacts `bench/results/theorem12/selections.json` and
+`bench/results/theorem12/evaluation-b1-r0-attempt1/greedy-adjudication.json`.
+
 ## Run commands
 
 The experiment has its own runner. The existing benchmark CLI and test
@@ -176,5 +223,6 @@ counts, frozen selections, and summary JSON. Reusing the output directory
 resumes completed blocks when the manifest matches. A pilot directory
 cannot be resumed as a full experiment.
 
-**Status** — The five-GPU pilot passed. Batch size 1 matched exactly,
-and batch size 16 passed D10 with four verified BF16 ties.
+**Status** — The pilot passed and the full run locked all five budgets.
+The full run stopped at the first held-out pair after two divergences
+failed D10. No held-out pair qualified for the confirmatory comparison.
