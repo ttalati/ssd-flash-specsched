@@ -1,5 +1,23 @@
 # SpecSched++ draft budget test
 
+## Optimized Engine Re-run (`main`, commit `d48dacb`, 2026-11-27)
+
+Re-ran `bench/profile_draft_budget.py` on GPUs `3–7` (`TP=4` target on `3–6`, async `TP=1` draft on `7`) after merging the TP=4 engine optimizations (`p2p_allreduce`, `M ∈ {1, 2}` BF16 GEMV, raw-SHM decode IPC). Results are saved in `bench/results/budget-opt-b1-p64/` (`64` profiling prompts at `B=1`) and `bench/results/budget-opt-b2-16-p24/` (`24` profiling prompts at `B ∈ {2, 4, 8, 16}`).
+
+Because our optimizations primarily accelerated the **TP=4 target verifier** (shrinking `target_verify_ms`) while the async draft still runs on `TP=1` with Flash-SSD masked attention, the draft GPU has a smaller verification window to hide behind (`draft_ms / verifier_ms < 1.0`), so the fitting row budgets are lower than on the unoptimized engine:
+
+| Batch size | `K=2` *(old → new)* | `K=3` *(old → new)* | `K=4` *(old → new)* | `K=5` | `K=6` |
+| ---: | --- | --- | --- | ---: | ---: |
+| 1 | `381` → **256** (`97.41%`, fails `257` @ `102.64%`) | `84` → **32** (`89.27%`, fails `33` @ `101.20%`) | `15` → **6** (`99.10%`, target met) | No fit (`6` @ `115.14%`) | No fit (`7` @ `130.82%`) |
+| 2 | `192` → **128** (`97.55%`, fails `129` @ `102.04%`) | `38` → **16** (`88.61%`, fails `17` @ `100.35%`) | `16` → **No fit** (`5` @ `107.58%`) | No fit (`6` @ `126.00%`) | No fit (`7` @ `143.65%`) |
+| 4 | `96` → **65** (`99.67%`, target met) | `24` → **12** (`97.33%`, fails `13` @ `100.34%`) | `6` → **No fit** (`5` @ `103.86%`) | No fit (`6` @ `119.05%`) | No fit (`7` @ `137.17%`) |
+| 8 | `48` → **43** (`99.67%`, target met) | `13` → **8** (`97.75%`, fails `9` @ `100.07%`) | No fit (`5` @ `114.74%`) | No fit (`6` @ `134.96%`) | No fit (`7` @ `155.93%`) |
+| 16 | `17` → **15** (`98.98%`, fails `16` @ `100.88%`) | `5` → **4** (`97.49%`, fails `5` @ `101.99%`) | No fit (`5` @ `109.46%`) | No fit (`6` @ `124.57%`) | No fit (`7` @ `141.34%`) |
+
+---
+
+## Previous Baseline Run (2026-11-26)
+
 Completed. Evidence checked 2026-11-26 at 17:24 UTC. This report includes 249 completed probe runs.
 
 ## Methodology
