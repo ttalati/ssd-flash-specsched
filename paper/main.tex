@@ -619,22 +619,35 @@ Three findings, each with its explaining model:
 request's true average acceptance and still gives up 2--4 hit points.
 Knowing \emph{which} positions are risky matters more than knowing the
 overall rate.
-\item \textbf{Level calibration is actively harmful.} The number the
-correction calibrates toward is itself biased: $\bar\alpha$ is a
-\emph{prefix}-acceptance rate, where every token after the round's first
-rejection counts as rejected---even ones the target would have agreed
-with. So the calibration target sits too low, $\gamma$ drags every
-estimate down with it, the chained stopping distribution dies out too
-early, and the scheduler under-invests in deep positions. The
+\item \textbf{Level calibration is actively harmful.} Two things go
+wrong. First, the number being calibrated toward is itself biased:
+$\bar\alpha$ comes from verification feedback, and verification only
+ever judges each round's surviving prefix---every round contributes its
+accepted tokens plus exactly one failure, while the deeper tokens of
+the chain, often the draft's most confident, are never tested and never
+credited. The mean confidence $\bar c$ it is divided by, in contrast,
+averages over \emph{everything} the draft proposed, confident deep
+tokens included, so $\gamma = \bar\alpha / \bar c$ comes out below one
+and drags every estimate down. Second, the model \emph{chains} the
+estimates, which turns that small level error into a large depth error:
+scaling every $\hat\alpha(j)$ by $\gamma$ scales
+$P(\text{all } K) = \prod_j \hat\alpha(j)$ by $\gamma^{K}$---a $10\%$
+per-token haircut compounds to $34\%$ at $K{=}4$. Deep outcomes look
+hopeless, the scheduler stops covering them, and hit rate falls exactly
+where Figure~\ref{fig:allocdist} shows the budget pays. The
 uncalibrated confidence is simply the less biased estimate. (Our own
 first design was the calibrated one; the data overruled us.)
-\item \textbf{Offline modeling is redundant.} The fitted table contains
-real structure---the target matches the draft's top choice 98\% of the
-time in the lowest-entropy bin and 11\% in the highest
-(Figure~\ref{fig:hitedge}, right)---yet blending it in lands at or below
-the raw confidence at both temperatures. The reason: the confidence
-already \emph{carries} that structure, recomputed for free at every
-token, so the table has nothing to add.
+\item \textbf{Offline modeling is redundant, not wrong.} The fitted
+table has real structure: the target matches the draft's top choice
+98\% of the time when the draft was near-certain (lowest-entropy bin)
+and 11\% when the draft was guessing (highest)
+(Figure~\ref{fig:hitedge}, right). But confidence and entropy are two
+readings of the \emph{same softmax}---a confident softmax is a
+low-entropy softmax---so everything the table knows (``unsure draft
+$\Rightarrow$ low acceptance'') the raw confidence already says, per
+token, recomputed fresh at every step. Blending the table in only
+averages the live signal with a coarse offline copy of itself, and it
+lands at or below the raw confidence at both temperatures.
 \end{enumerate}
 To be clear about what shipped: the model of \S\ref{sec:model} with the
 raw clipped confidence, exactly as introduced there---everything else in
