@@ -477,14 +477,15 @@ sum of $b$ independent values means taking the $b$ largest, which is what
 the top-$k$ does. Sortedness of $g$ additionally guarantees the chosen
 slots at each position form a prefix (the $m$-th candidate is never worth
 taking before the $(m{-}1)$-th), which is what the fast two-level
-implementation exploits: each position's candidates leave its softmax
-top-$k$ already sorted (level one), so all $(K{+}1)\cdot f_{\max}$
-scores can be flattened into one vector and the $b$ winners taken in a
-single top-$k$ call (level two), with the per-position winner counts
-being the allocation itself---sortedness guarantees the winners in each
-position's block form a prefix, so this one-shot selection is always
-buildable and equals the brute-force optimum; we verify optimality
-against exhaustive enumeration in unit tests. The one structural constant, the per-position
+implementation exploits. Level one: each position's softmax top-$k$
+already hands over its $f_{\max}$ best candidates, sorted. Level two:
+since every score is on the same probability scale, pool all
+$(K{+}1)\cdot f_{\max}$ of them and keep the $b$ largest in one
+top-$k$ call---how many winners each position got \emph{is} the
+allocation. Because each position's list was sorted, its winners are
+always its top few candidates (a prefix), so the one-shot pick is
+always a buildable allocation and matches the brute-force optimum; we
+verify optimality against exhaustive enumeration in unit tests. The one structural constant, the per-position
 cap $f_{\max}$, measures flat ($650.4/651.9/652.2$ tok/s at
 $f_{\max}{=}6/8/10$), supporting the no-pretuning claim.
 
