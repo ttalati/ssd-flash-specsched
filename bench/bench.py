@@ -22,7 +22,7 @@ def parse_arguments():
     parser.add_argument("--llama", action="store_true", default=True, help="Use Llama models (default)")
     parser.add_argument("--qwen", action="store_true", help="Use Qwen models instead of Llama")
     parser.add_argument("--draft", type=str, default=None,
-                        help="Draft model size (0.6 for Qwen-0.6B, 1 for Llama-1B) or path to draft model")
+                        help="Draft model size (0.6 / 1.7 / 4 for Qwen3 drafts, 1 for Llama-1B) or path to draft model")
 
     # Execution configuration
     parser.add_argument("--eager", action="store_true", help="Use eager execution (disable CUDA graphs)")
