@@ -786,15 +786,30 @@ L \;=\; \log_2\!\bigl(2^{L_1} + 2^{L_2}\bigr),
 the same algebra FlashAttention~\cite{dao2022} uses (base-2 for cheap
 exponentials).
 
-\textbf{Stage 2 (glue) and Stage 3 (tree decode).} The glue pass gives
-every branch its attention over the parent chain: the staircase becomes
-the loop bound \emph{column $\le$ parent's fork position}, plus the
-branch's own contiguous slots---no mask lookup, just an index comparison
-inside the loop. Each of the $K$ tree-decode steps then extends every
-branch by one token, attending the branch's own slots. Every stage fuses
-its partial result into the running $(O, L)$ pair of the same request
-row, so no intermediate softmax and no mask tensor are ever materialized,
-and cells the mask would zero are never computed rather than
+\textbf{Stage 2 (glue) and Stage 3 (tree decode).} First, how the stages
+relate: they are not three sequential passes but a split of every
+forward's \emph{one} attention problem into three key regions---the
+frozen prefix (stage 1), the glued chain (stage 2), and the branch's own
+scratch slots (stage 3). Each region's kernel produces a partial output
+$O$ with its log-sum-exp $L$---the same running-softmax pair as in the
+chunk merge above---and the partials of the same query row fuse by that
+same rule into the exact full-attention result, so no intermediate
+softmax and no mask tensor are ever materialized. The glue pass at round
+start is still a real forward of the $K{+}1$ chain tokens (their KV must
+be created before branches can attend them), only an optimized one: one
+query set per request, prefix served mask-free by stage~1. (On an
+all-hit round most of the chain's KV already sits in the winning
+branch's scratch; reusing it instead of re-running the forward ships as
+an opt-in that pays only at $B{=}1$---the forward is otherwise
+fixed-cost-bound in rows, so skipping rows saves less than the copies
+cost.) Each of the $K$ tree-decode steps then extends every branch by
+one token, and its query sees all three regions: the whole prefix
+(stage~1, reusing the round's plan), the glue chain up to the branch's
+fork point (stage~2), and the branch's own slots so far (stage~3). The
+legality rules become index comparisons inside the fused stage-2+3
+kernel---the staircase is the loop bound \emph{column $\le$ parent's
+fork position}, and scratch is \emph{own contiguous slots only}---so
+cells the mask would zero are never computed rather than
 computed-and-discarded. Exactness is enforced by byte-level output gates
 against the masked reference implementation.
 
