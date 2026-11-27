@@ -685,9 +685,16 @@ every batch size (1--16), every budget tested, and on both engines,
 the authors' masked implementation and our Flash-SSD kernels
 (Figure~\ref{fig:hitedge}, left); only the \emph{conversion} of hit rate
 into throughput varies, with where the bottleneck sits
-(\S\ref{sec:proxy}). Which raises the question the next section answers:
-the conversion is capped by what a unit of budget costs---and on the
-baseline engine, depth is expensive.
+(\S\ref{sec:proxy}). We read the invariance itself as evidence that the
+model is extracting essentially all the predictability the draft's
+signal contains at this budget: what remains uncovered is the genuinely
+hard residual---when the draft's best guess is wrong, the target's
+actual token is spread diffusely over many candidates
+(\S\ref{sec:negative})---so the ceiling moves only by buying more
+budget (hit .900 at $F{=}4$, \S\ref{sec:matrix}), a purchase that costs
+more draft compute than it returns. Which raises the question the next
+section answers: the conversion is capped by what a unit of budget
+costs---and on the baseline engine, depth is expensive.
 
 \begin{figure*}[t]
 \centering
