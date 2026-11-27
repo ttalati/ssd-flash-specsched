@@ -913,37 +913,37 @@ instead of eroding as $B$ grows.
 \subsection{Win-or-dispatch discipline}
 \label{sec:dispatch}
 
-A kernel contribution is only shippable if it never loses, and the two
-stage-1 implementations fail in opposite regimes. The stage-1 problem
-each round is small: a handful of branch-query rows per request against
-that request's prefix. FlashInfer's~\cite{flashinfer} prefill kernel is
-built for large prefill problems---its tiles are big, so at our shapes it
-launches too few thread blocks to fill the GPU (about 20 on the A100's
-108 SMs) and runs at a fixed ${\sim}40\,\mu$s whether the prefix is 320
-or 704 tokens, well above the $12$--$18\,\mu$s it would take simply to
-read the KV bytes. Our Triton stage~1 is the opposite design: many small
-programs, one per (request, KV-head, query-tile), so its cost tracks the
-bytes actually read ($15.8\,\mu$s at $L{=}320$, $34.7\,\mu$s at
-$L{=}704$). But that cost grows with context length---each program walks its
-request's prefix serially, so longer prefixes mean longer loops while
-the rest of the GPU idles---whereas FlashInfer splits a long KV across
-many thread blocks and stays flat. Past a crossover (near
-$L{\approx}1.5$k for the base kernel; a split-KV variant parallelizes
-our chunk loop---each slice runs on its own thread block and writes a
-partial $(O_i, L_i)$ to scratch, and a small merge kernel recombines
-them exactly by the stage-1 rule---and extends the range at long
-contexts and small batch,
-and the dispatch flips at contexts ${\gtrsim}3$k) FlashInfer's tiling
-genuinely wins. The choice is static, not per-request: stage~1 runs
-inside captured CUDA graphs, which bake their kernel in at capture, so
-the automatic rule keys on what is known then---total query rows
-($B \cdot R > 600$ routes to FlashInfer, whose tiles fill the GPU in
-that regime)---while the context-length sides of the table are selected
-per deployment. The dispatcher encodes exactly this: our kernels
-where the problem is launch-bound for FlashInfer, FlashInfer where the
-problem is big enough to amortize its tiles. The table was built from a
-roofline analysis confirmed by a per-shape timing sweep, so the shipped
-path wins or ties every shape rather than winning on average.
+A kernel contribution is only shippable if it never loses, and our two
+stage-1 implementations fail in opposite regimes. The stage-1 problem in
+a round is small: a handful of branch-query rows per request, scored
+against that request's prefix. FlashInfer's~\cite{flashinfer} prefill
+kernel is built for large prefill problems. Its tiles are big, so at our
+shapes it launches too few thread blocks to fill the GPU (about 20 on
+the A100's 108 SMs) and runs at a fixed ${\sim}40\,\mu$s whether the
+prefix is 320 or 704 tokens. Simply reading the KV bytes would take
+$12$--$18\,\mu$s, so most of that time is overhead. Our Triton stage~1
+is the opposite design: many small programs, one per (request, KV-head,
+query-tile), so its cost tracks the bytes actually read ($15.8\,\mu$s at
+$L{=}320$, $34.7\,\mu$s at $L{=}704$). Its weakness is long context.
+Each program walks its request's prefix serially, so a longer prefix
+means a longer loop while the rest of the GPU idles, whereas FlashInfer
+splits a long KV across many thread blocks and stays flat in $L$. Past a
+crossover near $L{\approx}1.5$k the base kernel loses. A split-KV
+variant pushes that boundary out: each slice of the prefix runs on its
+own thread block and writes a partial $(O_i, L_i)$ to scratch, and a
+small merge kernel recombines them exactly by the stage-1 rule. Beyond
+contexts of roughly $3$k, FlashInfer genuinely wins and the dispatch
+hands over. The choice is static rather than per-request, because
+stage~1 runs inside captured CUDA graphs and a graph bakes its kernel in
+at capture. The automatic rule therefore keys on what is known at
+capture time: more than $600$ total query rows ($B \cdot R$) routes to
+FlashInfer, whose tiles fill the GPU in that regime, and the
+context-length entries of the table are selected per deployment. The
+logic is simple: use our kernels where the problem is too small for
+FlashInfer to amortize its overheads, and use FlashInfer where it is big
+enough. The table came from a roofline analysis confirmed by a per-shape
+timing sweep, so the shipped path wins or ties at every shape rather
+than winning on average.
 
 \subsection{What it is worth}
 
