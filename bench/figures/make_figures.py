@@ -636,3 +636,40 @@ fig.suptitle("One miss, two ways to pay ($B{=}4$): the stall compounds with batc
              fontsize=8.8, fontweight="bold", y=1.06)
 fig.tight_layout()
 save(fig, "fig12_backup_policies")
+
+
+# ---------------------------------------------------------------------------
+# fig13: where the dynamic budget actually goes (measured, not modeled).
+# Source: bench/alloc_log_k4b8.pt (SSD_ALLOC_LOG run, 2026-11-26): headline
+# flash+intra cell, Qwen3-14B TP=2, K=4 F=3 (MQ=15), B=8, fast backup, 131k
+# instrument, greedy. 11,188 request-rounds, 11,060 verifier feedbacks.
+# Numbers hand-copied from bench/analyze_alloc.py output on that dump.
+# ---------------------------------------------------------------------------
+ks = [0, 1, 2, 3, 4]
+P_model = [0.337, 0.143, 0.104, 0.072, 0.344]   # mean modeled P(stop=k)
+P_real = [0.351, 0.146, 0.102, 0.071, 0.330]    # realized stop frequency
+branches = [4.36, 3.73, 2.55, 2.02, 2.34]       # mean branches allocated
+
+fig, (ap, ab) = plt.subplots(1, 2, figsize=(6.6, 2.25))
+w = 0.38
+ap.bar([k - w / 2 for k in ks], P_model, w, color=BLUE, label="model $\\bar P(\\mathrm{stop}{=}k)$")
+ap.bar([k + w / 2 for k in ks], P_real, w, color=GRAY, label="realized frequency")
+ap.set_xlabel("stopping position $k$")
+ap.set_ylabel("probability")
+ap.set_xticks(ks)
+ap.legend(loc="upper center", fontsize=7)
+ap.set_title("the model's stop distribution is U-shaped\nand matches what the verifier does", fontsize=7.8)
+
+ab.bar(ks, branches, 0.6, color=BLUE_DARK)
+for k, b in zip(ks, branches):
+    ab.annotate(f"{b:.1f}", xy=(k, b), xytext=(0, 1.5),
+                textcoords="offset points", ha="center", fontsize=7, color=INK2)
+ab.set_xlabel("stopping position $k$")
+ab.set_ylabel("mean branches (of 15)")
+ab.set_xticks(ks)
+ab.set_title("budget follows $P\\times$coverage difficulty:\nno position is starved, none hoards", fontsize=7.8)
+
+fig.suptitle("Measured allocation at the headline cell ($K{=}4$, $F{=}3$, $B{=}8$; 11,188 request-rounds)",
+             fontsize=8.8, fontweight="bold", y=1.08)
+fig.tight_layout()
+save(fig, "fig13_alloc_distribution")

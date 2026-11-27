@@ -526,6 +526,44 @@ adds $0.23$\,ms of GPU time per draft round, down from $2.27$\,ms in its
 first integration---about $2\%$ of an $11$--$13$\,ms round, which is what
 lets a ``free'' signal stay effectively free.
 
+\textbf{Where the budget actually goes.} Instrumenting the headline cell
+($K{=}4$, $F{=}3$, $B{=}8$; 11{,}188 request-rounds) confirms the
+deep-not-shallow picture on real traffic
+(Figure~\ref{fig:allocdist}). The measured stopping distribution is
+U-shaped---$0.34$ at $k{=}0$, $0.14/0.10/0.07$ in the middle, $0.33$ at
+full acceptance---rounds mostly either fail immediately or accept the
+whole chain, and the model's predicted distribution matches the
+verifier's realized one nearly bin for bin
+($0.337/0.143/0.104/0.072/0.344$ predicted vs.\
+$0.351/0.146/0.102/0.071/0.330$ realized), stronger calibration than the
+rank-only argument above even requires. The budget itself is spread, not
+piled at the front: positions receive $4.4/3.7/2.6/2.0/2.3$ of the $15$
+branches on average, so the first position gets the largest share but
+under a third of the total. The comparison between the two ends is the
+instructive one: $k{=}0$ and $k{=}4$ have nearly equal probability, yet
+$k{=}0$ receives almost twice the branches. Both factors of
+$G = P \cdot g$ are at work---when the whole chain is accepted the bonus
+token is the draft's confident next-token guess, so one or two candidates
+already cover most of $g$'s mass, whereas an immediate rejection means
+the target wanted something the draft did not rank first, a diffuse
+residual over which extra candidates keep paying. Budget follows
+probability \emph{times} coverage difficulty, which no static grid can
+express.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig13_alloc_distribution.pdf}
+\caption{Measured allocation at the headline cell ($K{=}4$, $F{=}3$,
+$B{=}8$; 11{,}188 request-rounds). Left: the modeled stopping
+distribution is U-shaped and matches the verifier's realized stop
+frequencies nearly bin for bin. Right: mean branches allocated per
+stopping position---the budget is spread across the chain, and equal
+stop probabilities at $k{=}0$ and $k{=}4$ receive very different budget
+because a rejection's replacement token is diffuse while a confident
+bonus token is not.}
+\label{fig:allocdist}
+\end{figure*}
+
 Two further levels exist. A cross-request auction (``batch\_global'',
 Figure~\ref{fig:alloc}c)
 moves surplus slots between requests under a per-request floor of $K{+}1$
