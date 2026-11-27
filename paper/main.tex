@@ -489,23 +489,31 @@ verify optimality against exhaustive enumeration in unit tests. The one structur
 cap $f_{\max}$, measures flat ($650.4/651.9/652.2$ tok/s at
 $f_{\max}{=}6/8/10$), supporting the no-pretuning claim.
 
-\textbf{What the model costs at runtime.} Although $g$ is defined over
-the whole vocabulary, the scheduler never materializes it there: only the
-top $f_{\max}$ candidates per position can ever be covered, so per
-position it takes one top-$(f_{\max}{+}1)$ of the logits and one
-log-sum-exp over the vocabulary, shared by everything downstream. The
-rejected-token mask is applied analytically---that token's mass is
-subtracted from the normalizer,
+\textbf{What the model costs at runtime.} As alluded to in the previous
+paragraph, although $g$ is defined over the whole vocabulary, the
+scheduler never computes it there. Only the top $f_{\max}$ candidates
+per position can ever be covered, so the scheduler needs just two
+things from each position's vocabulary-sized logits: its few top
+entries (one top-$(f_{\max}{+}1)$ call) and the softmax's denominator
+(one log-sum-exp). Every probability it will ever use is a top entry
+divided by that denominator. Removing the rejected token is then a
+subtraction, not a recomputation: its share of the mass comes out of
+the denominator directly,
 $\mathrm{lse}_{\text{masked}} = \mathrm{lse} + \log\bigl(1 -
-e^{\,s - \mathrm{lse}}\bigr)$ for the rejected token's logit $s$---rather
-than by a second full-vocabulary softmax, and the same pass yields the
+e^{\,s - \mathrm{lse}}\bigr)$ for the rejected token's logit $s$, which
+saves a second full-vocabulary softmax. The same pass also yields the
 confidences $c(j)$ and the fork-token candidates, so nothing
-vocabulary-sized is computed twice. Placement is one top-$k$ over the
-$(K{+}1)\cdot f_{\max}$ scores per request, and the whole chain runs
-without a single CPU--GPU synchronization. Tuned this way the allocator
-adds $0.23$\,ms of GPU time per draft round, down from $2.27$\,ms in its
-first integration---about $2\%$ of an $11$--$13$\,ms round, which is what
-lets a ``free'' signal stay effectively free.
+vocabulary-sized is computed twice, and placement is the single
+top-$b$ of the previous paragraph. Finally, the whole chain runs
+without a single CPU--GPU synchronization. This matters because the
+draft loop stays fast by queueing GPU work ahead; any step that reads
+a GPU value back to the CPU makes the CPU stop and wait for that queue
+to drain, and our first version of the allocator did exactly one such
+read, stalling the pipeline for ${\sim}3.6$\,ms every round. Tuned
+this way the allocator adds $0.23$\,ms of GPU time per draft round,
+down from $2.27$\,ms in its first integration---about $2\%$ of an
+$11$--$13$\,ms round, which is what lets a ``free'' signal stay
+effectively free.
 
 \textbf{Where the budget actually goes.} Instrumenting the headline cell
 ($K{=}4$, $F{=}3$, $B{=}8$; 11{,}188 request-rounds) confirms the
