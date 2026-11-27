@@ -999,19 +999,20 @@ A tempting corollary is that a verify-bound system has \emph{free}
 draft capacity: once rounds are cheap, the draft finishes early and
 idles until the verifier returns, so why not have it draft more
 branches while it waits? Hit rate would rise, and the extra work would
-hide under the verify window. We tested exactly this by raising the
-fan-out, and it fails: hit rate did reach the best value we ever
-recorded, yet throughput fell (\S\ref{sec:matrix}). The reason is that
-not all hits are worth the same. The extra branches cover candidates
-the draft itself ranks as unlikely, and when such a longshot wins, the
-chain built on top of it is mostly rejected, so each marginal hit
-carries only a token or two---while the extra drafting work is charged
-on every round, hit or miss (\S\ref{sec:proxy}). Slack in the verify
-window is therefore necessary for a bigger budget to pay, but not
-sufficient: having room to spend does not make the purchases worth
-buying. Sizing the budget online, so that draft time just fills the
-verify window each round, is the open lever we leave to future work
-(\S\ref{sec:future}).
+hide under the verify window. We tested the simplest version of this by
+raising the fan-out, and it does not pay: hit rate reached the best
+value we ever recorded, yet throughput fell (\S\ref{sec:matrix}). Our
+working explanation is that the extra branches cover candidates the
+draft itself ranks as unlikely, and the tree-family controls suggest
+chains grown from such candidates accept fewer tokens
+(\S\ref{sec:negative}), while the added drafting work is charged on
+every round, hit or miss (\S\ref{sec:proxy})---but we have not
+instrumented accepted length per candidate rank, so this remains a
+hypothesis. What the data does establish is that slack in the verify
+window is not automatically convertible into throughput: spending it
+well is its own problem. How to size and place a larger budget given
+that slack---online, so draft time just fills the verify window each
+round---is the open lever we leave to future work (\S\ref{sec:future}).
 
 \section{Evaluation of the composed system}
 \label{sec:eval}
