@@ -14,9 +14,11 @@
 #   scripts/draft_size.sh k6        # 14B, B=8: vanilla + full stack at K=6
 #   scripts/draft_size.sh 32b1      # 32B, B=1: vanilla vs kernels (needs 5 GPUs)
 #   scripts/draft_size.sh 32b8      # 32B, B=8: all four systems (5 GPUs)
+#   scripts/draft_size.sh probe     # ~35 min: which budgets keep draft < verify (1.7B)?
+#   DRAFTS=1.7 BUDGETS="3:3" scripts/draft_size.sh budget   # full runs at chosen budgets
 # Then:  python scripts/draft_size_table.py
 #
-# Knobs (env): REPO, VENV, GPUS14, GPUS32, DRAFTS, REPS, BACKUP, SSD_MASTER_PORT.
+# Knobs (env): REPO, VENV, GPUS14, GPUS32, DRAFTS, REPS, BACKUP, F, BUDGETS, BATCHES, SSD_MASTER_PORT.
 #   REPO=~/ssd-sara VENV=/tmp/specsched-env scripts/draft_size.sh smoke
 #   REPS=3 scripts/draft_size.sh b8    # three repetitions per cell
 # Finished cells are skipped on re-run, so the script is safe to restart.
@@ -64,6 +66,7 @@ GPUS32=${GPUS32:-0,1,4,5,6}      # 32B: TP=4 target + 1 draft GPU
 DRAFTS=${DRAFTS:-"0.6 1.7"}
 REPS=${REPS:-1}
 BACKUP=${BACKUP:-fast}
+F=${F:-3}                        # fan-out per position (budget = (K+1) x F)
 
 RUNS="$REPO/bench/runs/draftsize"
 ST="$RUNS/status.log"
@@ -108,7 +111,7 @@ run() { # run <tag> <timeout_s> <gpu ids> <bench.py args...>
       python -O bench.py --qwen "$@" >> "$log" 2>&1 )
   local rc=$?
   echo "$(date +%s) $tag DONE exit=$rc" >> "$ST"
-  grep -aE "Total Throughput|Avg Cache Hits|Avg draft step|Traceback|CUDA out of memory" "$log" | tail -4
+  grep -aE "Total Throughput|Avg Cache Hits|Avg draft step|Avg target verify|Traceback|CUDA out of memory" "$log" | tail -5
   if [ $rc -ne 0 ]; then
     echo "!!! $tag FAILED (exit=$rc) — see $log"
     FAILED=$((FAILED+1))
@@ -130,16 +133,38 @@ grid() { # grid <target size> <gpu ids> <ngpus> <B> <K> <timeout> <systems...>
   local size=$1 gpus=$2 ng=$3 b=$4 k=$5 tmo=$6; shift 6
   need_model "Qwen3-${size}B"
   for d in $DRAFTS; do need_model "Qwen3-${d}B"; done
+  local ktag="k${k}"; [ "$F" != 3 ] && ktag="k${k}f${F}"   # F=3 keeps the original tags
   for r in $(seq 1 "$REPS"); do
     for d in $DRAFTS; do
       for s in "$@"; do
         # shellcheck disable=SC2046
-        run "t${size}_b${b}_k${k}_${s}_$(dtag "$d")_r${r}" "$tmo" "$gpus" \
+        run "t${size}_b${b}_${ktag}_${s}_$(dtag "$d")_r${r}" "$tmo" "$gpus" \
           --size "$size" --gpus "$ng" --b "$b" $INSTR \
-          --spec --async --k "$k" --f 3 --backup "$BACKUP" --draft "$d" $(sys_args "$s")
+          --spec --async --k "$k" --f "$F" --backup "$BACKUP" --draft "$d" $(sys_args "$s")
       done
     done
   done
+}
+
+# One line per probe log: does the vanilla draft round fit inside one verify pass?
+probe_summary() {
+  printf '\n%-26s %6s %8s %6s %9s %10s  %s\n' cell budget tok/s hit draft_ms verify_ms "draft<verify?"
+  for log in "$RUNS"/probe_*.log; do
+    [ -f "$log" ] || continue
+    local name tps hit dms vms kf k f
+    name=$(basename "$log" .log)
+    tps=$(grep -ao 'Total Throughput: [0-9.]*' "$log" | tail -1 | awk '{print $3}')
+    hit=$(grep -ao 'Avg Cache Hits: [0-9.]*' "$log" | tail -1 | awk '{print $4}')
+    dms=$(grep -ao 'Avg draft step time (ms): [0-9.]*' "$log" | tail -1 | awk '{print $6}')
+    vms=$(grep -ao 'Avg target verify time (ms): [0-9.]*' "$log" | tail -1 | awk '{print $6}')
+    kf=$(echo "$name" | grep -o 'k[0-9]*f[0-9]*'); k=${kf#k}; k=${k%f*}; f=${kf#*f}
+    if [ -z "$tps" ]; then printf '%-26s %6s %s\n' "$name" "$(( (k + 1) * f ))" "FAILED"; continue; fi
+    printf '%-26s %6s %8s %6s %9s %10s  %s\n' "$name" "$(( (k + 1) * f ))" "$tps" "$hit" "$dms" "$vms" \
+      "$(awk -v d="$dms" -v v="$vms" 'BEGIN { print (d < v) ? "yes" : "NO (" sprintf("%+.1f", d - v) " ms)" }')"
+  done
+  echo
+  echo "Pick, per batch size, the LARGEST budget marked yes, then run it in full:"
+  echo "  DRAFTS=1.7 BATCHES=<b> BUDGETS=\"K:F\" scripts/draft_size.sh budget"
 }
 
 case "$STAGE" in
@@ -168,8 +193,39 @@ case "$STAGE" in
   k6)   grid 14 "$GPUS14" 3 8 6 2400 van full ;;
   32b1) grid 32 "$GPUS32" 5 1 4 7200 van flash ;;
   32b8) grid 32 "$GPUS32" 5 8 4 3600 van full sched flash ;;
+  probe)
+    # Quick sweep (short workload, vanilla engine only): for each budget,
+    # is the draft round shorter than one verify pass? Kernels always fit,
+    # so only the vanilla path decides which budgets are "in regime".
+    need_model "Qwen3-32B"
+    for d in ${PROBE_DRAFTS:-1.7}; do
+      need_model "Qwen3-${d}B"
+      for b in ${BATCHES:-"1 8"}; do
+        for kf in ${BUDGETS:-"4:3 3:3 4:2 3:2 2:3 2:2"}; do
+          K_=${kf%:*}; F_=${kf#*:}
+          run "probe_b${b}_k${K_}f${F_}_van_$(dtag "$d")" 1500 "$GPUS32" \
+            --size 32 --gpus 5 --b "$b" --all --numseqs 16 --output_len 128 \
+            --spec --async --k "$K_" --f "$F_" --backup "$BACKUP" --draft "$d"
+        done
+      done
+    done
+    probe_summary
+    ;;
+  probe-summary) probe_summary; exit 0 ;;
+  budget)
+    # Smaller speculation budgets, so the draft round fits inside the verify
+    # window even with the larger draft (the regime the SSD paper's theory
+    # assumes). BUDGETS is a list of K:F pairs; BATCHES a list of batch sizes.
+    for b in ${BATCHES:-"8 1"}; do
+      for kf in ${BUDGETS:-"3:3 4:2 3:2"}; do
+        K_=${kf%:*}; F=${kf#*:}
+        if [ "$b" = 1 ]; then grid 32 "$GPUS32" 5 1 "$K_" 7200 van flash
+        else grid 32 "$GPUS32" 5 "$b" "$K_" 3600 van flash full; fi
+      done
+    done
+    ;;
   *)
-    sed -n '2,26p' "$0"; exit 1 ;;
+    sed -n '2,28p' "$0"; exit 1 ;;
 esac
 
 echo "$(date +%s) $STAGE ALLDONE failed=$FAILED" >> "$ST"

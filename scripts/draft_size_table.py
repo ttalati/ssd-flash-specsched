@@ -15,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 RUNS = Path(__file__).resolve().parent.parent / "bench" / "runs" / "draftsize"
-NAME = re.compile(r"t(?P<size>\d+)_b(?P<b>\d+)_k(?P<k>\d+)_(?P<sys>van|sched|flash|full)_d(?P<d>\d+)_r(?P<r>\d+)\.log$")
+NAME = re.compile(r"t(?P<size>\d+)_b(?P<b>\d+)_k(?P<k>\d+)(?:f(?P<f>\d+))?_(?P<sys>van|sched|flash|full)_d(?P<d>\d+)_r(?P<r>\d+)\.log$")
 PATTERNS = {
     "tps": re.compile(r"Total Throughput: ([\d.]+)tok/s"),
     "hit": re.compile(r"Avg Cache Hits: ([\d.]+)"),
@@ -62,13 +62,13 @@ def pct(new, old):
 def main():
     if not RUNS.is_dir():
         sys.exit(f"no logs at {RUNS} — run scripts/draft_size.sh first")
-    data = defaultdict(list)          # (size, b, k, sys, draft) -> [metrics]
+    data = defaultdict(list)          # (size, b, k, f, sys, draft) -> [metrics]
     commits = set()
     for path in sorted(RUNS.glob("t*.log")):
         m = NAME.search(path.name)
         if not m:
             continue
-        key = (int(m["size"]), int(m["b"]), int(m["k"]), m["sys"], m["d"])
+        key = (int(m["size"]), int(m["b"]), int(m["k"]), int(m["f"] or 3), m["sys"], m["d"])
         data[key].append(parse(path))
         first = path.open(errors="replace").readline()
         c = re.search(r"commit=(\w+)", first)
@@ -77,8 +77,8 @@ def main():
     if not data:
         sys.exit(f"no finished cells in {RUNS}")
 
-    drafts = sorted({k[4] for k in data}, key=lambda d: float(d[0] + "." + d[1:]) if len(d) > 1 else float(d))
-    groups = sorted({k[:3] for k in data})
+    drafts = sorted({k[5] for k in data}, key=lambda d: float(d[0] + "." + d[1:]) if len(d) > 1 else float(d))
+    groups = sorted({k[:4] for k in data})
 
     def tps(group, system, d):
         return mean([r["tps"] for r in data.get((*group, system, d), []) if "tps" in r])
@@ -87,11 +87,11 @@ def main():
         return mean([r[name] for r in data.get((*group, system, d), []) if name in r])
 
     print("# Draft-size ablation\n")
-    print("tok/s (cache-hit rate); 131k-token instrument, greedy, F=3. "
+    print("tok/s (cache-hit rate); 131k-token instrument, greedy. Budget = (K+1) x F branches. "
           f"Commit(s): {', '.join(sorted(commits)) or 'unknown'}.\n")
     for g in groups:
-        size, b, k = g
-        print(f"## Qwen3-{size}B target, B={b}, K={k}\n")
+        size, b, k, f = g
+        print(f"## Qwen3-{size}B target, B={b}, K={k}, F={f} (budget {(k + 1) * f})\n")
         print("| system | " + " | ".join(f"{DRAFT.get(d, d)} draft" for d in drafts) + " |")
         print("|---|" + "---|" * len(drafts))
         for s in SYSTEMS:
@@ -107,8 +107,10 @@ def main():
             vals = [pct(tps(g, new, d), tps(g, old, d)) for d in drafts]
             if any(v != "—" for v in vals):
                 print(f"| *{label}* | " + " | ".join(vals) + " |")
-        for label, name in (("draft step, vanilla (ms)", "draft_ms"), ("target verify, vanilla (ms)", "verify_ms")):
-            vals = [metric(g, "van", d, name) for d in drafts]
+        for label, sysname, name in (("draft step, vanilla (ms)", "van", "draft_ms"),
+                                     ("draft step, kernels (ms)", "flash", "draft_ms"),
+                                     ("target verify, vanilla (ms)", "van", "verify_ms")):
+            vals = [metric(g, sysname, d, name) for d in drafts]
             if any(v is not None for v in vals):
                 print(f"| *{label}* | " + " | ".join("—" if v is None else f"{v:.2f}" for v in vals) + " |")
         print()

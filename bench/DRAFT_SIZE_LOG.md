@@ -115,6 +115,12 @@ B=8 (3.8%) and 1.7B vanilla at B=1 (2.8%).
 - [x] B=8 scheduler-only and kernels-only, both drafts
 - [x] Repeat the B=1 1.7B pair
 - [x] Repeat all B=8 cells
+- [ ] **Budget follow-up (Julian, 11-27):** with the 1.7B draft at K=4 F=3 the
+      vanilla draft round (27-33 ms) is longer than one verify pass (21-23 ms),
+      outside the regime the SSD paper's theory assumes. Probe smaller budgets
+      (`draft_size.sh probe`), take the largest (K+1)xF where draft < verify
+      for each batch size, rerun vanilla / kernels / full stack there in full
+      (`draft_size.sh budget`), and compare each system at its best budget.
 - [ ] Optional: K=6 at B=8; 14B target (needs ~30 GB download); look into
       the unexplained 1.7B slowdown from the per-section timings
 
