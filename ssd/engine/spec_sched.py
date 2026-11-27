@@ -212,6 +212,27 @@ class SpecSchedAllocator:
 
             atexit.register(self._dump_rankcdf)
 
+        # Allocation-distribution logging (SSD_ALLOC_LOG=<path>): per-round
+        # sums of the model's stopping distribution P, the allocated branch
+        # counts per outcome position, a [K+1, f_max+1] histogram of the
+        # per-position counts, and the verifier's realized stop positions.
+        # Same periodic-dump pattern as the rank-CDF logger (the draft process
+        # is terminate()d at shutdown, so atexit alone never fires there).
+        # Zero cost when disabled; a few sync-free device adds when enabled.
+        self._log_alloc = os.environ.get("SSD_ALLOC_LOG")
+        if self._log_alloc:
+            self._al_P = torch.zeros(K + 1, dtype=torch.float64, device=device)
+            self._al_counts = torch.zeros(
+                K + 1, dtype=torch.float64, device=device
+            )
+            self._al_hist = torch.zeros(K + 1, self.f_max + 1, device=device)
+            self._al_stops = torch.zeros(K + 1, device=device)
+            self._al_rows = 0
+            self._al_calls = 0
+            import atexit
+
+            atexit.register(self._dump_alloc)
+
     # ------------------------------------------------------------------ state
 
     @staticmethod
@@ -257,6 +278,10 @@ class SpecSchedAllocator:
         self._ema_num[slots] = beta * self._ema_num[slots] + (1 - beta) * k
         self._ema_den[slots] = beta * self._ema_den[slots] + (1 - beta) * attempted
         self._rounds[slots] += valid.to(self._rounds.dtype)
+        if self._log_alloc:
+            self._al_stops.index_add_(
+                0, k_accepted.long().clamp(0, self.K), valid.float()
+            )
 
     def alpha_bar(self, seq_ids: torch.Tensor) -> torch.Tensor:
         slots = seq_ids.long() % self.max_seqs
@@ -295,6 +320,41 @@ class SpecSchedAllocator:
         self._rc_calls += 1
         if self._rc_calls % 500 == 0:
             self._dump_rankcdf()
+
+    def _alloc_log_add(self, P: torch.Tensor, counts: torch.Tensor):
+        """Accumulate one round into the SSD_ALLOC_LOG state (sync-free)."""
+        self._al_P += P.sum(0).double()
+        self._al_counts += counts.sum(0).double()
+        flat = (
+            torch.arange(counts.shape[1], device=counts.device).unsqueeze(0)
+            * (self.f_max + 1)
+            + counts.clamp(max=self.f_max)
+        ).reshape(-1)
+        self._al_hist.view(-1).index_add_(
+            0, flat, torch.ones(flat.shape, device=flat.device)
+        )
+        self._al_rows += counts.shape[0]
+        self._al_calls += 1
+        if self._al_calls % 200 == 0:
+            self._dump_alloc()
+
+    def _dump_alloc(self):  # pragma: no cover - instrumentation side effect
+        try:
+            torch.save(
+                {
+                    "P_sum": self._al_P.cpu(),
+                    "counts_sum": self._al_counts.cpu(),
+                    "counts_hist": self._al_hist.cpu(),
+                    "stops": self._al_stops.cpu(),
+                    "rows": self._al_rows,
+                    "K": self.K,
+                    "f_max": self.f_max,
+                },
+                self._log_alloc,
+            )
+            print(f"[spec_sched] alloc-distribution log saved to {self._log_alloc}")
+        except Exception as e:
+            print(f"[spec_sched] alloc log dump failed: {e}")
 
     def _dump_rankcdf(self):  # pragma: no cover - fit-pass side effect
         try:
@@ -497,6 +557,8 @@ class SpecSchedAllocator:
                 if width >= 3:
                     g3 = G.view(B, Kp1, width)
                     self._beam_convert &= g3[:, :, 1] < self.beam_tau * g3[:, :, 0]
+            if self._log_alloc:
+                self._alloc_log_add(P, counts)
             return counts, bypass, fork_idx
 
         # batch_global: Level 1 curves + Level 2 log-utility knapsack.
@@ -572,6 +634,8 @@ class SpecSchedAllocator:
                 torch.ones_like(flat_idx, dtype=torch.int64),
             )
         counts = self._level1_counts(G, budgets, sorted_idx=order)
+        if self._log_alloc:
+            self._alloc_log_add(P, counts)
         return counts, bypass, fork_idx
 
     @torch.inference_mode()
