@@ -15,7 +15,8 @@
 #   scripts/draft_size.sh 32b8      # 32B, B=8: vanilla vs full stack (5 GPUs)
 # Then:  python scripts/draft_size_table.py
 #
-# Knobs (env): REPO, GPUS14, GPUS32, DRAFTS, REPS, BACKUP, SSD_MASTER_PORT.
+# Knobs (env): REPO, VENV, GPUS14, GPUS32, DRAFTS, REPS, BACKUP, SSD_MASTER_PORT.
+#   REPO=~/ssd-sara VENV=/tmp/specsched-env scripts/draft_size.sh smoke
 #   REPS=3 scripts/draft_size.sh b8    # three repetitions per cell
 # Finished cells are skipped on re-run, so the script is safe to restart.
 #
@@ -26,11 +27,27 @@ set -uo pipefail
 STAGE=${1:-}
 REPO=${REPO:-$HOME/ssd}
 cd "$REPO" || { echo "repo not found at $REPO (set REPO=...)"; exit 2; }
-source .venv/bin/activate
+source "${VENV:-$REPO/.venv}/bin/activate" || { echo "no virtualenv at ${VENV:-$REPO/.venv} (set VENV=...)"; exit 2; }
 
 export SSD_CUDA_ARCH=${SSD_CUDA_ARCH:-8.0}
-export SSD_HF_CACHE=${SSD_HF_CACHE:-$HOME/hf/hub}
-export SSD_DATASET_DIR=${SSD_DATASET_DIR:-$HOME/hf/processed_datasets}
+# Model / dataset folders: honour the env, else the shared /data copies, else ~/hf.
+if [ -z "${SSD_HF_CACHE:-}" ]; then
+  if [ -d /data/huggingface/hub ]; then SSD_HF_CACHE=/data/huggingface/hub; else SSD_HF_CACHE=$HOME/hf/hub; fi
+fi
+if [ -z "${SSD_DATASET_DIR:-}" ]; then
+  if [ -d /data/processed_datasets ]; then SSD_DATASET_DIR=/data/processed_datasets; else SSD_DATASET_DIR=$HOME/hf/processed_datasets; fi
+fi
+export SSD_HF_CACHE SSD_DATASET_DIR
+[ -d "$SSD_HF_CACHE" ] || { echo "model folder not found: $SSD_HF_CACHE (set SSD_HF_CACHE=...)"; exit 2; }
+[ -d "$SSD_DATASET_DIR" ] || { echo "dataset folder not found: $SSD_DATASET_DIR (set SSD_DATASET_DIR=...)"; exit 2; }
+# A shared virtualenv may have another checkout's `ssd` installed. Put THIS
+# checkout first on the import path and verify, so we measure this branch.
+export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
+SSD_FILE=$(python -c "import ssd; print(ssd.__file__)" 2>&1 | tail -1)
+case "$SSD_FILE" in
+  "$(cd "$REPO" && pwd -P)"/ssd/*|"$REPO"/ssd/*) echo "engine code: $SSD_FILE" ;;
+  *) echo "the python env imports ssd from: $SSD_FILE"; echo "expected it under $REPO/ssd — stopping"; exit 2 ;;
+esac
 export SSD_INTERLEAVE=1
 export SSD_MASTER_PORT=${SSD_MASTER_PORT:-1777}
 
@@ -134,7 +151,7 @@ case "$STAGE" in
   32b1) grid 32 "$GPUS32" 5 1 4 7200 van flash ;;
   32b8) grid 32 "$GPUS32" 5 8 4 3600 van full ;;
   *)
-    sed -n '2,24p' "$0"; exit 1 ;;
+    sed -n '2,25p' "$0"; exit 1 ;;
 esac
 
 echo "$(date +%s) $STAGE ALLDONE failed=$FAILED" >> "$ST"
