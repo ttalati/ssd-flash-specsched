@@ -975,8 +975,10 @@ losslessness made visible in the data.
 \label{sec:overlap}
 
 Kernels buy draft-side time, so they pay where drafting is near the
-critical path. At 14B batch~1 the draft is the long leg (busy
-${\sim}16$\,ms vs.\ ${\sim}11$\,ms idle) and kernels give $+15\%$. At
+critical path. At 14B batch~1 the draft is the long leg: per cycle the
+draft GPU works ${\sim}16$\,ms and waits only ${\sim}11$\,ms for the
+verifier, so its work regularly overruns the verify window, and kernels
+give $+15\%$. At
 batch~8 the verify leg is longer, yet vanilla's mask-bound rounds
 (${\sim}24$\,ms at $K{=}4$) still spill past it, so the draft remains
 partly the binding leg \emph{in the baseline}; flash's $11$--$13$\,ms
