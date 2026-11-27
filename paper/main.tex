@@ -996,16 +996,21 @@ quarter more throughput or nothing at all, depending only on which side
 of the overlap is critical.
 
 A tempting corollary is that a verify-bound system has \emph{free}
-draft capacity: once rounds are cheap the verify window has slack, so
-why not spend it on a bigger speculation budget? We tested exactly
-this, and the simple ``fill the window'' model fails: raising the
-fan-out buys the best hit rate we ever recorded and still loses
-throughput (\S\ref{sec:matrix}), because the marginal hits sit on
-diffuse outcomes whose chains accept few tokens, while the added
-drafting work is paid on every round, hit or miss (\S\ref{sec:proxy}).
-Slack in the verify window is necessary for a bigger budget to pay, but
-not sufficient; sizing the budget online so draft time tracks the
-verify window is the open lever we leave to future work
+draft capacity: once rounds are cheap, the draft finishes early and
+idles until the verifier returns, so why not have it draft more
+branches while it waits? Hit rate would rise, and the extra work would
+hide under the verify window. We tested exactly this by raising the
+fan-out, and it fails: hit rate did reach the best value we ever
+recorded, yet throughput fell (\S\ref{sec:matrix}). The reason is that
+not all hits are worth the same. The extra branches cover candidates
+the draft itself ranks as unlikely, and when such a longshot wins, the
+chain built on top of it is mostly rejected, so each marginal hit
+carries only a token or two---while the extra drafting work is charged
+on every round, hit or miss (\S\ref{sec:proxy}). Slack in the verify
+window is therefore necessary for a bigger budget to pay, but not
+sufficient: having room to spend does not make the purchases worth
+buying. Sizing the budget online, so that draft time just fills the
+verify window each round, is the open lever we leave to future work
 (\S\ref{sec:future}).
 
 \section{Evaluation of the composed system}
