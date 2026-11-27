@@ -1242,34 +1242,50 @@ measured as a small loss.
 39{,}498 logged outcomes had real structure but added nothing, because
 the draft's own confidence already carries the same signal, recomputed
 for free at every token.
-\item \textbf{Tree-of-trees.} This forks the speculation at mid-round
-disagreement points. Three controlled variants all lost at $T{=}0.7$.
-Position-0 beam splitting reached \tps{517.4} and mid-chain ``comb''
-forks \tps{475.4}, both below the plain dynamic scheduler at
-\tps{532.1}, and the ordering repeats at $T{=}1.0$. The mechanism is a
-selection effect. Forks fire on low-confidence tokens, but when the
-draft's best token is wrong its second-best is diffuse rather than a
-near-miss, so forks fire 50\% more often exactly where they win 40\%
-less. A hedging variant converts 73\% of fork wins, but fork wins occur
-on only 1.6--2\% of rounds, a ceiling of about $+1\%$. Breadth beats
-depth. The lossless forking machinery ships with these flags off.
+\item \textbf{Tree-of-trees.} In synchronous speculative decoding it is
+common to draft a \emph{tree} rather than a single chain: at an
+uncertain position the draft proposes several alternative tokens and
+continues from each, so verification can follow whichever alternative
+the target actually picks. We tried to bring that idea inside SSD's
+pre-speculation. Each cached branch is a single chain, and SSD's branch
+set is already a tree over verification outcomes, so forking a chain at
+its own uncertain tokens makes each branch a small tree of its own,
+hence tree-of-trees. We built three variants: splitting at the chain's
+first token (a beam over the start), forking to the second-best token
+at the least confident position inside the chain (a ``comb'' along the
+chain), and a hedging variant that keeps a second tree for the case
+where a fork wins. All three lost to the plain dynamic scheduler at
+sampling temperatures, and the ordering did not change when we raised
+the temperature further. The reason is a selection effect we only
+understood from the data. Forks fire where the draft's confidence is
+low, but exactly there its second-best token is not a near-miss: when
+the draft's top choice is wrong, the target's actual token is spread
+diffusely over many candidates, so one extra alternative rarely catches
+it. Forks therefore fire most often precisely where they win least. The
+hedging variant converts most of the fork wins that do occur, but such
+wins are so rare that its ceiling is about one percent. The general
+lesson is that budget spent on more bonus candidates at the outcomes
+the allocator already scores (breadth) beats budget spent on
+alternative continuations inside a chain (depth). The forking machinery
+is lossless and ships with these flags off.
 \item \textbf{Saguaro-C, the paper's proposed sampling modification.} A
 hit requires the target's bonus token to be among the $F$ candidates
 the draft cached, and those candidates are the draft's top-$F$ tokens.
-Saguaro-C multiplies those tokens' weights in the draft's proposal
-distribution by $C \in [0,1]$. Lowering the proposal weight there makes
-the rejection-time recovery distribution larger on exactly those
-tokens, so recovery samples land on cached candidates more often and
-hit rate should rise. The price is that the draft proposes its best
-tokens less often, so fewer tokens are accepted per round. On this
-model pair the trade never pays because the buying side never
-materializes. At $T{=}0.7$ ($K{=}6$, $B{=}8$),
-$C \in \{0.25, 0.5, 0.75\}$ leaves our hit rate unmoved ($.84$--$.85$
-vs.\ $.84$ plain) while throughput falls about $16\%$, from \tps{563.0}
-to $470.1/468.7/465.8$. On the authors' unmodified engine the same knob
-costs \tps{486.6} to \tps{402.7}, with hit rate dropping to $.79$. It
-measured unprofitable in both directions, for both systems, against
-controls with the modification disabled. Exactness is unaffected
+Saguaro-C deliberately \emph{lowers} the weight of those same tokens in
+the draft's proposal distribution, by a factor $C \in [0,1]$. The logic
+is indirect but sound: when a proposed token is rejected, the recovery
+sample is drawn from the probability mass the proposal left uncovered,
+and lowering the proposal exactly on the cached candidates leaves more
+of their mass uncovered, so recovery lands on a cached candidate more
+often and hit rate should rise. The price is built into the same move:
+the draft proposes its best tokens less often, so fewer tokens are
+accepted per round. The knob trades acceptance length for hit rate. On
+this model pair we never received the goods: across the sweep of $C$
+our hit rate did not move while throughput fell by roughly a sixth, and
+on the authors' unmodified engine both hit rate and throughput got
+worse. We measured it in both directions, for both systems, against
+controls with the modification disabled, and left the knob at the
+authors' default, which disables it. Exactness is unaffected
 throughout, since the accept/reject rule corrects any proposal
 distribution.
 \item \textbf{The cross-request scheduler level.} The global auction
