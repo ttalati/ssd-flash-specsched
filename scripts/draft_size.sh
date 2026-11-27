@@ -7,7 +7,8 @@
 # apples-to-apples (do not mix with older 0.6B numbers).
 #
 # Usage (inside tmux, from anywhere):
-#   scripts/draft_size.sh smoke     # ~10 min: does a 1.7B draft run at all?
+#   scripts/draft_size.sh smoke     # ~10 min: does a 1.7B draft run at all? (14B target)
+#   scripts/draft_size.sh smoke32   # same check with the 32B target (5 GPUs)
 #   scripts/draft_size.sh b8        # 14B, B=8: 4 systems x drafts, K=4 F=3
 #   scripts/draft_size.sh b1        # 14B, B=1: 4 systems x drafts, K=4 F=3
 #   scripts/draft_size.sh k6        # 14B, B=8: vanilla + full stack at K=6
@@ -32,10 +33,12 @@ source "${VENV:-$REPO/.venv}/bin/activate" || { echo "no virtualenv at ${VENV:-$
 export SSD_CUDA_ARCH=${SSD_CUDA_ARCH:-8.0}
 # Model / dataset folders: honour the env, else the shared /data copies, else ~/hf.
 if [ -z "${SSD_HF_CACHE:-}" ]; then
-  if [ -d /data/huggingface/hub ]; then SSD_HF_CACHE=/data/huggingface/hub; else SSD_HF_CACHE=$HOME/hf/hub; fi
+  if [ -d /tmp/specsched-hf/hub ]; then SSD_HF_CACHE=/tmp/specsched-hf/hub
+  elif [ -d /data/huggingface/hub ]; then SSD_HF_CACHE=/data/huggingface/hub; else SSD_HF_CACHE=$HOME/hf/hub; fi
 fi
 if [ -z "${SSD_DATASET_DIR:-}" ]; then
-  if [ -d /data/processed_datasets ]; then SSD_DATASET_DIR=/data/processed_datasets; else SSD_DATASET_DIR=$HOME/hf/processed_datasets; fi
+  if [ -d /tmp/specsched-datasets/processed_datasets ]; then SSD_DATASET_DIR=/tmp/specsched-datasets/processed_datasets
+  elif [ -d /data/processed_datasets ]; then SSD_DATASET_DIR=/data/processed_datasets; else SSD_DATASET_DIR=$HOME/hf/processed_datasets; fi
 fi
 export SSD_HF_CACHE SSD_DATASET_DIR
 [ -d "$SSD_HF_CACHE" ] || { echo "model folder not found: $SSD_HF_CACHE (set SSD_HF_CACHE=...)"; exit 2; }
@@ -145,13 +148,23 @@ case "$STAGE" in
     # shellcheck disable=SC2086
     run smoke_full_d17 900 "$GPUS14" $SM --flash-ssd --dynamic-mode intra_seq
     ;;
+  smoke32)
+    # Same check with the 32B target (TP=4 + draft GPU = 5 GPUs).
+    need_model "Qwen3-32B"; need_model "Qwen3-1.7B"
+    SM="--size 32 --gpus 5 --b 8 --all --numseqs 8 --output_len 64 --spec --async --k 4 --f 3 --backup $BACKUP --draft 1.7"
+    rm -f "$RUNS"/smoke32_*.log
+    # shellcheck disable=SC2086
+    run smoke32_van_d17  1500 "$GPUS32" $SM
+    # shellcheck disable=SC2086
+    run smoke32_full_d17 1500 "$GPUS32" $SM --flash-ssd --dynamic-mode intra_seq
+    ;;
   b8)   grid 14 "$GPUS14" 3 8 4 2400 van sched flash full ;;
   b1)   grid 14 "$GPUS14" 3 1 4 3600 van sched flash full ;;
   k6)   grid 14 "$GPUS14" 3 8 6 2400 van full ;;
   32b1) grid 32 "$GPUS32" 5 1 4 7200 van flash ;;
   32b8) grid 32 "$GPUS32" 5 8 4 3600 van full ;;
   *)
-    sed -n '2,25p' "$0"; exit 1 ;;
+    sed -n '2,26p' "$0"; exit 1 ;;
 esac
 
 echo "$(date +%s) $STAGE ALLDONE failed=$FAILED" >> "$ST"
