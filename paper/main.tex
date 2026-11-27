@@ -813,6 +813,22 @@ cells the mask would zero are never computed rather than
 computed-and-discarded. Exactness is enforced by byte-level output gates
 against the masked reference implementation.
 
+Two implementation details complete the picture. The scratch is
+\emph{branch-major and preallocated}: every branch row owns a contiguous
+strip of $K$ slots, sized once (a round drafts at most $K$ tokens per
+branch, known in advance), and step $t$ writes each branch's new K/V
+into column $t$ of its own strip in place. Nothing is ever reallocated
+or moved---only the scalar bound $t$ advances---so legality is an
+address (the program for a branch reads its own strip and nothing else),
+and the fixed addresses are what keep the kernels CUDA-graph-capturable.
+The baseline's flat shared scratch, by contrast, grows every step, so
+its mask must be rebuilt at a new size every step. Second, with the mask
+gone the fused kernel is small enough that instruction-level tuning
+shows up in round time: it runs one program per (branch row, query
+head), and its four independent loads (glue and scratch K/V) are issued
+up front so their ${\sim}200$-cycle L2 latencies overlap instead of
+serializing---a reorder found by profiling, and worth doing only because
+there is no mask traffic left to bury it.
 
 \subsection{Where the savings come from}
 \label{sec:accounting}
