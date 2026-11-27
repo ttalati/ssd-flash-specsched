@@ -832,6 +832,16 @@ once the mask is gone: against the mask's megabytes of traffic a few
 hundred stalled cycles were invisible, while in the lean kernel they
 were a measurable share of the round.
 
+The sizes also explain why the heavy machinery lives where it does. The
+prefix is the one region whose length is unbounded, since it is the
+user's context, while glue and scratch are bounded by our own knobs at
+$K{+}1$ and $K$ slots---so small that each program's entire key region
+fits in a single tile, and the fused kernel has no loop to parallelize
+in the first place. The three-stage cut thus quarantines the only
+dimension that can grow: stage~1 absorbs it with tiling, split-KV, and
+the dispatch of \S\ref{sec:dispatch}, while stages 2--3 cannot outgrow
+a tile by construction.
+
 \subsection{Where the savings come from}
 \label{sec:accounting}
 
