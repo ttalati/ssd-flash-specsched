@@ -5,22 +5,22 @@ This document records the optimizations applied to the `ssd` engine on branch
 vLLM `0.16.0` on `Qwen3-32B` (`TP=4`, `4× NVIDIA A100-SXM4-40GB`, `Qwen3-0.6B`
 draft at `K=5`, `output_len=512`, decode-only throughput excluding prefill).
 
-## Summary of Results (`Qwen3-32B`, `TP=4`, `output_len=512`)
+## Summary of Results (`Qwen3-32B`, `TP=4`, `32` interleaved prompts, `output_len=512`, `K=5`)
 
 | Batch Size | Mode | Baseline `ssd` *(64 tok)* | Optimized `ssd` *(512 tok)* | SGLang `0.5.9` *(512 tok)* | vLLM `0.16.0` *(512 tok / 64 tok)* | `ssd` vs. `max(SGLang, vLLM)` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `B=1` | `AR` | `50.64` | **`61.77 tok/s`** | `60.54 tok/s` | `59.93` *(64 tok)* | **`+1.23 tok/s`** *(faster)* |
-| `B=1` | `SD` | `83.90` | **`103.54 tok/s`** | `106.75 tok/s` | `14.54` *(64 tok)* | `-3.21 tok/s` *(within 5 tok/s)* |
-| `B=2` | `AR` | `100.41` | **`115.89 tok/s`** | `120.54 tok/s` | `112.68` *(64 tok)* | `-4.65 tok/s` *(within 5 tok/s)* |
-| `B=2` | `SD` | `149.14` | **`185.38 tok/s`** | `170.82 tok/s` | `25.51` *(64 tok)* | **`+14.56 tok/s`** *(faster)* |
-| `B=4` | `AR` | — | **`221.51 tok/s`** | `237.11 tok/s` | `233.73 tok/s` | `-15.60 tok/s` |
-| `B=4` | `SD` | — | **`346.54 tok/s`** | `334.77 tok/s` | — | **`+11.77 tok/s`** *(faster)* |
-| `B=8` | `AR` | — | **`431.29 tok/s`** | `462.26 tok/s` | `457.96 tok/s` | `-30.97 tok/s` |
-| `B=8` | `SD` | — | **`621.57 tok/s`** | `574.05 tok/s` | — | **`+47.52 tok/s`** *(faster)* |
-| `B=16` | `AR` | — | **`815.99 tok/s`** | `878.94 tok/s` | `873.55 tok/s` | `-62.95 tok/s` |
-| `B=16` | `SD` | — | **`924.51 tok/s`** | `1023.13 tok/s` | — | `-98.62 tok/s` |
+| `B=1` | `AR` | `50.64` | **`62.71 tok/s`** | `60.69 tok/s` | `59.89 tok/s` | **`+2.02 tok/s`** *(faster)* |
+| `B=1` | `SD` | `83.90` | **`108.50 tok/s`** | `109.39 tok/s` | `14.54` *(64 tok)* | `-0.89 tok/s` *(within 1 tok/s)* |
+| `B=2` | `AR` | `100.41` | **`119.01 tok/s`** | `121.18 tok/s` | `118.15 tok/s` | `-2.17 tok/s` *(within 5 tok/s)* |
+| `B=2` | `SD` | `149.14` | **`197.78 tok/s`** | `175.96 tok/s` | `25.51` *(64 tok)* | **`+21.82 tok/s`** *(faster)* |
+| `B=4` | `AR` | — | **`221.47 tok/s`** | `237.43 tok/s` | `233.77 tok/s` | `-15.96 tok/s` |
+| `B=4` | `SD` | — | **`347.94 tok/s`** | `334.84 tok/s` | — | **`+13.10 tok/s`** *(faster)* |
+| `B=8` | `AR` | — | **`430.89 tok/s`** | `461.80 tok/s` | `457.81 tok/s` | `-30.91 tok/s` |
+| `B=8` | `SD` | — | **`623.04 tok/s`** | `594.11 tok/s` | — | **`+28.93 tok/s`** *(faster)* |
+| `B=16` | `AR` | — | **`822.93 tok/s`** | `879.56 tok/s` | `873.87 tok/s` | `-56.63 tok/s` |
+| `B=16` | `SD` | — | **`931.30 tok/s`** | `1006.20 tok/s` | — | `-74.90 tok/s` |
 
-*(Note: `B=1, 2` were measured on 16 interleaved prompts and `B=4, 8, 16` on 32 interleaved prompts. `B=1 SD` and `B=2 SD` optimized `ssd` numbers are from the pre-rollout-graph run; `B=4, 8, 16` are from the final run.)*
+*(All Optimized `ssd`, SGLang `0.5.9`, and vLLM `0.16.0` `AR` cells above were measured on commit `d9cf4c8` with identical settings: `32` interleaved prompts = `8` per dataset across HumanEval, Alpaca, GSM8K, UltraFeedback, `output_len=512`, `K=5`, `max_model_len=4096`, `temp=0.0`, `TP=4` on `4× A100-SXM4-40GB` GPUs `4,5,6,7`, decode-only throughput excluding prefill. Results saved in `bench/results/tp4-uniform-512/`.)*
 
 ## Optimizations Applied
 
