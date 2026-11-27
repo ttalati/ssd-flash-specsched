@@ -53,11 +53,11 @@ case "$SSD_FILE" in
 esac
 export SSD_INTERLEAVE=1
 export SSD_MASTER_PORT=${SSD_MASTER_PORT:-1777}
-# NCCL transport settings this shared host needs: without them rank 0 dies
-# silently (exit 1, no traceback) while the ranks build their communicator.
-export NCCL_NET_PLUGIN=${NCCL_NET_PLUGIN:-none}
-export NCCL_IB_DISABLE=${NCCL_IB_DISABLE:-1}
-export NCCL_NET=${NCCL_NET:-Socket}
+# NCCL transport: this host's login profile sets NCCL_NET=gIB (Google's
+# InfiniBand plugin, /usr/local/gib), which the engine cannot initialise —
+# rank 0 dies while the ranks build their communicator. Force plain sockets,
+# unconditionally: a value inherited from the shell must not win here.
+export NCCL_NET_PLUGIN=none NCCL_IB_DISABLE=1 NCCL_NET=Socket
 
 GPUS14=${GPUS14:-4,5,6}          # 14B: TP=2 target + 1 draft GPU
 GPUS32=${GPUS32:-0,1,4,5,6}      # 32B: TP=4 target + 1 draft GPU
