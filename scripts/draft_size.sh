@@ -13,7 +13,7 @@
 #   scripts/draft_size.sh b1        # 14B, B=1: 4 systems x drafts, K=4 F=3
 #   scripts/draft_size.sh k6        # 14B, B=8: vanilla + full stack at K=6
 #   scripts/draft_size.sh 32b1      # 32B, B=1: vanilla vs kernels (needs 5 GPUs)
-#   scripts/draft_size.sh 32b8      # 32B, B=8: vanilla vs full stack (5 GPUs)
+#   scripts/draft_size.sh 32b8      # 32B, B=8: all four systems (5 GPUs)
 # Then:  python scripts/draft_size_table.py
 #
 # Knobs (env): REPO, VENV, GPUS14, GPUS32, DRAFTS, REPS, BACKUP, SSD_MASTER_PORT.
@@ -167,7 +167,7 @@ case "$STAGE" in
   b1)   grid 14 "$GPUS14" 3 1 4 3600 van sched flash full ;;
   k6)   grid 14 "$GPUS14" 3 8 6 2400 van full ;;
   32b1) grid 32 "$GPUS32" 5 1 4 7200 van flash ;;
-  32b8) grid 32 "$GPUS32" 5 8 4 3600 van full ;;
+  32b8) grid 32 "$GPUS32" 5 8 4 3600 van full sched flash ;;
   *)
     sed -n '2,26p' "$0"; exit 1 ;;
 esac
