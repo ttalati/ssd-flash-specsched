@@ -754,26 +754,29 @@ the partial results exactly with the FlashAttention log-sum-exp merge.}
 \end{figure*}
 
 \textbf{Stage 1 (prefix).} Every query legally sees the whole verified
-prefix, so this region needs no mask at all---what it needs is the right
-kernel. The prefix is ragged across requests but \emph{frozen} within a
-round, so stage~1 serves all branch queries as dense, unmasked paged
-attention whose plan is built once per round and reused across all $K$
-decode steps (at round start, the glue queries are shared by every branch
-of a request, so that phase needs only one query set per request).
-Serving every branch in one pass is itself the main saving: all
-$(K{+}1)F$ branches of a request read the \emph{same} single copy of its
-prefix KV, so the kernel loads each tile of keys and values from memory
-once and scores every branch query against it while it sits on chip. In
-a bandwidth-bound pass, where time is bytes moved rather than arithmetic
-done, this is nearly a branch-count factor cheaper than giving each
-branch its own pass---the dot products are still per branch, but the
-bytes are shared. (The \emph{plan} is the paged kernel's scheduling
-metadata: which KV blocks each program reads and how a long prefix is
-split across thread blocks; ordinary decoding must rebuild it every step
-because its KV grows every step, while the frozen prefix lets one plan
-serve all $K$ steps.) Long
-prefixes split into chunks: each chunk produces a partial output $O_i$
-with its log-sum-exp $L_i$, and partials merge exactly by the
+prefix, so this region needs no mask at all and what it needs is the
+right kernel. The prefix is \emph{ragged} across requests (every
+request's prefix is a different length) but \emph{frozen} within a round
+(no token joins it until the verifier returns), so stage~1 serves all
+branch queries as dense, unmasked paged attention whose plan is built
+once per round and reused across all $K$ decode steps. (The \emph{plan}
+is the paged kernel's scheduling metadata: which KV blocks each program
+reads and how a long prefix is split across thread blocks. Ordinary
+decoding must rebuild it every step because its KV grows every step; the
+frozen prefix lets one plan serve all $K$ steps.) Serving every branch
+in one pass is itself the main saving: all $(K{+}1)F$ branches of a
+request read the \emph{same} single copy of its prefix KV, so the kernel
+loads each tile of keys and values from memory once and scores every
+branch query against it while it sits on chip. In a bandwidth-bound
+pass, where time is bytes moved rather than arithmetic done, this is
+nearly a branch-count factor cheaper than giving each branch its own
+pass---the dot products are still per branch, but the bytes are shared.
+(At round start, the glue queries are shared by every branch of a
+request, so that phase needs only one query set per request.) Long
+prefixes split into chunks---sequential tiles within one program, or
+parallel slices each on its own thread block in the split-KV variant
+(\S\ref{sec:dispatch})---and each chunk produces a partial output $O_i$
+with its log-sum-exp $L_i$; partials merge exactly by the
 running-softmax rule
 \begin{equation*}
 O \;=\; \frac{2^{L_1} O_1 + 2^{L_2} O_2}{2^{L_1} + 2^{L_2}},
