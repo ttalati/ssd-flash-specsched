@@ -953,7 +953,11 @@ logic is simple: use our kernels where the problem is too small for
 FlashInfer to amortize its overheads, and use FlashInfer where it is big
 enough. The table came from a roofline analysis confirmed by a per-shape
 timing sweep, so the shipped path wins or ties at every shape rather
-than winning on average.
+than winning on average. The remaining gap to an ideal dispatcher is the
+length axis itself: since $L$ is known at round start, a family of
+graphs captured per (batch size, length bucket) could make that choice
+dynamic as well. At our shapes the stakes are tens of microseconds per
+round against $11$--$13$\,ms rounds, so we leave it as an extension.
 
 \subsection{What it is worth}
 
