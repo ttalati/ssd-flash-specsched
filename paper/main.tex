@@ -889,7 +889,10 @@ request's prefix serially, so longer prefixes mean longer loops while
 the rest of the GPU idles---whereas FlashInfer splits a long KV across
 many thread blocks and stays flat. Past a crossover (near
 $L{\approx}1.5$k for the base kernel; a split-KV variant parallelizes
-our chunk loop and extends the range at long contexts and small batch,
+our chunk loop---each slice runs on its own thread block and writes a
+partial $(O_i, L_i)$ to scratch, and a small merge kernel recombines
+them exactly by the stage-1 rule---and extends the range at long
+contexts and small batch,
 and the dispatch flips at contexts ${\gtrsim}3$k) FlashInfer's tiling
 genuinely wins. The choice is static, not per-request: stage~1 runs
 inside captured CUDA graphs, which bake their kernel in at capture, so
