@@ -975,38 +975,38 @@ losslessness made visible in the data.
 \label{sec:overlap}
 
 Kernels buy draft-side time, so they pay where drafting is near the
-critical path. At 14B batch~1 the draft works ${\sim}16$\,ms per cycle
-and waits only ${\sim}11$\,ms for the verifier. The waiting happens on
-hit rounds, where pre-speculation fits inside the verify window; on a
-miss the arrow reverses, since the jit backup re-drafts synchronously
-while the verifier waits (\S\ref{sec:backup}). That exposed draft time
-is what kernels can buy back, and they give $+15\%$. At
-batch~8 the verify leg is longer, yet vanilla's mask-bound rounds
-(${\sim}24$\,ms at $K{=}4$) still spill past it, so the draft remains
-partly the binding leg \emph{in the baseline}; flash's $11$--$13$\,ms
-rounds tuck fully under the verify window, the system becomes genuinely
-verify-bound, and the gain is $+25\%$. At 32B, verification (TP=4) is so
-slow that even the baseline's $24$\,ms rounds fit beneath it at
-batch~1: kernels give $+7\%$ at batch~8 and \emph{nothing} at batch~1
-(115.0 vs.\ \tps{114.9})---the overlap hides them. These are
-kernel-only comparisons at matched budgets, with the scheduler off in
-both arms. This is the cleanest confirmation of the system's economics
-(the paper's Theorem~7 speedup model, with drafting hidden behind
-verification on hits): the same code, worth $+25\%$ or $+0\%$ depending
-only on which side of the overlap is critical.
+critical path, and how much of the draft's time is on the critical path
+depends on the overlap. At 14B batch~1 the draft is the long leg of the
+round: it spends more of each cycle working than waiting, partly
+because a jit-backup miss re-drafts synchronously while the verifier
+waits (\S\ref{sec:backup}), and kernels convert that exposed time into
+a solid gain. At batch~8 the verify leg is longer, but the baseline's
+mask-bound rounds still spill past it, so the draft remains the binding
+constraint \emph{in vanilla}; the mask-free rounds tuck fully under the
+verify window, the system becomes genuinely verify-bound, and the
+kernel gain is at its largest. At 32B, verification is so slow that
+even the baseline's expensive rounds fit beneath it: the gain shrinks
+at batch and vanishes entirely at batch~1, where ours and vanilla
+measure identical throughput---the overlap hides the kernels
+completely. These are kernel-only comparisons at matched budgets, with
+the scheduler off in both arms, and they are the cleanest confirmation
+of the system's economics (the paper's Theorem~7 speedup model, with
+drafting hidden behind verification on hits): the same code is worth a
+quarter more throughput or nothing at all, depending only on which side
+of the overlap is critical.
 
-A tempting corollary is that a verify-bound system has \emph{free} draft
-capacity: once rounds are cheap the window has slack ($9.46$\,ms draft
-rounds at the $B{=}8$ optimum), so why not spend it on a bigger
-speculation budget? We tested exactly this, and the simple
-``fill the window'' model fails: $F{=}4$ buys the best hit rate we ever
-recorded (.900) and still loses $5.1\%$ throughput
-(\S\ref{sec:matrix}), because the marginal hits sit on diffuse outcomes
-whose chains accept few tokens, while the added drafting work is paid
-on every round, hit or miss (\S\ref{sec:proxy}). Slack in the verify
-window is necessary for a bigger budget to pay, but not sufficient;
-sizing the budget online so draft time tracks the verify window is the
-open lever we leave to future work (\S\ref{sec:future}).
+A tempting corollary is that a verify-bound system has \emph{free}
+draft capacity: once rounds are cheap the verify window has slack, so
+why not spend it on a bigger speculation budget? We tested exactly
+this, and the simple ``fill the window'' model fails: raising the
+fan-out buys the best hit rate we ever recorded and still loses
+throughput (\S\ref{sec:matrix}), because the marginal hits sit on
+diffuse outcomes whose chains accept few tokens, while the added
+drafting work is paid on every round, hit or miss (\S\ref{sec:proxy}).
+Slack in the verify window is necessary for a bigger budget to pay, but
+not sufficient; sizing the budget online so draft time tracks the
+verify window is the open lever we leave to future work
+(\S\ref{sec:future}).
 
 \section{Evaluation of the composed system}
 \label{sec:eval}
