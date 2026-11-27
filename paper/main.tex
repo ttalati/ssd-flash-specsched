@@ -827,8 +827,10 @@ gone the fused kernel is small enough that instruction-level tuning
 shows up in round time: it runs one program per (branch row, query
 head), and its four independent loads (glue and scratch K/V) are issued
 up front so their ${\sim}200$-cycle L2 latencies overlap instead of
-serializing---a reorder found by profiling, and worth doing only because
-there is no mask traffic left to bury it.
+serializing. The reorder was found by profiling, and is worth doing only
+once the mask is gone: against the mask's megabytes of traffic a few
+hundred stalled cycles were invisible, while in the lean kernel they
+were a measurable share of the round.
 
 \subsection{Where the savings come from}
 \label{sec:accounting}
