@@ -976,15 +976,20 @@ losslessness made visible in the data.
 
 Kernels buy draft-side time, so they pay where drafting is near the
 critical path. At 14B batch~1 the draft is the long leg (busy
-${\sim}16$\,ms vs.\ ${\sim}11$\,ms idle) and kernels give $+15\%$; at
-batch~8 the system is verify-bound and the gain is $+25\%$ through
-cheaper rounds; at 32B, verification (TP=4) dominates so completely that
-kernels give $+7\%$ at batch~8 and \emph{nothing} at batch~1 (115.0 vs.\
-\tps{114.9})---the overlap hides them. This is the cleanest confirmation
-of the system's economics (the paper's Theorem~7 speedup model, with
-drafting hidden behind verification on hits): the same code, worth
-$+15\%$ or $+0\%$ depending only on which side of the overlap is
-critical.
+${\sim}16$\,ms vs.\ ${\sim}11$\,ms idle) and kernels give $+15\%$. At
+batch~8 the verify leg is longer, yet vanilla's mask-bound rounds
+(${\sim}24$\,ms at $K{=}4$) still spill past it, so the draft remains
+partly the binding leg \emph{in the baseline}; flash's $11$--$13$\,ms
+rounds tuck fully under the verify window, the system becomes genuinely
+verify-bound, and the gain is $+25\%$. At 32B, verification (TP=4) is so
+slow that even the baseline's $24$\,ms rounds fit beneath it at
+batch~1: kernels give $+7\%$ at batch~8 and \emph{nothing} at batch~1
+(115.0 vs.\ \tps{114.9})---the overlap hides them. These are
+kernel-only comparisons at matched budgets, with the scheduler off in
+both arms. This is the cleanest confirmation of the system's economics
+(the paper's Theorem~7 speedup model, with drafting hidden behind
+verification on hits): the same code, worth $+25\%$ or $+0\%$ depending
+only on which side of the overlap is critical.
 
 \section{Evaluation of the composed system}
 \label{sec:eval}
