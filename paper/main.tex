@@ -586,61 +586,66 @@ scheduler showcase cell (flash+scheduler, $K{=}6$, $B{=}8$, Qwen3-14B).}
 \label{tab:estimator}
 \end{table}
 
-The acceptance estimate $\hat\alpha$ is the heart of the model, so we
-ablated five versions end-to-end at a fixed cell
-(Table~\ref{tab:estimator}, Figure~\ref{fig:ablation}): the raw clipped
-confidence; our original design $\gamma \cdot c$, which rescales
-confidences so their mean matches the request's measured acceptance rate
-($\gamma = \bar\alpha / \bar c$, with $\bar\alpha$ a bias-corrected
-numerator/denominator EMA over accepted and attempted tokens); a variant
-calibrating against a slow EMA of mean confidence, so a genuinely hard
-round lowers predictions instead of being renormalized away; a depth-flat
-prior using only $\bar\alpha$; and an offline oracle---an entropy-binned
-rank-CDF table fitted on 39{,}498 logged (draft entropy, target-token
-rank) outcomes, blended into the prior with fixed entropy edges.
-
-Each alternative had a principled motivation; we record them because the
-finding is precisely that none of the sophistication paid. The confidence
-is the draft talking about \emph{itself}, while acceptance is agreement
-with a different, larger model, so there is no a-priori reason the two
-numbers should match---rescaling the level toward the measured acceptance
-rate is the textbook correction for a miscalibrated forecaster. The EMA
-variant repairs a real flaw in that correction: dividing by the current
-round's mean confidence lets a genuinely hard round cancel itself out.
-The depth-flat prior asks whether the per-token signal matters at all,
-and the offline table is the ``do it properly'' endpoint: measure the
-truth directly from logged outcomes, conditioned on how unsure the draft
-was. All four are reasonable; all four lost.
+The previous section's model ships with the simplest possible acceptance
+estimate: the draft's own raw clipped confidence $c(j)$. Before settling
+on it we tried hard to beat it, ablating five versions of $\hat\alpha$
+end-to-end at a fixed cell (Table~\ref{tab:estimator},
+Figure~\ref{fig:ablation}): the raw confidence itself, three attempts to
+correct it, and one attempt to replace it with measured truth. Each
+alternative fixes a flaw that is real on paper. The first,
+$\gamma \cdot c$ (our own original design), treats the draft as a
+miscalibrated forecaster: the confidence is the draft grading its
+\emph{own} guess, while acceptance is agreement from a different, larger
+model, so there is no a-priori reason the two numbers should sit at the
+same level---the textbook fix is to rescale the confidences so their
+average matches the request's \emph{measured} acceptance rate
+($\gamma = \bar\alpha / \bar c$, with $\bar\alpha$ an EMA of accepted
+over attempted tokens). The second fixes a flaw in the first: $\gamma$
+divides by the current round's mean confidence, so on a genuinely hard
+round---where every confidence drops for good reason---the division
+cancels the drop and hides the difficulty; calibrating against a slow
+EMA of \emph{past} confidence instead keeps a hard round looking hard.
+The third is a control, not a candidate: throw the per-token signal away
+entirely and give every position the request's flat average
+$\bar\alpha$, which measures what the signal was worth. The last is the
+``do it properly'' endpoint: stop estimating and measure---log
+39{,}498 real (draft entropy, target outcome) pairs offline, bin them by
+entropy, and read acceptance probabilities off the fitted table. All
+four are reasonable; all four lost.
 
 Three findings, each with its explaining model:
 \begin{enumerate}\itemsep1pt
-\item \textbf{Per-token shape is essential.} The flat model knows each
-request's true average acceptance and still gives up 2--4 hit points:
-knowing \emph{which} positions are risky matters more than the overall
-rate.
-\item \textbf{Level calibration is actively harmful.} The calibration
-target $\bar\alpha$ is a \emph{prefix}-acceptance rate---every token
-after the first miss counts as rejected---so it is biased low; $\gamma$
-drags all estimates down, the chained stopping distribution decays too
-fast, and the scheduler under-invests in depth. The uncalibrated
-confidence is the less biased estimator of per-token acceptance. (Our own
+\item \textbf{Per-token shape is essential.} The flat control knows each
+request's true average acceptance and still gives up 2--4 hit points.
+Knowing \emph{which} positions are risky matters more than knowing the
+overall rate.
+\item \textbf{Level calibration is actively harmful.} The number the
+correction calibrates toward is itself biased: $\bar\alpha$ is a
+\emph{prefix}-acceptance rate, where every token after the round's first
+rejection counts as rejected---even ones the target would have agreed
+with. So the calibration target sits too low, $\gamma$ drags every
+estimate down with it, the chained stopping distribution dies out too
+early, and the scheduler under-invests in deep positions. The
+uncalibrated confidence is simply the less biased estimate. (Our own
 first design was the calibrated one; the data overruled us.)
-\item \textbf{Offline modeling is redundant.} The fitted table has strong
-structure---the target matches the draft's top choice 98\% of the time in
-the lowest-entropy bin and 11\% in the highest
-(Figure~\ref{fig:hitedge}, right)---yet blending it into the prior lands
-at or below the shipped model at both temperatures. The draft's
-confidence \emph{is} an entropy-conditioned acceptance signal, recomputed
-for free at every token; an offline oracle has nothing to add.
+\item \textbf{Offline modeling is redundant.} The fitted table contains
+real structure---the target matches the draft's top choice 98\% of the
+time in the lowest-entropy bin and 11\% in the highest
+(Figure~\ref{fig:hitedge}, right)---yet blending it in lands at or below
+the raw confidence at both temperatures. The reason: the confidence
+already \emph{carries} that structure, recomputed for free at every
+token, so the table has nothing to add.
 \end{enumerate}
-Raw confidence was confirmed at a second batch size ($B{=}16$:
-$1119.3/.879$ vs.\ $1096.5/.855$ calibrated) and at the optimal budget
-($K{=}4$, \S\ref{sec:factorial}), and shipped as the default. The flip
-matters beyond the ablation cell: under the calibrated prior, dynamic
-scheduling at the optimal budget had measured as a small \emph{loss}
-($-1.9\%$); under raw confidence it is a win at both temperatures---the
-earlier result was an estimator artifact, not a property of dynamic
-scheduling.
+To be clear about what shipped: the model of \S\ref{sec:model} with the
+raw clipped confidence, exactly as introduced there---everything else in
+this section is an alternative we tried and rejected. Raw confidence was
+confirmed at a second batch size ($B{=}16$: $1119.3/.879$ vs.\
+$1096.5/.855$ calibrated) and at the optimal budget ($K{=}4$,
+\S\ref{sec:factorial}). The flip matters beyond the ablation cell: under
+the calibrated prior, dynamic scheduling at the optimal budget had
+measured as a small \emph{loss} ($-1.9\%$); under raw confidence it is a
+win at both temperatures---the earlier result was an estimator artifact,
+not a property of dynamic scheduling.
 
 \begin{figure*}[t]
 \centering
