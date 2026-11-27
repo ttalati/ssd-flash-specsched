@@ -975,10 +975,12 @@ losslessness made visible in the data.
 \label{sec:overlap}
 
 Kernels buy draft-side time, so they pay where drafting is near the
-critical path. At 14B batch~1 the draft is the long leg: per cycle the
-draft GPU works ${\sim}16$\,ms and waits only ${\sim}11$\,ms for the
-verifier, so its work regularly overruns the verify window, and kernels
-give $+15\%$. At
+critical path. At 14B batch~1 the draft works ${\sim}16$\,ms per cycle
+and waits only ${\sim}11$\,ms for the verifier. The waiting happens on
+hit rounds, where pre-speculation fits inside the verify window; on a
+miss the arrow reverses, since the jit backup re-drafts synchronously
+while the verifier waits (\S\ref{sec:backup}). That exposed draft time
+is what kernels can buy back, and they give $+15\%$. At
 batch~8 the verify leg is longer, yet vanilla's mask-bound rounds
 (${\sim}24$\,ms at $K{=}4$) still spill past it, so the draft remains
 partly the binding leg \emph{in the baseline}; flash's $11$--$13$\,ms
@@ -992,6 +994,19 @@ both arms. This is the cleanest confirmation of the system's economics
 (the paper's Theorem~7 speedup model, with drafting hidden behind
 verification on hits): the same code, worth $+25\%$ or $+0\%$ depending
 only on which side of the overlap is critical.
+
+A tempting corollary is that a verify-bound system has \emph{free} draft
+capacity: once rounds are cheap the window has slack ($9.46$\,ms draft
+rounds at the $B{=}8$ optimum), so why not spend it on a bigger
+speculation budget? We tested exactly this, and the simple
+``fill the window'' model fails: $F{=}4$ buys the best hit rate we ever
+recorded (.900) and still loses $5.1\%$ throughput
+(\S\ref{sec:matrix}), because the marginal hits sit on diffuse outcomes
+whose chains accept few tokens, while the added drafting work is paid
+on every round, hit or miss (\S\ref{sec:proxy}). Slack in the verify
+window is necessary for a bigger budget to pay, but not sufficient;
+sizing the budget online so draft time tracks the verify window is the
+open lever we leave to future work (\S\ref{sec:future}).
 
 \section{Evaluation of the composed system}
 \label{sec:eval}
