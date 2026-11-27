@@ -236,7 +236,7 @@ decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
 
 \subsection{The SSD system}
 
-A round proceeds as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
+As stated SSD is an improvement over regular speculative decode, which introduces a sequential dependency: the verifier in a round must wait on the draft tokens. SSD attempts to remove this dependency by parallelizing drafting and verifying through essentially speculatively drafting for the next round. The main cost are having to explicitly have separate hardware which drafts and speculates (hence also communication cost) as well as making sure speculation misses are not too high, otherwise most of the drafted tokens are either useless or it will introduce stalls again. A round proceeds in steady state as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
 speculated tokens for each request in one batched forward pass.
 Verification is prefix-structured: it stops at the first rejected token,
 having accepted $k \in \{0..K\}$ tokens, and emits one \emph{bonus} token
@@ -253,7 +253,7 @@ token. Vanilla SSD encodes this structure as a boolean attention mask
 with three regions---a solid prefix block, a glue staircase, and per-step
 diagonals; Figure~\ref{fig:masks} (left) shows its shape, and what
 materializing it costs is the subject of \S\ref{sec:flash}. A covered
-outcome is a hit (free drafting); a miss falls back to a \emph{backup}.
+outcome is a hit (free drafting) whereas a miss falls back to a \emph{backup} that we talk about next.
 
 \begin{figure*}[t]
 \centering
@@ -268,40 +268,24 @@ spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
 \label{fig:flow}
 \end{figure*}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.94\textwidth]{fig11_mask_vs_stages.pdf}
-\caption{Why the mask never needs to exist. Left: vanilla SSD
-materializes one boolean mask per step whose three regions are a solid
-prefix block, a glue staircase, and per-step diagonals; building and
-reading it is pure memory traffic in a bandwidth-bound pass, and its area
-grows with $K$. Right: Flash-SSD serves the frozen prefix once per round
-with no mask (stage 1, all branch queries), expresses the staircase and
-diagonals as loop bounds inside the kernels (stages 2--3), and recombines
-the partial results exactly with the FlashAttention log-sum-exp merge.}
-\label{fig:masks}
-\end{figure*}
-
 \subsection{Backup policies and the critical batch}
 \label{sec:backup}
 
 Two backup policies exist (Figure~\ref{fig:backup}): ``fast''
 supplies instant filler tokens (the
-authors' design---the round proceeds with zero stall, but filler is
+authors end up using this design so the round proceeds with zero stall, but filler is
 usually rejected, so a miss round nets about one token), and ``jit'' runs
-the draft synchronously at the miss (real speculation, but the whole
+the draft synchronously at the miss (so we do real speculation, but the whole
 round stalls for the draft's latency). The paper's Theorem~17 predicts a
 critical batch $b^{*}$ below which jit wins. We measure
 $b^{*} \in (1, 2)$ for this model pair: jit wins at $B{=}1$, where its
 stall hurts only one request and the alternative wastes an entire verify
 pass on filler; fast wins from $B{=}2$ up (282.3 vs.\ \tps{261.8} at
-$B{=}2$; a retest at $B{=}8$ on a shorter instrument confirms, $-12\%$
-for jit). The mechanism is that the stall cost \emph{compounds with
+$B{=}2$, which seems to imply that for realistic batches fast random-fallback is better). The rationale for this mechanism is that the stall cost \emph{compounds with
 batch}: requests march in lockstep rounds, so any member's jit stall
-delays all $B$ requests, and with hit rate ${\sim}0.82$ some member
-misses in ${\sim}80\%$ of $B{=}8$ rounds---while fast backup's cost (one
-member's weak round) stays per-request. Accordingly, all $B{\ge}2$ cells
-below use fast backup and $B{=}1$ cells use jit.
+delays all $B$ requests, and with hit rate ${\sim}0.82$ some member is probabilistically likely to
+miss as batch size increases, causing entire batches to stall. Switching to fast backup, we can keep most of the batch healthy and not cause a bad cache-miss to invalidate speculation gains for all the other requests in the batch. Potentially, as the cache hit rate gets higher, one can have a larger critical batch, which is another motivation for better dynamic branch allocation that we explore. Consequently, all $B{\ge}2$ cells
+below use fast backup, and $B{=}1$ cells use jit.
 
 \begin{figure*}[t]
 \centering
@@ -320,57 +304,49 @@ jit wins only at $B{=}1$ ($b^{*} \in (1,2)$).}
 \subsection{Instrument, engine, and reproducibility}
 \label{sec:method}
 
-All numbers use a fixed instrument: 512 prompts (128 each from GSM8K,
+All numbers use a fixed instrument for analysis: 512 prompts (128 each from GSM8K,
 HumanEval, Alpaca, and UltraFeedback---the paper's four datasets), 256
 output tokens each (131{,}072 tokens total), prompts interleaved across
 datasets, greedy decoding unless a temperature is stated, on
 A100-SXM4-40GB GPUs. Qwen3-14B runs TP=2 plus a dedicated draft GPU;
 Qwen3-32B runs TP=4 plus a draft GPU---the paper's own topology, with the
-paper's 0.6B draft. Run-to-run spread on identical configurations is
+paper's 0.6B draft. Run-to-run variance on identical configurations is
 ${\sim}1\%$ (three healthy runs of the same $B{=}8$ cell measure
-929.6/930.6/\tps{939.0}); we treat differences inside that band as
-parity. Cross-machine anchors agree within ${\sim}1\%$ as well.
+929.6/930.6/\tps{939.0}).
 
 Also notably, two upstream engine defects found during this work are
-fixed in all reported cells, for \emph{every} system including baselines.
+fixed in all reported results, for \emph{every} system including baselines.
 The first is admission thrash. The engine stores the KV cache as a pool
 of fixed-size blocks, and the scheduler admits queued prompts whenever
 blocks are free. With 512 prompts queued at low batch, that policy spends
-every freed block on admitting a \emph{new} request, so when a running
-request needs a block to grow, the scheduler makes room by evicting the
-youngest running request, which must later redo its prefill from scratch.
-The oldest requests always keep their blocks, so progress never stops---but
-each completion's freed blocks admit yet another prompt that re-saturates
-the pool, and the evict-and-re-prefill cycle repeats (${\sim}13$M
-re-prefilled tokens over the 131k-token instrument). The fix we chose was
-simple: keep the bulk admission but place a watermark under it---stop
+every freed block on admitting a \emph{new} request, leaving none for the
+requests already running---which get evicted and must redo their prefill
+from scratch, over and over. The fix we chose was
+simple: keep the bulk admission but stop
 admitting whenever either pool's free blocks fall below a reserve sized
-to cover many rounds of growth for every running request---so running
+to cover many rounds of growth for every running request. This made it so running
 requests can always grow without evicting anyone, and completions re-open
 admission by freeing blocks (and we saw that autoregressive $B{=}2$ went
-from \tps{59.2} to \tps{131.2}, with healthy cells unchanged). A harsher
-fix, a hard cap on in-flight requests, would also prevent saturation---
-never hold more than the batch size, admit a new prompt only when one
-finishes---but it was tried and rejected: under a cap every completion
+from \tps{59.2} to \tps{131.2}). A harsher
+fix, a hard cap on in-flight requests, would also prevent saturation by
+never holding more than the batch size and admitting a new prompt only when one
+finishes, but it was tried and rejected. We found that under a cap, every completion
 triggers a one-sequence prefill pass to refill its slot, each such pass
 interrupts the asynchronous draft pipeline, and over 512 prompts that
-steady drip costs $-19\%$ on asynchronous cells. The watermark instead
+steady drip costs $-19\%$ on throughput. In contrast, the soft-threshold instead
 admits in occasional bursts, paying the interruption rarely. The second
 fix is a tensor-parallel sizing race. Under TP the cache is sharded by
-attention head---each rank stores K/V only for its slice of heads---but
-the block \emph{addressing} is shared: one block table, where block id
+attention head where each rank stores KV only for its slice of heads.
+Furthermore, the block \emph{addressing} is shared: one block table, where block id
 $n$ means row $n$ of every rank's cache tensor, so the tensors must agree
 on their number of rows. Each rank, however, sizes its own pool by
 probing its own GPU's free memory, so when one GPU is under outside
 memory pressure, that rank
-builds a smaller pool than its peers---while the scheduler issues block
+builds a smaller pool than its peers while the scheduler issues block
 ids as if all pools matched, and an id past the smallest pool's end
-crashes with an intermittent illegal memory access. The fix is one
+crashes with an intermittent illegal memory access. The fix was one
 all-reduce (MIN) of the pool size across the TP group, so every rank
-adopts the smallest. Exactness of every kernel and scheduling change is enforced by
-byte-level output gates against the reference implementation. All tables,
-scripts, the measurement ledger (including every negative result), and
-the figure sources are in the project repository.
+adopts the smallest.
 
 \section{The dynamic speculation scheduler}
 \label{sec:sched}
@@ -385,12 +361,11 @@ the grid is a rectangle, $F$ branches at each of the $K{+}1$ positions.
 The paper's Theorem~12 derives the optimal \emph{static} alternative, a
 \emph{geometric} schedule: the fan-out tapers by a constant ratio as the
 stopping position deepens (e.g.\ $6/4/2/2/1$ guesses at positions $0..4$
-instead of $3/3/3/3/3$---the same total budget of 15, but spent on the
+instead of $3/3/3/3/3$ so there exists the same total budget of 15, but spent on the
 outcomes most likely to occur). The taper rate comes from two workload
 constants fit offline: how fast the probability of stopping at position
 $k$ decays with $k$, and a power-law fit of how hit rate saturates as
-more candidates are added per position---exactly the pretuning we want to
-avoid. Empirically, we could not verify any benefit from the geometry. The
+more candidates are added per position. Specifically those data seemed to inform that hedging on trying to get a hit earlier would lead to more benefit in allocating speculation budget but also trading off diminishing returns from allocating more speculation budget to the same branch versus a newer one. Empirically, we could not verify any benefit from the geometry. The
 theorem fixes only the \emph{shape}; how big to make the schedule---its
 depth $K$ and total branch count---is still a free choice, just as a
 constant schedule needs its $K$ and $F$ chosen. So we gave both the same
@@ -401,42 +376,41 @@ constant run. It never does: it ties (or slightly trails) at every batch
 size at 14B ($245.4\approx245.9$, $399.9$ vs.\ $418.6$,
 $746.1\approx742.3$, $1239.5\approx1240.7$ tok/s at $B{=}2/4/8/16$) and
 again at 32B ($725.7\approx726.3$). The static baseline's entire strength is its
-\emph{budget} $(K, F)$; the shape of a static schedule contributes
-nothing. (This result also protects the evaluation in \S\ref{sec:eval}:
-our tuned static baseline there is the best \emph{constant} fan-out, and
-since no static shape beats the best constant, no stronger static
-opponent was left untested.) If allocation is to help, it must be
-dynamic: per request, per position, per round.
+\emph{budget} $(K, F)$ we found that the shape of a static schedule contributes
+nothing. This result also protects the evaluation in \S\ref{sec:eval}: our tuned
+static baseline there is the best \emph{constant} fan-out, and since no
+static shape beats the best constant, no stronger static opponent was
+left untested. Therefore, with this observation, it was hypothesized that if allocation
+is to help, it must be dynamic: per request, per position, per round.
 
 \subsection{The model}
 \label{sec:model}
 
-The quantity the scheduler needs is simple to state: for every token the
-draft guesses, \emph{the probability that the target model will accept
-it}. For the speculated token at depth $j$, let $c(j)$ be the draft's own
+In order to power dynamic scheduling, a model of the acceptance
+probabilities for each request at every token needs to be somehow
+materialized to inform how to spend draft budget optimally. The quantity
+the scheduler needs is simple to state: for every token the draft
+guesses, \emph{the probability that the target model will accept it}. For
+the speculated token at depth $j$, let $c(j)$ be the draft's own
 probability of the token it chose: a single scalar per position, read off
 the softmax over the vocabulary that the forward pass already computes to
 pick the token (under greedy drafting it is simply that softmax's maximum
-entry, whose \emph{value} still varies token to token---near $1$ on an
-easy continuation, small on an uncertain one; that spread is the
-signal)---so it is a free by-product, with no extra model or extra pass.
+entry and clearly it is a free by-product, with no extra model or extra pass).
 Why is this draft-side number a sensible stand-in for the \emph{target's}
-behavior? The estimate rests on one assumption, worth stating plainly:
+behavior? The estimate rests on one assumption:
 \emph{the draft's output distribution is close to the target's}. Both
-models are trained to predict the same thing---the next token of the same
-text distribution---so the draft's softmax is its best available estimate
+models are trained to predict the same thing, specifically the next token of the same
+text distribution, so the draft's softmax is its best available estimate
 of what the target will emit, and its value on the chosen token is its
-estimate that the target agrees. This is not a new requirement we
+estimate that the target agrees. Note that this is not a new requirement we
 introduce: speculative decoding is only profitable in the first place
 when the two distributions are close (a mismatched pair rejects most
-drafts), so the estimator leans on the very property that makes the whole
-system worth running. Nor must the estimate be perfectly calibrated: the
+drafts), so the estimator leans on the very property. Nor must the estimate be perfectly calibrated: the
 allocator only \emph{ranks} outcomes with it, so what matters is that
-higher $c$ reliably means higher acceptance on this model pair
-(Figure~\ref{fig:hitedge}, right), and \S\ref{sec:estimator} shows that
+higher $c$ reliably means higher acceptance on this model pair (so it is arguably an easier problem with higher margin for error)
+(Figure~\ref{fig:hitedge}, right), and actually our ablations in \S\ref{sec:estimator} shows that
 every attempt to recalibrate the raw value makes the system measurably
-worse.
-The scheduler estimates the acceptance probability as
+worse. The scheduler estimates the acceptance probability as
 $\hat\alpha(j) = \mathrm{clip}(c(j))$ (clipped to $[0.01, 0.999]$ so no
 position is treated as certain) and chains these into a distribution over
 where verification will stop,
@@ -719,6 +693,20 @@ flat.}
 
 The mask's regions are regular enough to never exist; their structure
 becomes loop bounds and merges (Figure~\ref{fig:masks}, right).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{fig11_mask_vs_stages.pdf}
+\caption{Why the mask never needs to exist. Left: vanilla SSD
+materializes one boolean mask per step whose three regions are a solid
+prefix block, a glue staircase, and per-step diagonals; building and
+reading it is pure memory traffic in a bandwidth-bound pass, and its area
+grows with $K$. Right: Flash-SSD serves the frozen prefix once per round
+with no mask (stage 1, all branch queries), expresses the staircase and
+diagonals as loop bounds inside the kernels (stages 2--3), and recombines
+the partial results exactly with the FlashAttention log-sum-exp merge.}
+\label{fig:masks}
+\end{figure*}
 
 \textbf{Stage 1 (prefix).} Every query legally sees the whole verified
 prefix, so this region needs no mask at all---what it needs is the right
