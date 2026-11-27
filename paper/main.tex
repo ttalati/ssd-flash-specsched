@@ -878,33 +878,37 @@ and the remaining (identical) valid work runs in kernels shaped for their
 access patterns---which is what the flat $11$--$13$\,ms rounds of
 Figure~\ref{fig:rounds} measure.
 
-\textbf{Predicted scaling, checked.} The byte accounting makes a testable
-prediction for how round time must move with the knobs. The baseline's
-round should behave as
+\textbf{Predicted scaling, checked.} The accounting above predicts more
+than ``vanilla is slower'': it predicts the \emph{shape} of each
+system's round-time curve as depth grows, which makes it testable. The
+baseline's round should behave as
 \[
 T_{\text{van}}(K) \;\approx\; K\,t_{s} \;+\; \beta\,K R (L + RK),
 \qquad R = (K{+}1)F,
 \]
-a shared per-step cost plus the mask term---and since both the number of
-masked steps and each step's mask area grow with $K$, the mask term is
-superlinear: the baseline's \emph{marginal} cost per unit of depth should
-itself increase as $K$ grows. Flash-SSD's round should behave as
-$T_{\text{flash}}(K) \approx t_{0} + K\,t'_{s}$: a once-per-round term
-(the stage-1 plan and prefix pass) plus a per-step term covering only the
-valid local pairs $O(R(K{+}t))$, which at draft-model scale is small
-against fixed kernel costs. The measurements match both signatures. The
-baseline's marginal cost per step grows from $6.6$\,ms/step over
-$K{=}4{\to}8$ to $9.7$\,ms/step over $K{=}8{\to}10$---the superlinear
-term is directly visible---while Flash-SSD's marginal is a constant
-${\sim}0.3$\,ms/step ($11.2{\to}12.9$\,ms over $K{=}4{\to}10$): its
-rounds are fixed-cost-bound, and depth is nearly free. The same
-accounting predicts batch behavior. Rows scale linearly with $B$ ($R$
-rows per request), so a bandwidth-bound round grows linearly in $B$ once
-its bytes exceed the fixed-cost floor and is nearly $B$-invariant below
-it; at the shapes we serve, the per-step kernels sit below that floor
-(launch cost and weight traffic dominate; adding rows is approximately
-free), which is why the kernel advantage persists across the whole batch
-sweep (\S\ref{sec:grids}) instead of eroding as $B$ grows.
+read as: $K$ steps, each paying a shared per-step kernel cost $t_s$,
+plus the round's total mask area times a cost per byte $\beta$. The mask
+term grows with $K$ twice over---deeper means more steps (the leading
+$K$) \emph{and} a wider mask at each step ($R$ itself grows with
+$K$)---so the curve must bend upward: each extra unit of depth should
+cost more than the one before. Flash-SSD's round should instead behave
+as $T_{\text{flash}}(K) \approx t_{0} + K\,t'_{s}$: one cost paid once
+per round (the stage-1 plan and prefix pass) plus a small constant cost
+per step (only the valid local pairs, tiny at draft-model scale)---a
+flat line, every extra unit of depth costing the same small amount. The
+measurements match both shapes. The baseline's cost per added unit of
+depth \emph{rises}, from $6.6$\,ms over $K{=}4{\to}8$ to $9.7$\,ms over
+$K{=}8{\to}10$---the upward bend, directly visible---while Flash-SSD's
+is a constant ${\sim}0.3$\,ms ($11.2{\to}12.9$\,ms over
+$K{=}4{\to}10$): its rounds are fixed-cost-bound, and depth is nearly
+free. The same reasoning predicts the batch axis. Rows scale with $B$,
+and a bandwidth-bound kernel's time tracks its bytes only once those
+bytes exceed its fixed overheads (kernel launch, streaming the model
+weights); below that floor, adding rows is nearly free. Our per-step
+kernels sit below the floor at every batch size we serve, so extra
+requests add rows at almost no marginal cost---which is why the kernel
+advantage persists across the whole batch sweep (\S\ref{sec:grids})
+instead of eroding as $B$ grows.
 
 \subsection{Win-or-dispatch discipline}
 \label{sec:dispatch}
