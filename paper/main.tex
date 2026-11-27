@@ -37,16 +37,16 @@ where they are most likely to pay off. The quantity it models is the
 probability that the target model will accept each token the draft
 guessed: multiplying those acceptance probabilities down the chain gives
 the chance that verification survives to each position, and branches go
-to the highest-probability outcomes---a placement that is provably
-optimal, since each branch covers one mutually exclusive outcome and so
+to the highest-probability outcomes. The placement is provably optimal,
+since each branch covers one mutually exclusive outcome and so
 contributes independently to the hit rate. Nothing is tuned offline. We
 compare several ways of modeling the acceptance probability, from the
 draft's raw confidence through calibrated variants to a table fitted
-offline from logged outcomes, and the simplest---raw confidence,
-uncorrected---wins every experiment. We also compare two allocation
+offline from logged outcomes, and the simplest one, raw confidence
+uncorrected, wins every experiment. We also compare two allocation
 scopes: each request placing its own branches independently (our
 default), and requests bidding against one another for a shared global
-budget---the auction raises hit rate, but its overhead cancels the gain.
+budget. The auction raises hit rate, but its overhead cancels the gain.
 The second contribution, \textbf{Flash-SSD}, rewrites the draft model's
 tree attention. The baseline evaluates every speculation branch through a
 large boolean mask that must be built and read every step, a cost that we
@@ -56,7 +56,7 @@ with an unmasked paged kernel planned once per round, a second gives each
 branch its parent history, and a third extends all branches step by step.
 In these stages the mask's structure becomes loop bounds, and partial
 results combine exactly by the same running-softmax trick as
-FlashAttention; we show that draft rounds then stay nearly flat as depth
+FlashAttention. We show that draft rounds then stay nearly flat as depth
 grows, where the baseline's triple. Our two contributions are independent
 and additive, and together they give large end-to-end gains on Qwen3-14B
 and on the original paper's Qwen3-32B setup, up to $2.2\times$
@@ -64,7 +64,7 @@ autoregressive throughput, and $+47\%$ over the authors' shipped
 configuration at their own model, after first reproducing their reported
 speedup. We also report what failed: our
 own calibrated estimator, an offline acceptance oracle, a tree-of-trees
-speculation scheme, and the paper's proposed sampling modification---and
+speculation scheme, and the paper's proposed sampling modification. We
 close with future lines of work that follow directly from the data.
 \end{abstract}
 
@@ -72,7 +72,7 @@ close with future lines of work that follow directly from the data.
 
 \textbf{The problem.} Speculative decoding accelerates LLM inference by
 letting a small draft model propose tokens that the large target model
-verifies in a single forward pass; the accept/reject rule is crafted so
+verifies in a single forward pass. The accept/reject rule is crafted so
 that the output distribution stays exactly that of the
 target~\cite{leviathan2023}. The win comes from arithmetic: decoding one
 token at a time is memory-bandwidth-bound, so verifying several proposed
@@ -82,8 +82,8 @@ the draft to finish proposing. SSD (``speculative speculative
 decoding'')~\cite{kumar2026} hides exactly that wait. While the target
 verifies round $t$, a dedicated draft GPU pre-speculates for every way
 round $t$ could end, caching a speculation for each (accepted count,
-bonus token) outcome. When verification lands on a covered outcome---a
-\emph{cache hit}---the next round's draft tokens are already waiting, and
+bonus token) outcome. When verification lands on a covered outcome, a
+\emph{cache hit}, the next round's draft tokens are already waiting, and
 drafting costs no wall-clock time at all. On a \emph{miss}, the round
 pays one way or the other: either the whole batch stalls while the draft
 speculates from scratch, or the round proceeds on instant filler tokens
@@ -98,17 +98,17 @@ materialized boolean mask whose construction and reading cost grows with
 $K$, making depth itself expensive.
 
 \textbf{Why it matters.} SSD's promise is the full speculative-decoding
-speedup with the draft's cost hidden entirely---but only on hits. Misses
+speedup with the draft's cost hidden entirely, but only on hits. Misses
 are therefore the whole remaining drafting cost, and covering more
 outcomes with the same hardware is a \emph{budget allocation} problem:
 the grid holds a fixed number of branches, and every branch spent
 covering an unlikely outcome is a branch not covering a likely one. The
-price of each branch matters just as much: pre-speculation is only free
+price of each branch matters just as much. Pre-speculation is only free
 while the draft finishes inside the verify window, and if draft rounds
 grow with speculation depth, deeper (better-covering) budgets push the
 draft onto the critical path. Hit rate and round time are the only two
 levers of the speedup, and the two fixed choices above control exactly
-those levers; since decoding is the dominant cost of serving, moving
+those levers. Since decoding is the dominant cost of serving, moving
 them moves end-to-end latency and throughput directly. The SSD paper's
 own theory (its Theorem~12) acknowledges that allocation matters, but
 answers it only with a \emph{static} geometric schedule whose parameters
@@ -118,15 +118,15 @@ empirically.
 \textbf{Why na\"ive fixes fail.} There are four alternative approaches,
 and each fails in a way we measure. (1)~\emph{Tune the constants
 offline}: sweep $K$ and $F$ once and hard-code the winners. The best
-constants change with the model pair, workload, and batch size---every
-deployment needs its own sweep---and the tuned grid is still uniform.
+constants change with the model pair, workload, and batch size, so every
+deployment needs its own sweep, and the tuned grid is still uniform.
 This does not scale, nor is it robust to the shifts in workload
 distribution that modern serving systems see.
 (2)~\emph{Use the original SSD paper's own theory}: its Theorem~12
 derives the optimal \emph{static} allocation shape (more fan-out shallow,
 less deep). We run it, and at its best budget it only ever \emph{ties}
-the best constant grid: surprisingly, the mathematically optimal static
-shape yields no benefit---which may explain why the authors' released
+the best constant grid. Surprisingly, the mathematically optimal static
+shape yields no benefit, which may explain why the authors' released
 code defaults to a constant fan-out rather than the schedule their
 theorem calls optimal. Therefore, if allocation is to help, it must
 react per token, online. (3)~\emph{Fit a proper acceptance model
@@ -137,12 +137,12 @@ pass computes a softmax over the vocabulary, and the probability it
 assigned to the token it picked is its \emph{confidence} in that token.
 Using that probability as-is, with no calibration, beat every fitted
 alternative (\S\ref{sec:estimator}). (4)~\emph{Materialize the mask}:
-branch attention looks irregular---which token may attend to which
-depends on the tree---so the obvious implementation builds a boolean mask
+branch attention looks irregular, since which token may attend to which
+depends on the tree, so the obvious implementation builds a boolean mask
 saying who may attend to whom, and pays to build and read it inside a
 draft pass that is memory-bandwidth-bound: the mask's bytes are
 wall-clock time, and they grow with $K$. But the mask only ever has three
-regions---a solid prefix block, a staircase, and per-step diagonals---and
+regions, a solid prefix block, a staircase, and per-step diagonals, and
 each is regular enough to become a loop bound inside the kernel, so the
 mask never needs to exist.
 
@@ -159,9 +159,9 @@ existing library kernel's fixed overheads, we dispatch to that kernel
 (FlashInfer~\cite{flashinfer}), so the shipped path never loses at any
 shape (\S\ref{sec:dispatch}). Everything preserves exactness: outputs are distributionally identical
 to the target model at every temperature. This is a structural guarantee
-of speculative decoding---the accept/reject rule yields exact target
-outputs \emph{no matter what distribution the draft proposes from}, with
-a worse proposal costing only speed, never correctness. It therefore
+of speculative decoding. The accept/reject rule yields exact target
+outputs \emph{no matter what distribution the draft proposes from}, and
+a worse proposal costs only speed, never correctness. It therefore
 also covers SSD's own draft-side sampling modification, which
 deliberately distorts the draft's proposal distribution to raise hit
 rate. We run that mechanism exactly as the authors shipped it and sweep
@@ -175,7 +175,7 @@ scheduler is described in \S\ref{sec:sched} and the Flash-SSD kernels in
 combined, and against four kinds of baselines. The combined system
 reaches $2.16/2.17/2.05/1.91/1.60\times$ the speed of plain
 autoregressive decoding at batch sizes $1/2/4/8/16$ on Qwen3-14B. On
-Qwen3-32B---the model the original paper itself targets---we reach
+Qwen3-32B, the model the original paper itself targets, we reach
 $2.01\times$ autoregressive and $+47\%$ over the authors' default
 configuration. The scheduler is also a win entirely on its own, with no
 kernel changes at all: run on the authors' completely unmodified engine
@@ -183,7 +183,7 @@ it adds $+7.8\%$.
 All results are from one model family (Qwen3, with a 0.6B draft) and one
 GPU type (A100-40GB). The kernels contribute nothing at 32B batch
 size~1, because at that scale verification takes so long that the
-draft's work is hidden behind it entirely---making drafting faster
+draft's work is hidden behind it entirely. Making drafting faster
 cannot show up when drafting was never on the critical path. The 32B
 gains live at batch instead: by $B{=}8$ verification is amortized across
 requests and drafting re-approaches the critical path, where the full
@@ -203,8 +203,8 @@ contributes the following:
 \begin{itemize}\itemsep1pt
 \item The dynamic speculation scheduler, an online fan-out allocator: a
 per-token acceptance model, a telescoped stopping distribution, and an
-exact top-$k$ placement (a fast two-level procedure---over positions,
-then candidates within a position---that provably matches the
+exact top-$k$ placement (a fast two-level procedure, over positions and
+then candidates within a position, that provably matches the
 brute-force optimum); plus a five-way ablation showing raw draft
 confidence beats calibrated and offline-fitted acceptance models at both
 temperatures (\S\ref{sec:sched}).
@@ -241,7 +241,7 @@ speculated tokens for each request in one batched forward pass.
 Verification is prefix-structured: it stops at the first rejected token,
 having accepted $k \in \{0..K\}$ tokens, and emits one \emph{bonus} token
 of its own (on a full acceptance it emits the $(K{+}1)$-th token). During
-this verification, the draft---on its own GPU---pre-speculates for the
+this verification, the draft, on its own GPU, pre-speculates for the
 next round. Since it cannot know $(k, \text{bonus})$, it covers, for each
 stopping position $k$, the $F$ most likely bonus tokens, and grows a
 $K$-deep speculation branch from each: $(K{+}1)\times F$ branches cached
@@ -250,8 +250,8 @@ together as one tree-structured attention problem: a shared prompt
 prefix, a ``glue'' pass that attends each branch's parent chain up to its
 fork point, and $K$ tree-decode steps that extend every branch by one
 token. Vanilla SSD encodes this structure as a boolean attention mask
-with three regions---a solid prefix block, a glue staircase, and per-step
-diagonals; Figure~\ref{fig:masks} (left) shows its shape, and what
+with three regions, a solid prefix block, a glue staircase, and per-step
+diagonals. Figure~\ref{fig:masks} (left) shows its shape, and what
 materializing it costs is the subject of \S\ref{sec:flash}. A covered
 outcome is a hit (free drafting) whereas a miss falls back to a \emph{backup} that we talk about next.
 
@@ -376,7 +376,7 @@ constant run. It never does: it ties (or slightly trails) at every batch
 size at 14B ($245.4\approx245.9$, $399.9$ vs.\ $418.6$,
 $746.1\approx742.3$, $1239.5\approx1240.7$ tok/s at $B{=}2/4/8/16$) and
 again at 32B ($725.7\approx726.3$). The static baseline's entire strength is its
-\emph{budget} $(K, F)$ we found that the shape of a static schedule contributes
+\emph{budget} $(K, F)$. We found that the shape of a static schedule contributes
 nothing. This result also protects the evaluation in \S\ref{sec:eval}: our tuned
 static baseline there is the best \emph{constant} fan-out, and since no
 static shape beats the best constant, no stronger static opponent was
@@ -408,7 +408,7 @@ when the two distributions are close (a mismatched pair rejects most
 drafts), so the estimator leans on the very property. Nor must the estimate be perfectly calibrated: the
 allocator only \emph{ranks} outcomes with it, so what matters is that
 higher $c$ reliably means higher acceptance on this model pair (so it is arguably an easier problem with higher margin for error)
-(Figure~\ref{fig:hitedge}, right), and actually our ablations in \S\ref{sec:estimator} shows that
+(Figure~\ref{fig:hitedge}, right), and actually our ablations in \S\ref{sec:estimator} show that
 every attempt to recalibrate the raw value makes the system measurably
 worse. The scheduler estimates the acceptance probability as
 $\hat\alpha(j) = \mathrm{clip}(c(j))$ (clipped to $[0.01, 0.999]$ so no
@@ -471,23 +471,15 @@ makes deep outcomes likely, so the budget concentrates at $k \ge 2$.}
 
 \textbf{Why top-$k$ placement is optimal.} Verification ends at exactly
 one outcome, so outcomes are mutually exclusive, and the hit probability
-of any chosen set of slots is simply $\sum G(k,m)$ over the set: each
-slot contributes a fixed value, independent of the others. Maximizing a
-sum of $b$ independent values means taking the $b$ largest, which is what
-the top-$k$ does. Sortedness of $g$ additionally guarantees the chosen
+of any chosen set of slots is simply $\sum G(k,m)$ over the set. Maximizing a
+sum of $b$ independent values means taking the $b$ largest. Sortedness of $g$ additionally guarantees the chosen
 slots at each position form a prefix (the $m$-th candidate is never worth
 taking before the $(m{-}1)$-th), which is what the fast two-level
 implementation exploits. Level one: each position's softmax top-$k$
 already hands over its $f_{\max}$ best candidates, sorted. Level two:
 since every score is on the same probability scale, pool all
 $(K{+}1)\cdot f_{\max}$ of them and keep the $b$ largest in one
-top-$k$ call---how many winners each position got \emph{is} the
-allocation. Because each position's list was sorted, its winners are
-always its top few candidates (a prefix), so the one-shot pick is
-always a buildable allocation and matches the brute-force optimum; we
-verify optimality against exhaustive enumeration in unit tests. The one structural constant, the per-position
-cap $f_{\max}$, measures flat ($650.4/651.9/652.2$ tok/s at
-$f_{\max}{=}6/8/10$), supporting the no-pretuning claim.
+top-$k$ call.
 
 \textbf{What the model costs at runtime.} As alluded to in the previous
 paragraph, although $g$ is defined over the whole vocabulary, the
@@ -497,8 +489,7 @@ things from each position's vocabulary-sized logits: its few top
 entries (one top-$(f_{\max}{+}1)$ call) and the softmax's denominator
 (one log-sum-exp). Every probability it will ever use is a top entry
 divided by that denominator. Removing the rejected token is then a
-subtraction, not a recomputation: its share of the mass comes out of
-the denominator directly,
+subtraction:
 $\mathrm{lse}_{\text{masked}} = \mathrm{lse} + \log\bigl(1 -
 e^{\,s - \mathrm{lse}}\bigr)$ for the rejected token's logit $s$, which
 saves a second full-vocabulary softmax. The same pass also yields the
@@ -511,33 +502,31 @@ a GPU value back to the CPU makes the CPU stop and wait for that queue
 to drain, and our first version of the allocator did exactly one such
 read, stalling the pipeline for ${\sim}3.6$\,ms every round. Tuned
 this way the allocator adds $0.23$\,ms of GPU time per draft round,
-down from $2.27$\,ms in its first integration---about $2\%$ of an
-$11$--$13$\,ms round, which is what lets a ``free'' signal stay
-effectively free.
+down from $2.27$\,ms in its first integration which is about $2\%$ of an
+$11$--$13$\,ms draft round making the overhead negligible.
 
-\textbf{Where the budget actually goes.} Instrumenting the headline cell
+\textbf{Where the budget actually goes.} We decided to analyze the distribution of branches the scheduler actually allocates its budget to for the workload. Instrumenting the following configuration with tracking
 ($K{=}4$, $F{=}3$, $B{=}8$; 11{,}188 request-rounds) confirms the
 deep-not-shallow picture on real traffic
 (Figure~\ref{fig:allocdist}). The measured stopping distribution is
-U-shaped---$0.34$ at $k{=}0$, $0.14/0.10/0.07$ in the middle, $0.33$ at
-full acceptance---rounds mostly either fail immediately or accept the
-whole chain, and the model's predicted distribution matches the
-verifier's realized one nearly bin for bin
+U-shaped, with $0.34$ at $k{=}0$, $0.14/0.10/0.07$ in the middle, and
+$0.33$ at full acceptance. Rounds mostly either fail immediately or
+accept the whole chain, and the model's predicted distribution matches
+the verifier's realized one (where the verification actually stopped)
+nearly bin for bin
 ($0.337/0.143/0.104/0.072/0.344$ predicted vs.\
 $0.351/0.146/0.102/0.071/0.330$ realized), stronger calibration than the
-rank-only argument above even requires. The budget itself is spread, not
-piled at the front: positions receive $4.4/3.7/2.6/2.0/2.3$ of the $15$
+rank-only argument above even requires. The budget itself is spread where positions receive $4.4/3.7/2.6/2.0/2.3$ of the $15$
 branches on average, so the first position gets the largest share but
 under a third of the total. The comparison between the two ends is the
 instructive one: $k{=}0$ and $k{=}4$ have nearly equal probability, yet
-$k{=}0$ receives almost twice the branches. Both factors of
-$G = P \cdot g$ are at work---when the whole chain is accepted the bonus
+$k{=}0$ receives almost twice the branches. This is because both factors of
+$G = P \cdot g$ are at work since when the whole chain is accepted the bonus
 token is the draft's confident next-token guess, so one or two candidates
-already cover most of $g$'s mass, whereas an immediate rejection means
-the target wanted something the draft did not rank first, a diffuse
-residual over which extra candidates keep paying. Budget follows
+likely already cover most of $g$'s mass, whereas an immediate rejection means
+the target wanted something the draft did not rank first so there is more of a diffuse distribution over other next tokens. Clearly we see evidence that budget allocation follows
 probability \emph{times} coverage difficulty, which no static grid can
-express.
+express, showcasing a novel method to inform branching.
 
 \begin{figure*}[t]
 \centering
@@ -553,17 +542,12 @@ bonus token is not.}
 \label{fig:allocdist}
 \end{figure*}
 
-Two further levels exist. A cross-request auction (``batch\_global'',
+Two further levels exist that we worked with and we have left them as different modes of doing dynamic allocation. A cross-request auction (``batch\_global'',
 Figure~\ref{fig:alloc}c)
 moves surplus slots between requests under a per-request floor of $K{+}1$
-covered positions; it is provably optimal for its objective (unit-tested
-against exhaustive search) and ships opt-in (\S\ref{sec:negative}). A
+covered positions (\S\ref{sec:negative}). A
 per-request bypass hands speculation to an $n$-gram predictor when a
-request's measured acceptance EMA falls below $0.25$---a rescue hatch for
-text the neural draft cannot imitate. Stated plainly: the bypass never
-fires on these datasets (mean acceptance ${\sim}0.82$) and contributes to
-no reported number; the engine prints an explicit metric whenever it does
-contribute, and that metric is absent from every run reported here.
+request's measured acceptance EMA falls below $0.25$. We used this as potentially a smarter way to do fall-back drafting on a miss that is not just picking a random token.
 
 \subsection{Which probability model? The estimator ablation}
 \label{sec:estimator}
@@ -586,43 +570,41 @@ scheduler showcase cell (flash+scheduler, $K{=}6$, $B{=}8$, Qwen3-14B).}
 \label{tab:estimator}
 \end{table}
 
-The previous section's model ships with the simplest possible acceptance
-estimate: the draft's own raw clipped confidence $c(j)$. Before settling
+The previous section's model is the one that we ended up finding best success in increasing throughput and hit rate in. Before settling
 on it we tried hard to beat it, ablating five versions of $\hat\alpha$
-end-to-end at a fixed cell (Table~\ref{tab:estimator},
+end-to-end (Table~\ref{tab:estimator},
 Figure~\ref{fig:ablation}): the raw confidence itself, three attempts to
 correct it, and one attempt to replace it with measured truth. Each
-alternative fixes a flaw that is real on paper. The first,
-$\gamma \cdot c$ (our own original design), treats the draft as a
+alternative attempts to fix a theoretical flaw. The first,
+$\gamma \cdot c$, treats the draft as a
 miscalibrated forecaster: the confidence is the draft grading its
 \emph{own} guess, while acceptance is agreement from a different, larger
 model, so there is no a-priori reason the two numbers should sit at the
-same level---the textbook fix is to rescale the confidences so their
+same level. The fix is to rescale the confidences so their
 average matches the request's \emph{measured} acceptance rate
 ($\gamma = \bar\alpha / \bar c$, with $\bar\alpha$ an EMA of accepted
-over attempted tokens). The second fixes a flaw in the first: $\gamma$
+over attempted tokens). The second method fixes a flaw in the first: $\gamma$
 divides by the current round's mean confidence, so on a genuinely hard
-round---where every confidence drops for good reason---the division
-cancels the drop and hides the difficulty; calibrating against a slow
+round (or any round that deviates from the mean), where every confidence
+drops for good reason, the division cancels the drop and hides the
+difficulty since all the probabilities will be inflated. Calibrating against a slow
 EMA of \emph{past} confidence instead keeps a hard round looking hard.
-The third is a control, not a candidate: throw the per-token signal away
+The third is a control: throw the per-token signal away
 entirely and give every position the request's flat average
-$\bar\alpha$, which measures what the signal was worth. The last is the
-``do it properly'' endpoint: stop estimating and measure---log
-39{,}498 real (draft entropy, target outcome) pairs offline, bin them by
+$\bar\alpha$. The last method is motivated by stopping estimating and rathering measuring. Specifically we log
+real (draft entropy, target outcome) pairs offline, bin them by
 entropy, and read acceptance probabilities off the fitted table. All
-four are reasonable; all four lost.
+four methods seemed reasonable but none of them beat the model we introduced earlier.
 
-Three findings, each with its explaining model:
+We try to answer why in these three findings.
 \begin{enumerate}\itemsep1pt
 \item \textbf{Per-token shape is essential.} The flat control knows each
-request's true average acceptance and still gives up 2--4 hit points.
-Knowing \emph{which} positions are risky matters more than knowing the
+request's true average acceptance and still gives up 2--4 percent in hit rate. This seems to imply that knowing \emph{which} positions are risky matters more than knowing the
 overall rate.
 \item \textbf{Level calibration is actively harmful.} Two things go
 wrong. First, the number being calibrated toward is itself biased:
 $\bar\alpha$ comes from verification feedback, and verification only
-ever judges each round's surviving prefix---every round contributes its
+ever judges each round's surviving prefix. Specifically, every round contributes its
 accepted tokens plus exactly one failure, while the deeper tokens of
 the chain, often the draft's most confident, are never tested and never
 credited. The mean confidence $\bar c$ it is divided by, in contrast,
@@ -631,35 +613,25 @@ tokens included, so $\gamma = \bar\alpha / \bar c$ comes out below one
 and drags every estimate down. Second, the model \emph{chains} the
 estimates, which turns that small level error into a large depth error:
 scaling every $\hat\alpha(j)$ by $\gamma$ scales
-$P(\text{all } K) = \prod_j \hat\alpha(j)$ by $\gamma^{K}$---a $10\%$
+$P(\text{all } K) = \prod_j \hat\alpha(j)$ by $\gamma^{K}$ so for instance a $10\%$
 per-token haircut compounds to $34\%$ at $K{=}4$. Deep outcomes look
 hopeless, the scheduler stops covering them, and hit rate falls exactly
 where Figure~\ref{fig:allocdist} shows the budget pays. The
-uncalibrated confidence is simply the less biased estimate. (Our own
-first design was the calibrated one; the data overruled us.)
-\item \textbf{Offline modeling is redundant, not wrong.} The fitted
-table has real structure: the target matches the draft's top choice
+uncalibrated confidence is simply the less biased estimate.
+\item \textbf{Offline modeling is redundant.} We saw that the fitted
+table has real structure, specifically the target matches the draft's top choice
 98\% of the time when the draft was near-certain (lowest-entropy bin)
 and 11\% when the draft was guessing (highest)
 (Figure~\ref{fig:hitedge}, right). But confidence and entropy are two
-readings of the \emph{same softmax}---a confident softmax is a
-low-entropy softmax---so everything the table knows (``unsure draft
-$\Rightarrow$ low acceptance'') the raw confidence already says, per
+readings of the \emph{same softmax} that we have. Concretely, a confident softmax is a
+low-entropy softmax so everything the table knows, the raw confidence already says, per
 token, recomputed fresh at every step. Blending the table in only
-averages the live signal with a coarse offline copy of itself, and it
-lands at or below the raw confidence at both temperatures.
+averages the live signal and regresses results to the mean traffic, making the allocator actually less dynamic.
 \end{enumerate}
-To be clear about what shipped: the model of \S\ref{sec:model} with the
-raw clipped confidence, exactly as introduced there---everything else in
-this section is an alternative we tried and rejected. Raw confidence was
-confirmed at a second batch size ($B{=}16$: $1119.3/.879$ vs.\
-$1096.5/.855$ calibrated) and at the optimal budget ($K{=}4$,
-\S\ref{sec:factorial}). The flip matters beyond the ablation cell: under
-the calibrated prior, dynamic scheduling at the optimal budget had
-measured as a small \emph{loss} ($-1.9\%$); under raw confidence it is a
-win at both temperatures---the earlier result was an estimator artifact,
-not a property of dynamic scheduling.
 
+To be clear about what the best model we chose was it was the model of \S\ref{sec:model} with the
+raw clipped confidence, exactly as introduced there. Everything else in
+this section is an alternative we tried and rejected.
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.88\textwidth]{fig3_estimator_ablation.pdf}
@@ -691,10 +663,10 @@ signal contains at this budget: what remains uncovered is the genuinely
 hard residual---when the draft's best guess is wrong, the target's
 actual token is spread diffusely over many candidates
 (\S\ref{sec:negative})---so the ceiling moves only by buying more
-budget (hit .900 at $F{=}4$, \S\ref{sec:matrix}), a purchase that costs
-more draft compute than it returns. Which raises the question the next
+speculation budget, a purchase that costs
+more draft compute than it returns at high hit rates. Which raises the question the next
 section answers: the conversion is capped by what a unit of budget
-costs---and on the baseline engine, depth is expensive.
+costs and on the baseline engine, depth is expensive.
 
 \begin{figure*}[t]
 \centering
@@ -722,8 +694,8 @@ left). Building and reading this
 mask dominates draft rounds and grows with depth: $24.2 / 50.5 /
 69.9$\,ms at $K = 4 / 8 / 10$ (Figure~\ref{fig:rounds}). Deep speculation
 is thus penalized by the engine itself, independent of whether it would
-pay algorithmically---which also contaminates any study of budget
-allocation, since the engine taxes exactly the dimension under study.
+pay algorithmically which also contaminates any study of budget
+allocation since ideally budget allocation becomes a harder problem when there is more budget to allocate versus less budget where the options probably do not matter too much in terms of giving gains.
 
 \begin{figure}[t]
 \centering
@@ -736,8 +708,8 @@ flat.}
 
 \subsection{The approach: three mask-free stages}
 
-The mask's regions are regular enough to never exist; their structure
-becomes loop bounds and merges (Figure~\ref{fig:masks}, right).
+The mask's regions are regular enough that we can make them never explicitly exist by leveraging their structure by converting them to
+become loop bounds and merges (Figure~\ref{fig:masks}, right).
 
 \begin{figure*}[t]
 \centering
@@ -762,7 +734,7 @@ branch queries as dense, unmasked paged attention whose plan is built
 once per round and reused across all $K$ decode steps. (The \emph{plan}
 is the paged kernel's scheduling metadata: which KV blocks each program
 reads and how a long prefix is split across thread blocks. Ordinary
-decoding must rebuild it every step because its KV grows every step; the
+decoding must rebuild it every step because its KV grows every step whereas the
 frozen prefix lets one plan serve all $K$ steps.) Serving every branch
 in one pass is itself the main saving: all $(K{+}1)F$ branches of a
 request read the \emph{same} single copy of its prefix KV, so the kernel
@@ -770,12 +742,12 @@ loads each tile of keys and values from memory once and scores every
 branch query against it while it sits on chip. In a bandwidth-bound
 pass, where time is bytes moved rather than arithmetic done, this is
 nearly a branch-count factor cheaper than giving each branch its own
-pass---the dot products are still per branch, but the bytes are shared.
+pass. Note that the dot products are still per branch, but the bytes are shared.
 (At round start, the glue queries are shared by every branch of a
 request, so that phase needs only one query set per request.) Long
-prefixes split into chunks---sequential tiles within one program, or
+prefixes split into chunks either as sequential tiles within one program, or
 parallel slices each on its own thread block in the split-KV variant
-(\S\ref{sec:dispatch})---and each chunk produces a partial output $O_i$
+(\S\ref{sec:dispatch}) and each chunk produces a partial output $O_i$
 with its log-sum-exp $L_i$; partials merge exactly by the
 running-softmax rule
 \begin{equation*}
@@ -788,59 +760,37 @@ exponentials).
 
 \textbf{Stage 2 (glue) and Stage 3 (tree decode).} First, how the stages
 relate: they are not three sequential passes but a split of every
-forward's \emph{one} attention problem into three key regions---the
+forward's \emph{one} attention problem into three key regions, the
 frozen prefix (stage 1), the glued chain (stage 2), and the branch's own
 scratch slots (stage 3). Each region's kernel produces a partial output
-$O$ with its log-sum-exp $L$---the same running-softmax pair as in the
-chunk merge above---and the partials of the same query row fuse by that
+$O$ with its log-sum-exp $L$ which is the same running-softmax pair as in the
+chunk merge above and the partials of the same query row fuse by that
 same rule into the exact full-attention result, so no intermediate
 softmax and no mask tensor are ever materialized. The glue pass at round
 start is still a real forward of the $K{+}1$ chain tokens (their KV must
-be created before branches can attend them), only an optimized one: one
-query set per request, prefix served mask-free by stage~1. (On an
-all-hit round most of the chain's KV already sits in the winning
-branch's scratch; reusing it instead of re-running the forward ships as
-an opt-in that pays only at $B{=}1$---the forward is otherwise
-fixed-cost-bound in rows, so skipping rows saves less than the copies
-cost.) Each of the $K$ tree-decode steps then extends every branch by
+be created before branches can attend them). However we have also optimized this by making it one
+query set per request, prefix served mask-free by stage~1. Each of the $K$ tree-decode steps then extends every branch by
 one token, and its query sees all three regions: the whole prefix
 (stage~1, reusing the round's plan), the glue chain up to the branch's
 fork point (stage~2), and the branch's own slots so far (stage~3). The
-legality rules become index comparisons inside the fused stage-2+3
-kernel---the staircase is the loop bound \emph{column $\le$ parent's
-fork position}, and scratch is \emph{own contiguous slots only}---so
+mask legality rules become index comparisons inside the fused stage-2+3
+kernel where the staircase is the loop bound \emph{column $\le$ parent's
+fork position}, and scratch is \emph{own contiguous slots only}, so
 cells the mask would zero are never computed rather than
-computed-and-discarded. Exactness is enforced by byte-level output gates
-against the masked reference implementation.
-
-Two implementation details complete the picture. The scratch is
+computed-and-discarded. Two implementation details complete the picture. The scratch is
 \emph{branch-major and preallocated}: every branch row owns a contiguous
 strip of $K$ slots, sized once (a round drafts at most $K$ tokens per
-branch, known in advance), and step $t$ writes each branch's new K/V
-into column $t$ of its own strip in place. Nothing is ever reallocated
-or moved---only the scalar bound $t$ advances---so legality is an
-address (the program for a branch reads its own strip and nothing else),
+branch, known in advance), and step $t$ writes each branch's new KV
+into column $t$ of its own strip in place. Therefore we made sure that nothing is ever reallocated
+or moved and only the scalar bound $t$ advances so mask legality is an
+address,
 and the fixed addresses are what keep the kernels CUDA-graph-capturable.
 The baseline's flat shared scratch, by contrast, grows every step, so
-its mask must be rebuilt at a new size every step. Second, with the mask
-gone the fused kernel is small enough that instruction-level tuning
-shows up in round time: it runs one program per (branch row, query
+its mask must be rebuilt at a new size every step. Also we run this kernel  one program per (branch row, query
 head), and its four independent loads (glue and scratch K/V) are issued
 up front so their ${\sim}200$-cycle L2 latencies overlap instead of
-serializing. The reorder was found by profiling, and is worth doing only
-once the mask is gone: against the mask's megabytes of traffic a few
-hundred stalled cycles were invisible, while in the lean kernel they
-were a measurable share of the round.
+serializing as an extra optimization.
 
-The sizes also explain why the heavy machinery lives where it does. The
-prefix is the one region whose length is unbounded, since it is the
-user's context, while glue and scratch are bounded by our own knobs at
-$K{+}1$ and $K$ slots---so small that each program's entire key region
-fits in a single tile, and the fused kernel has no loop to parallelize
-in the first place. The three-stage cut thus quarantines the only
-dimension that can grow: stage~1 absorbs it with tiling, split-KV, and
-the dispatch of \S\ref{sec:dispatch}, while stages 2--3 cannot outgrow
-a tile by construction.
 
 \subsection{Where the savings come from}
 \label{sec:accounting}
@@ -854,12 +804,12 @@ parent chain and its own $t$ slots). The difference is everything else.
 The baseline evaluates each step as one dense masked attention of
 $R \times (L + W_t)$: it computes
 $\Theta\!\bigl(K R (L + RK)\bigr)$ score entries per round where only
-$\Theta\!\bigl(K R L + R K^2\bigr)$ are valid---a factor-$R$ overcompute
-in the scratch region---and it builds and reads a boolean mask of the
+$\Theta\!\bigl(K R L + R K^2\bigr)$ are valid, a factor-$R$ overcompute
+in the scratch region, and it builds and reads a boolean mask of the
 same $\Theta\!\bigl(K R (L + RK)\bigr)$ area, which is pure memory
 traffic. At draft-model scale (a 0.6B model, short rows) the kernel is
 bandwidth-bound rather than FLOP-bound, so the mask bytes, not the wasted
-arithmetic, dominate the measured cost; both grow with $K$, which is why
+arithmetic, dominate the measured cost but both grow with $K$, which is why
 baseline rounds scale $24{\to}70$\,ms while the valid work alone would
 not.
 
@@ -872,25 +822,19 @@ once per round and reused across all $K$ steps; at round start the glue
 queries are shared by every branch of a request, so that phase needs only
 one query set per request. The glue and scratch regions are
 \emph{uniform} but \emph{growing}: the fused stage-2+3 kernel evaluates
-them with the legality rule as a register comparison
+them with the legality rule as a comparison
 (column $\le$ fork position; own slots $0..t$), so invalid pairs are
 never computed rather than computed-and-discarded. Softmax associativity
-makes the split exact---the two partial results recombine by the
-log-sum-exp merge---and is also the answer to ``why not one kernel'': a
-single kernel over the union must decide legality per pair, which is a
-mask again, while splitting anywhere else mismatches cadence or layout
-(folding the prefix into the per-step kernel forfeits once-per-round
-planning over the largest KV region; folding the growing scratch into the
-planned kernel forfeits the plan's reuse). In total, the baseline's
-per-round overhead of $\Theta(K R (L + RK))$ wasted scores and equal mask
+makes the split exact. In total, the baseline's
+per-round overhead of $\Theta(K R (L + RK))$ wasted on mask
 bytes becomes zero, the planning cost drops from per-step to per-round,
 and the remaining (identical) valid work runs in kernels shaped for their
-access patterns---which is what the flat $11$--$13$\,ms rounds of
-Figure~\ref{fig:rounds} measure.
+access patterns, which is how we got the scaling to be flat $11$--$13$\,ms as
+Figure~\ref{fig:rounds} measures.
 
-\textbf{Predicted scaling, checked.} The accounting above predicts more
-than ``vanilla is slower'': it predicts the \emph{shape} of each
-system's round-time curve as depth grows, which makes it testable. The
+\textbf{Predicted scaling, checked.} The accounting above predicts the
+\emph{shape} of each
+system's round-time curve as depth grows. The
 baseline's round should behave as
 \[
 T_{\text{van}}(K) \;\approx\; K\,t_{s} \;+\; \beta\,K R (L + RK),
@@ -898,32 +842,31 @@ T_{\text{van}}(K) \;\approx\; K\,t_{s} \;+\; \beta\,K R (L + RK),
 \]
 read as: $K$ steps, each paying a shared per-step kernel cost $t_s$,
 plus the round's total mask area times a cost per byte $\beta$. The mask
-term grows with $K$ twice over---deeper means more steps (the leading
-$K$) \emph{and} a wider mask at each step ($R$ itself grows with
-$K$)---so the curve must bend upward: each extra unit of depth should
+term grows with $K$ twice over. Deeper means more steps (the leading
+$K$) and a wider mask at each step ($R$ itself grows with $K$), so the
+curve must bend upward: each extra unit of depth should
 cost more than the one before. Flash-SSD's round should instead behave
 as $T_{\text{flash}}(K) \approx t_{0} + K\,t'_{s}$: one cost paid once
 per round (the stage-1 plan and prefix pass) plus a small constant cost
-per step (only the valid local pairs, tiny at draft-model scale)---a
-flat line, every extra unit of depth costing the same small amount. The
+per step (only the valid local pairs, tiny at draft-model scale). The
 measurements match both shapes. The baseline's cost per added unit of
 depth \emph{rises}, from $6.6$\,ms over $K{=}4{\to}8$ to $9.7$\,ms over
-$K{=}8{\to}10$---the upward bend, directly visible---while Flash-SSD's
+$K{=}8{\to}10$, the upward bend made directly visible, while Flash-SSD's
 is a constant ${\sim}0.3$\,ms ($11.2{\to}12.9$\,ms over
 $K{=}4{\to}10$): its rounds are fixed-cost-bound, and depth is nearly
 free. The same reasoning predicts the batch axis. Rows scale with $B$,
 and a bandwidth-bound kernel's time tracks its bytes only once those
 bytes exceed its fixed overheads (kernel launch, streaming the model
-weights); below that floor, adding rows is nearly free. Our per-step
+weights) and below that floor, adding rows is nearly free. Our per-step
 kernels sit below the floor at every batch size we serve, so extra
-requests add rows at almost no marginal cost---which is why the kernel
+requests add rows at almost no marginal cost which is why the kernel
 advantage persists across the whole batch sweep (\S\ref{sec:grids})
 instead of eroding as $B$ grows.
 
 \subsection{Win-or-dispatch discipline}
 \label{sec:dispatch}
 
-A kernel contribution is only shippable if it never loses, and our two
+A kernel contribution is only shippable if it never loses in all traffic patterns, and our two
 stage-1 implementations fail in opposite regimes. The stage-1 problem in
 a round is small: a handful of branch-query rows per request, scored
 against that request's prefix. FlashInfer's~\cite{flashinfer} prefill
@@ -933,39 +876,36 @@ the A100's 108 SMs) and runs at a fixed ${\sim}40\,\mu$s whether the
 prefix is 320 or 704 tokens. Simply reading the KV bytes would take
 $12$--$18\,\mu$s, so most of that time is overhead. Our Triton stage~1
 is the opposite design: many small programs, one per (request, KV-head,
-query-tile), so its cost tracks the bytes actually read ($15.8\,\mu$s at
-$L{=}320$, $34.7\,\mu$s at $L{=}704$). Its weakness is long context.
+query-tile). Its weakness is long context.
 Each program walks its request's prefix serially, so a longer prefix
 means a longer loop while the rest of the GPU idles, whereas FlashInfer
 splits a long KV across many thread blocks and stays flat in $L$. Past a
-crossover near $L{\approx}1.5$k the base kernel loses. A split-KV
-variant pushes that boundary out: each slice of the prefix runs on its
+crossover which was measured near $L{\approx}1.5$k the base kernel loses. A split-KV
+variant added to our stage one kernel pushes that boundary out: each slice of the prefix runs on its
 own thread block and writes a partial $(O_i, L_i)$ to scratch, and a
 small merge kernel recombines them exactly by the stage-1 rule. Beyond
-contexts of roughly $3$k, FlashInfer genuinely wins and the dispatch
-hands over. The choice is static rather than per-request, because
-stage~1 runs inside captured CUDA graphs and a graph bakes its kernel in
-at capture. The automatic rule therefore keys on what is known at
-capture time: more than $600$ total query rows ($B \cdot R$) routes to
-FlashInfer, whose tiles fill the GPU in that regime, and the
-context-length entries of the table are selected per deployment. The
+contexts of roughly $3$k, FlashInfer generally wins and the dispatch
+hands over. Therefore if we have more than $600$ total query rows ($B \cdot R$) we route to
+FlashInfer, whose tiles fill the GPU in that regime. The
 logic is simple: use our kernels where the problem is too small for
 FlashInfer to amortize its overheads, and use FlashInfer where it is big
-enough. The table came from a roofline analysis confirmed by a per-shape
-timing sweep, so the shipped path wins or ties at every shape rather
-than winning on average. The remaining gap to an ideal dispatcher is the
-length axis itself: since $L$ is known at round start, a family of
-graphs captured per (batch size, length bucket) could make that choice
-dynamic as well. At our shapes the stakes are tens of microseconds per
-round against $11$--$13$\,ms rounds, so we leave it as an extension.
+enough. Note how the
+prefix is the one region whose length is unbounded, since it is the
+user's context, while glue and scratch are bounded by our own knobs at
+$K{+}1$ and $K$ slots---so small that each program's entire key region
+fits in a single tile, and the fused kernel has no loop to parallelize
+in the first place. The three-stage cut thus quarantines the only
+dimension that can grow: stage~1 absorbs it with tiling, split-KV, and
+this dispatch, while stages 2--3 cannot outgrow
+a tile by construction.
 
 \subsection{What it is worth}
 
-Draft rounds become flat in depth: $11.2 / 12.0 / 12.9$\,ms at
+After all these optimizations we see that draft rounds become flat in depth: $11.2 / 12.0 / 12.9$\,ms at
 $K = 4 / 8 / 10$ ($5.4\times$ faster than vanilla at $K{=}10$).
 End-to-end at matched budget the kernel gain \emph{grows with
 depth}---$+25.4\%$, $+29.5\%$, $+30.7\%$ over vanilla at $K{=}4,5,6$
-($B{=}8$)---exactly the round-time curve surfacing in throughput. Hit
+($B{=}8$). Hit
 rates are untouched at every budget (vanilla $.823/.855/.812/.804$ vs.\
 flash $.822/.855/.811/.804$ across the four budgets of
 Table~\ref{tab:matrix}): the kernels change speed, not behavior, which is
@@ -982,12 +922,12 @@ because a jit-backup miss re-drafts synchronously while the verifier
 waits (\S\ref{sec:backup}), and kernels convert that exposed time into
 a solid gain. At batch~8 the verify leg is longer, but the baseline's
 mask-bound rounds still spill past it, so the draft remains the binding
-constraint \emph{in vanilla}; the mask-free rounds tuck fully under the
-verify window, the system becomes genuinely verify-bound, and the
+constraint \emph{in vanilla}. In contrast, the mask-free rounds tuck fully under the
+verify window, the system becomes verify-bound, and the
 kernel gain is at its largest. At 32B, verification is so slow that
 even the baseline's expensive rounds fit beneath it: the gain shrinks
 at batch and vanishes entirely at batch~1, where ours and vanilla
-measure identical throughput---the overlap hides the kernels
+measure identical throughput. The overlap hides the kernels
 completely. These are kernel-only comparisons at matched budgets, with
 the scheduler off in both arms, and they are the cleanest confirmation
 of the system's economics (the paper's Theorem~7 speedup model, with
@@ -1006,13 +946,13 @@ working explanation is that the extra branches cover candidates the
 draft itself ranks as unlikely, and the tree-family controls suggest
 chains grown from such candidates accept fewer tokens
 (\S\ref{sec:negative}), while the added drafting work is charged on
-every round, hit or miss (\S\ref{sec:proxy})---but we have not
+every round, hit or miss (\S\ref{sec:proxy}). But we have not
 instrumented accepted length per candidate rank, so this remains a
 hypothesis. What the data does establish is that slack in the verify
 window is not automatically convertible into throughput: spending it
 well is its own problem. How to size and place a larger budget given
-that slack---online, so draft time just fills the verify window each
-round---is the open lever we leave to future work (\S\ref{sec:future}).
+that slack, online so draft time just fills the verify window each
+round, is the open lever we leave to future work (\S\ref{sec:future}).
 
 \section{Evaluation of the composed system}
 \label{sec:eval}
@@ -1057,8 +997,8 @@ without the kernels. Neither contribution is an artifact of the other,
 and the scheduler's throughput conversion is \emph{larger} on the slower
 engine ($+7.8\%$ vs.\ $+4.6\%$ at $K{=}6$): vanilla's mask-bound rounds
 keep drafting nearer the critical path, so hits are worth more there. Our
-kernels partially obsolete our scheduler's time savings---both effects
-measured.
+kernels partially obsolete our scheduler's time savings, and both
+effects are measured.
 
 \subsection{The matched-budget matrix and hillclimb}
 \label{sec:matrix}
@@ -1086,9 +1026,10 @@ Across four budgets $\times$ three systems (Table~\ref{tab:matrix}),
 every system peaks at the same budget ($K{=}4$, $F{=}3$): the optimal
 budget is a property of the model pair, not of the system. A hillclimb
 with the scheduler active confirms a local optimum: $F{=}4$ loses
-$-5.1\%$ despite reaching the best hit rate recorded (.900)---the fourth
-branch per position buys $+1.6$ hit points that do not repay their draft
-compute---and $K{=}5$ loses $-13.5\%$ to acceptance decay. The $F$ cost
+$-5.1\%$ despite reaching the best hit rate recorded (.900), because the
+fourth branch per position buys $+1.6$ hit points that do not repay
+their draft compute, and $K{=}5$ loses $-13.5\%$ to acceptance decay.
+The $F$ cost
 is system-independent ($-2.2\%$ in vanilla, $-2.3\%$ with kernels,
 $+3.2$ hit points in both). In the (hit rate, throughput) plane, the full
 stack owns the entire Pareto frontier (Figure~\ref{fig:pareto}).
@@ -1153,8 +1094,7 @@ Figure~\ref{fig:scaling}): $2.16/2.17/2.05/1.91/1.60\times$
 autoregressive and $+15$--$27\%$ over the best \emph{tuned} static
 baseline, with hit .883--.884 at every batch size. Synchronous
 speculative decoding falls below plain autoregressive between $B{=}4$ and
-$B{=}8$: batched verification kills synchronous speculation, which is the
-asynchronous story in one row. The ordering holds at temperature: at
+$B{=}8$: batched verification kills synchronous speculation. The ordering holds at temperature: at
 $T{=}0.7$, $B{=}8$, the full stack reaches \tps{798.7} (.869) vs.\
 kernels-only 788.7 (.809), autoregressive 491.8, the authors' default
 466.6 (.791), and the best static 648.4 (.811)---i.e.\ $1.62\times$
@@ -1168,12 +1108,12 @@ misallocate, so the headroom is smaller. The two open-ended ones
 (instruction following, chat) are high-entropy: acceptance is lower and
 more variable, and that compounds both of our levers. More rejections
 mean more rounds per generated token, so the price of a round is paid
-more often, which is what the kernels cut; and variable acceptance is
+more often, which is what the kernels cut. Variable acceptance is
 where a fixed grid is most misallocated, which is what the dynamic
 scheduler fixes, since its signal is exactly the spread in the draft's
 confidence. The implication is that the gains are largest on open-ended,
-high-entropy text---the traffic a general serving system mostly
-sees---and smallest where speculation was already easy.
+high-entropy text, the traffic a general serving system mostly
+sees, and smallest where speculation was already easy.
 
 \textbf{Anatomy of the batch axis.} Three forces move as $B$ grows, and
 together they explain why absolute throughput rises while the multiplier
@@ -1185,8 +1125,8 @@ work rides in parallel beside it, so a longer verification hides more of
 the draft (the overlap economics of \S\ref{sec:overlap}); the kernels'
 edge over the default accordingly peaks mid-batch
 ($+33/+45/+31/+22\%$ at $B{=}2/4/8/16$). Third, misses hurt more at
-batch---requests march in lockstep rounds, so one member's miss idles
-the rest (\S\ref{sec:backup})---which is why hit rate is worth
+batch, since requests march in lockstep rounds and one member's miss
+idles the rest (\S\ref{sec:backup}), which is why hit rate is worth
 protecting at every $B$: the scheduler delivers a flat $.883$--$.884$
 across the sweep, and its throughput contribution rises monotonically
 with $B$. The composition of the win therefore shifts along the batch
@@ -1194,21 +1134,15 @@ axis: kernel-dominated where drafting is the long leg, increasingly
 hit-dominated as verification takes over.
 
 \textbf{Qwen3-32B---the paper's own setup} (Table~\ref{tab:32b}): our
-faithful baseline first \emph{replicates} the paper---vanilla SSD at
-$B{=}1$ is $2.28\times$ autoregressive against their published
-$2.29\times$---which is what makes the improvements credible. On top of
+faithful baseline first \emph{replicates} the paper, with vanilla SSD at
+$B{=}1$ at $2.28\times$ autoregressive against their published
+$2.29\times$, which is what makes the improvements credible. On top of
 it, the full stack at $B{=}8$ reaches \textbf{\tps{793.1} (.861) $=
 2.01\times$ autoregressive, $+47.0\%$ over the authors' default},
 $+9.2\%$ over the best static. The scale trend of \S\ref{sec:overlap} is
 visible down the table: the kernel edge shrinks as the target grows while
 the scheduler's hit edge grows ($+6.2$ points at 14B, $+6.6$ at 32B at
 the headline budget; $+8.2$ at matched $K{=}6$).
-
-\textbf{External engines, same instrument}: $1.54\times$ vLLM~0.32
-autoregressive~\cite{kwon2023} and $3.53\times$ vLLM draft-model
-speculative decoding (whose spec mode is slower than its own AR at
-batch~8---reported as measured; ours uses one extra GPU for the draft,
-stated).
 
 \subsection{The proxy-objective finding}
 \label{sec:proxy}
@@ -1222,7 +1156,7 @@ hit rate (to .900) but converts none of it, because its marginal hits sit
 on diffuse positions whose speculation chains accept fewer tokens, and
 because at batch the system is verify-bound, so the draft time a hit
 saves is mostly hidden. Hit rate is the scheduler's instrument, not its
-goal---a distinction the future-work section acts on.
+goal, a distinction the future-work section acts on.
 
 \section{What did not work}
 \label{sec:negative}
@@ -1291,17 +1225,10 @@ distribution.
 \item \textbf{The cross-request scheduler level.} The global auction
 raised hit rate, the best in the suite before the raw-confidence flip,
 but its allocation runs on the CPU inside the critical path, and the
-$1.5$--$2\%$ it costs there cancels the gain. Its calibration history
-is itself a useful three-way control. An unfloored log-utility
-objective collapses, with hit rate falling from $.83$ to $.67$ by
-over-feeding diffuse rows. A flat-sum objective does not collapse,
-which shows the pathology is the log objective rather than
-cross-request miscalibration. A floor of $K{+}1$ covered positions per
-request restores it fully, and the floored variants land within
-$0.6\%$ of each other.
-\item \textbf{$n$-gram bypass.} Built and lossless, with one-hot
+$1.5$--$2\%$ it costs there cancels the gain.
+\item \textbf{$n$-gram bypass.} Built and we found it lossless, with one-hot
 proposal logits keeping verification exact at $T{>}0$, but never needed
-on these workloads. It never fired in any reported run.
+on these workloads so it is left for future verification if it actually provides marginal benefit over random next-token generation on a miss.
 \end{enumerate}
 
 \section{Discussion and related work}
@@ -1335,10 +1262,11 @@ wrong the static configuration is, and costs one line of arithmetic per
 token with zero knobs. The two compose additively to
 $2.16$--$1.60\times$ autoregressive across batch sizes and
 $2.01\times/{+}47\%$ at the original paper's own 32B
-configuration---after reproducing that paper's headline to within 1\%.
+configuration, after reproducing that paper's headline to within 1\%.
 The most consequential single finding is negative: every attempt to be
-more sophisticated about the acceptance model---calibration, moving
-averages, offline fitting---lost to the rawest possible signal, because
+more sophisticated about the acceptance model, through calibration,
+moving averages, and offline fitting, lost to the rawest possible
+signal, because
 the sophistication imported a biased target while the raw signal was
 already entropy-conditioned. The second most consequential is the proxy
 gap: hit rate can be bought past the point where it converts to speed.
@@ -1347,16 +1275,16 @@ gap: hit rate can be bought past the point where it converts to speed.
 \label{sec:future}
 
 \begin{itemize}\itemsep1pt
-\item \textbf{Verify/draft budget balancing (open).} At $B{=}8$ the
-draft is slack (9.46\,ms round $\ll$ verify), so a ``fill the verify
-window'' model predicts bigger budgets are free---yet $F{=}4$ costs
-$-5.1\%$. The simple model is missing a term (candidate hypotheses:
-hit-quality dilution \S\ref{sec:proxy}, pipeline hit latency, cache-slot
-pressure). Instrument the gap, then size the budget online so draft time
-$\approx$ verify time per round.
-\item \textbf{Value-weighted gains (open).} Replace $P(\text{hit})$ with
-$\mathbb{E}[\text{tokens} \mid \text{hit}]$ in the scheduler's objective,
-spending the .900-hit headroom on throughput (acts on \S\ref{sec:proxy}).
+\item \textbf{Value-aware budget sizing (open).} The slack discussion in
+\S\ref{sec:overlap} left a measurement and a lever on the table. The
+measurement is accepted length per winning candidate rank, which would
+test the hypothesis that marginal branches win low-value hits. The
+lever has two halves that belong together: replace the scheduler's
+objective $P(\text{hit})$ with
+$\mathbb{E}[\text{tokens} \mid \text{hit}]$, so the hit-rate headroom
+of \S\ref{sec:proxy} is spent on throughput rather than on hit rate,
+and size the budget online so draft time just fills the verify window
+each round instead of being fixed in advance.
 \item \textbf{Tree-of-trees conditions (open).} Characterize regimes
 where the draft's second-best is near-miss rather than diffuse (e.g.,
 low-entropy forks in code), where the lossless forking machinery should
