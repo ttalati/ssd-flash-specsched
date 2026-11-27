@@ -1227,80 +1227,85 @@ goal---a distinction the future-work section acts on.
 \section{What did not work}
 \label{sec:negative}
 
-Reported with the same rigor as the wins; all machinery below ships
-flag-off, verified lossless.
+There were a lot of ideas and directions that were tried and did not
+work. We present them as potential opportunities of further exploration
+or as relative caution against it.
 \begin{enumerate}\itemsep1pt
-\item \textbf{Our own calibrated estimator} (\S\ref{sec:estimator}):
-worse than no calibration at both temperatures; the measured acceptance
-rate is prefix-biased. It also masked a real win: under it, dynamic
-scheduling at the optimal budget measured as a loss.
-\item \textbf{The offline acceptance oracle} (\S\ref{sec:estimator}):
-real structure, zero marginal value over the online signal.
-\item \textbf{Tree-of-trees} (forking the speculation at mid-round
-disagreement points): three controlled negatives at
-$T{=}0.7$---position-0 beam splitting (\tps{517.4}), mid-chain ``comb''
-forks (\tps{475.4}), and fork-win hedging, all below the plain dynamic
-scheduler (\tps{532.1}); the same ordering holds at $T{=}1.0$. The
-mechanism is a selection effect: forks fire on low-confidence tokens, but
-when the draft's best token is wrong its second-best is \emph{diffuse},
-not near-miss---forks fire 50\% more often precisely where they win 40\%
-less. A second-tree hedging variant converts 73\% of fork wins but is
-capped by the 1.6--2\% fork-win rate (ceiling ${\sim}{+}1\%$). Breadth
-beats depth. The lossless forking machinery ships flag-off with this
-when-it-pays analysis.
-\item \textbf{Saguaro-C} (the paper's proposed sampling modification):
-a hit requires the target's bonus token to be among the $F$ candidates
+\item \textbf{Our own calibrated estimator.} Rescaling the draft's
+confidence toward the measured acceptance rate lost to using the raw
+confidence, at both temperatures. The number it calibrates toward is
+measured from verified prefixes only, so it sits too low, and the
+rescaling drags every estimate down with it. The calibrated estimator
+also hid a real win. Under it, dynamic scheduling at the optimal budget
+measured as a small loss.
+\item \textbf{The offline acceptance oracle.} A table fitted on
+39{,}498 logged outcomes had real structure but added nothing, because
+the draft's own confidence already carries the same signal, recomputed
+for free at every token.
+\item \textbf{Tree-of-trees.} This forks the speculation at mid-round
+disagreement points. Three controlled variants all lost at $T{=}0.7$.
+Position-0 beam splitting reached \tps{517.4} and mid-chain ``comb''
+forks \tps{475.4}, both below the plain dynamic scheduler at
+\tps{532.1}, and the ordering repeats at $T{=}1.0$. The mechanism is a
+selection effect. Forks fire on low-confidence tokens, but when the
+draft's best token is wrong its second-best is diffuse rather than a
+near-miss, so forks fire 50\% more often exactly where they win 40\%
+less. A hedging variant converts 73\% of fork wins, but fork wins occur
+on only 1.6--2\% of rounds, a ceiling of about $+1\%$. Breadth beats
+depth. The lossless forking machinery ships with these flags off.
+\item \textbf{Saguaro-C, the paper's proposed sampling modification.} A
+hit requires the target's bonus token to be among the $F$ candidates
 the draft cached, and those candidates are the draft's top-$F$ tokens.
-Saguaro-C multiplies the top-$F$ tokens' weights in the draft's
-\emph{proposal} distribution by $C \in [0,1]$: lowering $q$ on those
-tokens makes the rejection-time recovery distribution
-$\max(0, p-q)$ larger exactly there, so recovery samples land on cached
-candidates more often and hit rate rises (their Theorem~15). The price
-is the same coin's other face: the draft proposes its best tokens less
-often, so fewer tokens are accepted per round. The knob trades hit rate
-against acceptance length---and on this model pair the trade never pays
-because its buying side never materializes. At $T{=}0.7$ ($K{=}6$,
-$B{=}8$), $C \in \{0.25, 0.5, 0.75\}$ leaves our system's hit rate
-unmoved ($.84$--$.85$ vs.\ $.84$ plain) while throughput falls
-${\sim}16\%$ (\tps{563.0} to $470.1/468.7/465.8$); on the authors'
-unmodified engine the same knob costs \tps{486.6} $\to$ \tps{402.7} with
-hit rate \emph{dropping} to $.79$. Measured unprofitable in both
-directions, for both systems, against controls with the modification
-disabled. Exactness is unaffected throughout, since the accept/reject
-rule corrects any proposal distribution.
-\item \textbf{The cross-request scheduler level} (batch\_global):
-hit-positive (best hit rate in the suite before the raw-confidence flip)
-but overhead-bound---parity-class, costing ${\sim}1.5$--$2\%$ in
-allocation CPU against a ${\sim}5$\,ms draft margin. Its calibration arc
-is itself a reportable three-way control: an unfloored log-utility
-objective \emph{collapses} (hit $.83{\to}.67$ by over-feeding diffuse
-rows); a flat-sum objective does not collapse, proving the pathology is
-the log objective's relative marginals rather than cross-request
-miscalibration; a per-request floor of $K{+}1$ covered positions restores
-it fully, and floored variants land within $0.6\%$ of each other.
-\item \textbf{$n$-gram bypass}: built, lossless (one-hot $q$-logits keep
-verification exact at $T{>}0$), never needed on these workloads
-(\S\ref{sec:model}).
+Saguaro-C multiplies those tokens' weights in the draft's proposal
+distribution by $C \in [0,1]$. Lowering the proposal weight there makes
+the rejection-time recovery distribution larger on exactly those
+tokens, so recovery samples land on cached candidates more often and
+hit rate should rise. The price is that the draft proposes its best
+tokens less often, so fewer tokens are accepted per round. On this
+model pair the trade never pays because the buying side never
+materializes. At $T{=}0.7$ ($K{=}6$, $B{=}8$),
+$C \in \{0.25, 0.5, 0.75\}$ leaves our hit rate unmoved ($.84$--$.85$
+vs.\ $.84$ plain) while throughput falls about $16\%$, from \tps{563.0}
+to $470.1/468.7/465.8$. On the authors' unmodified engine the same knob
+costs \tps{486.6} to \tps{402.7}, with hit rate dropping to $.79$. It
+measured unprofitable in both directions, for both systems, against
+controls with the modification disabled. Exactness is unaffected
+throughout, since the accept/reject rule corrects any proposal
+distribution.
+\item \textbf{The cross-request scheduler level.} The global auction
+raised hit rate, the best in the suite before the raw-confidence flip,
+but its allocation runs on the CPU inside the critical path, and the
+$1.5$--$2\%$ it costs there cancels the gain. Its calibration history
+is itself a useful three-way control. An unfloored log-utility
+objective collapses, with hit rate falling from $.83$ to $.67$ by
+over-feeding diffuse rows. A flat-sum objective does not collapse,
+which shows the pathology is the log objective rather than
+cross-request miscalibration. A floor of $K{+}1$ covered positions per
+request restores it fully, and the floored variants land within
+$0.6\%$ of each other.
+\item \textbf{$n$-gram bypass.} Built and lossless, with one-hot
+proposal logits keeping verification exact at $T{>}0$, but never needed
+on these workloads. It never fired in any reported run.
 \end{enumerate}
 
 \section{Discussion and related work}
 
 Speculative decoding and its exactness guarantee originate with
-draft-and-verify sampling~\cite{leviathan2023};
-SSD/Saguaro~\cite{kumar2026} contributes the asynchronous
-pre-speculation architecture we build on, including the outcome-keyed
-cache, backup policies, and the static fan-out theory whose empirical
-content we characterize (its Theorem~12 schedule ties constants; its
-Theorem~17 crossover we measure at $b^{*} \in (1,2)$; its Theorem~7
-speedup model matches our overlap economics). FlashAttention's
-running-softmax recomputation~\cite{dao2022} and FlashInfer's paged
-kernels~\cite{flashinfer} supply the kernel vocabulary Flash-SSD applies
-to branch-structured draft attention; our contribution there is the
-three-stage mask-free decomposition and the win-or-dispatch discipline.
-Trained-draft methods (EAGLE~\cite{li2024eagle},
-Medusa~\cite{cai2024medusa}) change the draft model itself and are an
-explicit non-goal: everything here treats both models as given, which is
-what makes the scheduler a drop-in for existing deployments.
+draft-and-verify sampling~\cite{leviathan2023}. SSD~\cite{kumar2026}
+contributes the asynchronous pre-speculation architecture we build on,
+including the outcome-keyed cache, the backup policies, and the static
+fan-out theory whose empirical content we characterize. Its Theorem~12
+schedule only ties the best constant grid, its Theorem~17 crossover we
+measure at $b^{*} \in (1,2)$, and its Theorem~7 speedup model matches
+our overlap measurements. FlashAttention's running-softmax
+recomputation~\cite{dao2022} and FlashInfer's paged
+kernels~\cite{flashinfer} supply the kernel vocabulary that Flash-SSD
+applies to branch-structured draft attention. Our contribution there is
+the three-stage mask-free decomposition and the win-or-dispatch
+discipline. Trained-draft methods such as EAGLE~\cite{li2024eagle} and
+Medusa~\cite{cai2024medusa} change the draft model itself and are an
+explicit non-goal. Everything here treats both models as given, which
+is what makes the scheduler a drop-in for existing deployments.
 
 \section{Conclusions}
 
