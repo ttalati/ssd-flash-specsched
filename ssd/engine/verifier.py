@@ -294,8 +294,12 @@ class Verifier(VerifierBase):
             seq.draft_temperature if seq.draft_temperature is not None else seq.temperature
             for seq in seqs
         ]
-        temperatures_target = torch.tensor(temps_target, dtype=torch.float32, device=self.device)
-        temperatures_draft = torch.tensor(temps_draft, dtype=torch.float32, device=self.device)
+        if all(t == 0 for t in temps_target) and all(t == 0 for t in temps_draft):
+            temperatures_target = None
+            temperatures_draft = None
+        else:
+            temperatures_target = torch.tensor(temps_target, dtype=torch.float32, device=self.device)
+            temperatures_draft = torch.tensor(temps_draft, dtype=torch.float32, device=self.device)
 
         new_suffixes, recovery_tokens = verify(
             logits_p=logits_p,

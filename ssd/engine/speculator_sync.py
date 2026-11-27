@@ -27,6 +27,21 @@ class SpeculatorSync(SpeculatorBase):
         assert not verify_result.eagle_acts, "Eagle is not currently supported for synchronous speculation"
 
         batch_size = len(seqs)
+        for i, seq in enumerate(seqs):
+            if seq.recovery_token_id is None:
+                raise ValueError(f"recovery_token_id is None for seq {i}")
+            seq.append_token(seq.recovery_token_id)
+
+        if not self.draft_model_runner.enforce_eager:
+            speculations, logits_q = self.draft_model_runner.call(
+                "run_sync_spec_rollout", seqs, self.lookahead)
+            spec_cpu = speculations.tolist()
+            for seq, row in zip(seqs, spec_cpu):
+                for tok in row[1:]:
+                    seq.append_token(tok)
+                seq.num_draft_cached_tokens += self.lookahead + 1
+            return SpeculateResult(speculations, logits_q)
+
         speculations = torch.zeros(
             batch_size, self.lookahead + 1,
             dtype=torch.int64,
@@ -35,12 +50,7 @@ class SpeculatorSync(SpeculatorBase):
         logits_q = []
 
         # Single batched write to GPU
-        recovery_tokens = []
-        for i, seq in enumerate(seqs):
-            if seq.recovery_token_id is None:
-                raise ValueError(f"recovery_token_id is None for seq {i}")
-            recovery_tokens.append(seq.recovery_token_id)
-            seq.append_token(seq.recovery_token_id)
+        recovery_tokens = [seq.recovery_token_id for seq in seqs]
         speculations[:, 0] = torch.tensor(
             recovery_tokens, dtype=torch.int64, device=self.device)
 

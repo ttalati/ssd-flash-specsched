@@ -1,6 +1,8 @@
 
 import pickle
+import struct
 import time
+import numpy as np
 import torch
 import torch.distributed as dist
 from multiprocessing.synchronize import Event
@@ -111,6 +113,16 @@ class ModelRunner:
 
             target_ranks = list(range(self.world_size - int(config.draft_async)))
             self.tp_pg = dist.new_group(ranks=target_ranks)
+            if not is_draft and self.num_tp_gpus == 4:
+                from ssd.layers.p2p_allreduce import init_p2p_allreduce
+                init_p2p_allreduce(self.tp_pg, self.rank, self.num_tp_gpus)
+            from ssd.layers.gemv import init_gemv
+            if self.rank == 0:
+                init_gemv()
+            if self.tp_pg is not None:
+                dist.barrier(group=self.tp_pg)
+            if self.rank != 0:
+                init_gemv()
 
         default_dtype = torch.get_default_dtype()
         torch.set_default_dtype(self.hf_config.torch_dtype)
@@ -155,10 +167,13 @@ class ModelRunner:
                     pass
                 
                 self.shm = SharedMemory(name=shm_name, create=True, size=2**28)
+                self._shm_seq = 0
+                struct.pack_into("<Q", self.shm.buf, 0, 0)
                 dist.barrier(group=self.tp_pg, device_ids=[self.rank]) # leader on tp_group 
             else: 
                 dist.barrier(group=self.tp_pg, device_ids=[self.rank]) # follower on tp_group, don't want them hooking onto shm before its been created 
                 self.shm = SharedMemory(name=shm_name)
+                self._shm_seq = 0
                 self.loop()
                 
         if self.verbose: print(f'-----{model_type}MODEL RUNNER INITIALIZED----', flush=True)
@@ -420,24 +435,144 @@ class ModelRunner:
             pass
     def read_shm(self):
         assert self.world_size > 1 and self.rank
-        self.event.wait()
-        n = int.from_bytes(self.shm.buf[0:4], "little")
-        method_name, *args = pickle.loads(self.shm.buf[4:n+4])
-        self.event.clear()
+        target_seq = self._shm_seq + 1
+        spins = 0
+        while struct.unpack_from("<Q", self.shm.buf, 0)[0] < target_seq:
+            spins += 1
+            if spins > 100000:
+                time.sleep(0.0001)
+        self._shm_seq = target_seq
+        n = struct.unpack_from("<I", self.shm.buf, 8)[0]
+        if n == 0xFFFFFFFF:
+            B, N, M, verify = struct.unpack_from("<IIII", self.shm.buf, 16)
+            off = 32
+            cnt64 = 2 * N
+            cnt32 = N + B + B * M
+            arr64 = np.frombuffer(self.shm.buf, dtype=np.int64, count=cnt64, offset=off)
+            off += cnt64 * 8
+            arr32 = np.frombuffer(self.shm.buf, dtype=np.int32, count=cnt32, offset=off)
+            t64 = torch.from_numpy(arr64).to(self.device)
+            t32 = torch.from_numpy(arr32).to(self.device)
+            input_ids = t64[:N]
+            positions = t64[N:]
+            slot_mapping = t32[:N]
+            context_lens = t32[N:N + B]
+            block_tables = t32[N + B:].view(B, M)
+            return "run_decode_raw", (B, N, M, bool(verify), input_ids, positions, slot_mapping, context_lens, block_tables)
+        method_name, *args = pickle.loads(self.shm.buf[16:16 + n])
         return method_name, args
 
     def write_shm(self, method_name, *args):
         assert self.world_size > 1 and not self.rank
         data = pickle.dumps([method_name, *args])
         n = len(data)
-        assert n + 4 <= self.shm.size, f"SHM overflow: {n+4} > {self.shm.size}. Increase SHM buffer size."
-        self.shm.buf[0:4] = n.to_bytes(4, "little")
-        self.shm.buf[4:n+4] = data
-        for event in self.event:
-            event.set()
+        assert n + 16 <= self.shm.size, f"SHM overflow: {n+16} > {self.shm.size}. Increase SHM buffer size."
+        struct.pack_into("<I", self.shm.buf, 8, n)
+        self.shm.buf[16:16 + n] = data
+        self._shm_seq += 1
+        struct.pack_into("<Q", self.shm.buf, 0, self._shm_seq)
+
+    def _pack_decode_to_shm(self, seqs: list[Sequence], verify: bool):
+        B = len(seqs)
+        k = self.config.speculate_k
+        bsz = self.block_size
+        if not verify:
+            N = B
+            ids = [seq.last_token for seq in seqs]
+            pos = [len(seq) - 1 for seq in seqs]
+            ctx = [len(seq) for seq in seqs]
+            slots = []
+            for seq in seqs:
+                p = seq.num_tokens - 1
+                slots.append(seq.block_table[p // bsz] * bsz + (p % bsz))
+        else:
+            N = B * (k + 1)
+            ids, pos, ctx, slots = [], [], [], []
+            for seq in seqs:
+                p0 = seq.num_tokens - (k + 1)
+                ids.extend(seq[p0:])
+                pos.extend(range(p0, p0 + k + 1))
+                ctx.append(len(seq))
+                bt = seq.block_table
+                for j in range(k + 1):
+                    p = p0 + j
+                    slots.append(bt[p // bsz] * bsz + (p % bsz))
+        M = max(len(seq.block_table) for seq in seqs)
+        cnt64 = 2 * N
+        cnt32 = N + B + B * M
+        struct.pack_into("<I", self.shm.buf, 8, 0xFFFFFFFF)
+        struct.pack_into("<IIII", self.shm.buf, 16, B, N, M, int(verify))
+        off = 32
+        arr64 = np.frombuffer(self.shm.buf, dtype=np.int64, count=cnt64, offset=off)
+        arr64[:N] = ids
+        arr64[N:] = pos
+        off += cnt64 * 8
+        arr32 = np.frombuffer(self.shm.buf, dtype=np.int32, count=cnt32, offset=off)
+        arr32[:N] = slots
+        arr32[N:N + B] = ctx
+        bt_view = arr32[N + B:].reshape(B, M)
+        bt_view.fill(-1)
+        for i, seq in enumerate(seqs):
+            bt = seq.block_table
+            bt_view[i, :len(bt)] = bt
+        self._shm_seq += 1
+        struct.pack_into("<Q", self.shm.buf, 0, self._shm_seq)
+        t64 = torch.from_numpy(arr64).to(self.device)
+        t32 = torch.from_numpy(arr32).to(self.device)
+        return (
+            B, N, M, verify,
+            t64[:N],
+            t64[N:],
+            t32[:N],
+            t32[N:N + B],
+            t32[N + B:].view(B, M),
+        )
+
+    def run_decode_raw(self, B, N, M, verify, input_ids, positions, slot_mapping, context_lens, block_tables,
+                       seqs=None, last_only=None, draft_return_logits=False):
+        if last_only is None:
+            last_only = not verify
+        if verify:
+            cu_seqlens_q = torch.zeros(B + 1, dtype=torch.int32, device=self.device)
+            seqlen_q = torch.full((B,), self.config.speculate_k + 1, dtype=torch.int32, device=self.device)
+            cu_seqlens_q[1:] = torch.cumsum(seqlen_q, dim=0)
+            set_context(is_prefill=False, cu_seqlens_q=cu_seqlens_q, cu_seqlens_k=None,
+                        max_seqlen_q=self.config.speculate_k + 1, max_seqlen_k=0,
+                        slot_mapping=slot_mapping, context_lens=context_lens, block_tables=block_tables)
+        else:
+            set_context(is_prefill=False, cu_seqlens_q=None, cu_seqlens_k=None,
+                        max_seqlen_q=0, max_seqlen_k=0,
+                        slot_mapping=slot_mapping, context_lens=context_lens, block_tables=block_tables)
+        logits = self.run_model(input_ids, positions, False, last_only, hidden_states=None)
+        if last_only:
+            if self.rank == 0:
+                greedy = all(
+                    (seq.draft_temperature if self.is_draft and seq.draft_temperature is not None else seq.temperature) == 0
+                    for seq in seqs
+                )
+                temperatures = None if greedy else self.prepare_sample(seqs)
+                token_ids = self.sampler(logits, temperatures, greedy=greedy).tolist()
+            else:
+                token_ids = None
+            reset_context()
+            return (token_ids, logits) if draft_return_logits else token_ids
+        reset_context()
+        return logits
 
     def call(self, method_name, *args):
         if self.num_tp_gpus > 1 and self.rank == 0:
+            if (
+                method_name == "run"
+                and len(args) >= 2
+                and not args[1]
+                and (len(args) < 5 or args[4] is None)
+                and not self.config.use_eagle
+            ):
+                seqs = args[0]
+                last_only = args[2] if len(args) > 2 else True
+                draft_return_logits = args[3] if len(args) > 3 else False
+                packed = self._pack_decode_to_shm(seqs, verify=not last_only)
+                return self.run_decode_raw(*packed, seqs=seqs, last_only=last_only, draft_return_logits=draft_return_logits)
             self.write_shm(method_name, *args)
         method = getattr(self, method_name, None)
         if method is None:
@@ -763,7 +898,15 @@ class ModelRunner:
             input_ids, positions = self.prepare_prefill(seqs)
         else:
             input_ids, positions = self.prepare_decode(seqs, verify=not last_only)
-        temperatures = self.prepare_sample(seqs) if self.rank == 0 else None
+        if self.rank == 0 and last_only:
+            greedy = all(
+                (seq.draft_temperature if self.is_draft and seq.draft_temperature is not None else seq.temperature) == 0
+                for seq in seqs
+            )
+            temperatures = None if greedy else self.prepare_sample(seqs)
+        else:
+            greedy = False
+            temperatures = None
 
         if _pt:
             torch.cuda.synchronize()
@@ -783,7 +926,7 @@ class ModelRunner:
             print(f"[PROFILE target_run] prepare_decode={(_r1-_r0)*1000:.2f}ms run_model={(_r2-_r1)*1000:.2f}ms eagle={self.config.use_eagle} n_ids={input_ids.shape[0]}", flush=True)
 
         if last_only:
-            token_ids = self.sampler(logits, temperatures).tolist() if self.rank == 0 else None
+            token_ids = self.sampler(logits, temperatures, greedy=greedy).tolist() if self.rank == 0 else None
             reset_context()
             if conditioning is not None:
                 return token_ids, conditioning
@@ -793,5 +936,74 @@ class ModelRunner:
             if conditioning is not None:
                 return logits, conditioning
             return logits
+
+    @torch.inference_mode()
+    def run_sync_spec_rollout(
+        self,
+        seqs: list[Sequence],
+        lookahead: int,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Run K+1 draft steps on GPU without intermediate CPU syncs."""
+        B = len(seqs)
+        dev = self.device
+        greedy = all(
+            (seq.draft_temperature if seq.draft_temperature is not None else seq.temperature) == 0
+            for seq in seqs
+        )
+        temperatures = None if greedy else self.prepare_sample(seqs)
+
+        input_ids, positions = self.prepare_decode(seqs, verify=False)
+        context = get_context()
+        gv = self.graph_vars["decode"]
+        wrapper_bs = next(x for x in self.graph_bs_list["decode"] if x >= B)
+        graph = self.graphs["decode"][wrapper_bs]
+        if wrapper_bs > B:
+            for k, v in gv.items():
+                if k != "outputs":
+                    v.zero_()
+        gv["input_ids"][:B] = input_ids
+        gv["positions"][:B] = positions
+        gv["slot_mapping"][:B] = context.slot_mapping
+        gv["context_lens"][:B] = context.context_lens
+        if context.block_tables is not None:
+            gv["block_tables"][:B, :context.block_tables.size(1)] = context.block_tables
+        reset_context()
+
+        from ssd.layers.gemv import fast_advance_decode_state
+
+        speculations = torch.empty((B, lookahead + 1), dtype=torch.int64, device=dev)
+        speculations[:, 0] = input_ids
+        batch_idx = torch.arange(B, device=dev)
+        logits_q_list = None if greedy else []
+
+        for k in range(lookahead + 1):
+            graph.replay()
+            outputs = gv["outputs"][:B]
+            step_logits = self.model.compute_logits(outputs, True)
+            if k == lookahead:
+                break
+            if logits_q_list is not None:
+                logits_q_list.append(step_logits)
+            next_tok = (
+                step_logits.argmax(dim=-1)
+                if greedy
+                else self.sampler(step_logits, temperatures, greedy=False)
+            )
+            speculations[:, k + 1] = next_tok
+            if not fast_advance_decode_state(
+                gv["input_ids"], gv["positions"], gv["context_lens"],
+                gv["slot_mapping"], gv["block_tables"], next_tok, self.block_size
+            ):
+                gv["input_ids"][:B] = next_tok
+                gv["positions"][:B] += 1
+                gv["context_lens"][:B] += 1
+                pos_k = gv["context_lens"][:B] - 1
+                blk_idx = pos_k // self.block_size
+                blk_off = pos_k % self.block_size
+                blk_id = gv["block_tables"][batch_idx, blk_idx]
+                gv["slot_mapping"][:B] = blk_id * self.block_size + blk_off
+
+        logits_q = None if logits_q_list is None else torch.stack(logits_q_list, dim=1)
+        return speculations, logits_q
     
 

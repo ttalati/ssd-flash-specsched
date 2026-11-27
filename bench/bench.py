@@ -78,6 +78,7 @@ def parse_arguments():
     parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
     parser.add_argument("--debug", action="store_true", help="Enable debug mode (saves draft inputs during prefill)")
     parser.add_argument("--max-steps", type=int, default=None, help="Maximum number of steps to run")
+    parser.add_argument("--results_json", type=str, default=None, help="Write structured results to JSON")
     parser.add_argument("--wandb", action="store_true", help="Log metrics to wandb")
     parser.add_argument("--group", type=str, default=None, help="Wandb group name")
     parser.add_argument("--name", type=str, default=None, help="Wandb run name")
@@ -406,6 +407,33 @@ def main():
                     print("-" * 40)
 
             log_wandb_metrics(args, metrics, total_tokens, total_time, throughput, model_name, full_mode, cur_run_name)
+
+            if args.results_json:
+                decode_toks = metrics.get("decode_total_tokens", 0)
+                decode_t = metrics.get("decode_total_time", 0.0)
+                decode_only_tps = decode_toks / decode_t if decode_t > 0 else 0.0
+                acc_list = metrics.get("accepted_suffix_lens_with_recovery", [])
+                avg_toks_per_step = (sum(acc_list) / len(acc_list)) if acc_list else None
+                os.makedirs(os.path.dirname(os.path.abspath(args.results_json)), exist_ok=True)
+                with open(args.results_json, "w") as f:
+                    json.dump(
+                        {
+                            "engine": "ssd",
+                            "mode": "sync-sd" if args.spec else "ar",
+                            "num_requests": len(outputs),
+                            "batch_size": b,
+                            "output_len": args.output_len,
+                            "total_completion_tokens": total_tokens,
+                            "total_decode_tokens": decode_toks,
+                            "total_decode_time_s": decode_t,
+                            "total_e2e_time_s": total_time,
+                            "decode_only_throughput_tps": decode_only_tps,
+                            "e2e_completion_throughput_tps": throughput,
+                            "avg_tokens_per_step": avg_toks_per_step,
+                        },
+                        f,
+                        indent=2,
+                    )
 
             if args.wandb:
                 wandb.finish()

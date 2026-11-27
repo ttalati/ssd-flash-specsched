@@ -3,6 +3,9 @@ from torch import nn
 import torch.nn.functional as F
 import torch.distributed as dist
 
+from ssd.layers.p2p_allreduce import is_p2p_ar_ready, p2p_allreduce_bf16
+from ssd.layers.gemv import fast_linear
+
 
 def divide(numerator, denominator):
     assert numerator % denominator == 0
@@ -62,7 +65,7 @@ class ReplicatedLinear(LinearBase):
         param.data.copy_(loaded_weight)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return F.linear(x, self.weight, self.bias)
+        return fast_linear(x, self.weight, self.bias)
 
 
 class ColumnParallelLinear(LinearBase):
@@ -95,7 +98,7 @@ class ColumnParallelLinear(LinearBase):
         param_data.copy_(loaded_weight)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return F.linear(x, self.weight, self.bias)
+        return fast_linear(x, self.weight, self.bias)
 
 
 class MergedColumnParallelLinear(ColumnParallelLinear):
@@ -193,7 +196,16 @@ class RowParallelLinear(LinearBase):
         param_data.copy_(loaded_weight)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        y = F.linear(x, self.weight, self.bias if self.tp_rank == 0 else None)
-        if self.tp_size > 1:
+        y = fast_linear(x, self.weight, self.bias if self.tp_rank == 0 else None)
+        if (
+            self.tp_size == 4
+            and is_p2p_ar_ready()
+            and y.dtype == torch.bfloat16
+            and y.is_contiguous()
+            and y.numel() % 8 == 0
+            and y.numel() <= 524288
+        ):
+            p2p_allreduce_bf16(y)
+        elif self.tp_size > 1:
             dist.all_reduce(y, group=self.tp_group) # like before 
         return y

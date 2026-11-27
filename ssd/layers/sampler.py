@@ -36,7 +36,9 @@ class Sampler(nn.Module):
         return self._fi_gen
 
     @torch.inference_mode()
-    def forward(self, logits: torch.Tensor, temperatures: torch.Tensor, is_tree: bool = False):
+    def forward(self, logits: torch.Tensor, temperatures: torch.Tensor | None, is_tree: bool = False, greedy: bool = False):
+        if greedy and not (self.sampler_x is not None and is_tree):
+            return logits.argmax(dim=-1)
         if self.sampler_x is not None and is_tree:
             logits_cpy = logits.to(torch.float)
             greedy_tokens = logits_cpy.argmax(dim=-1)

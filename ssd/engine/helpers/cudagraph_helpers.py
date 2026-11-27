@@ -18,9 +18,10 @@ def run_verify_cudagraph(model_runner, input_ids, positions, last_only, graph_va
         x for x in model_runner.graph_bs_list["verify"] if x >= orig_bs)
     graph = model_runner.graphs["verify"][wrapper_bs]
 
-    for k, v in graph_vars.items():
-        if k != "outputs":
-            v.zero_()
+    if wrapper_bs > orig_bs:
+        for k, v in graph_vars.items():
+            if k != "outputs":
+                v.zero_()
 
     # Pad to graph bucket size if needed (fixes B>=6 crash from non-monotonic cu_seqlens_q)
     if wrapper_bs > orig_bs:
@@ -115,10 +116,12 @@ def run_decode_cudagraph(model_runner, input_ids, positions, last_only, graph_va
 
     flat_batch_size = input_ids.size(0)
 
-    graph = model_runner.graphs["decode"][next(
-        x for x in model_runner.graph_bs_list["decode"] if x >= flat_batch_size)]
+    wrapper_bs = next(
+        x for x in model_runner.graph_bs_list["decode"] if x >= flat_batch_size)
+    graph = model_runner.graphs["decode"][wrapper_bs]
 
-    for k, v in graph_vars.items():
+    if wrapper_bs > flat_batch_size:
+        for k, v in graph_vars.items():
             if k != "outputs":
                 v.zero_()
 

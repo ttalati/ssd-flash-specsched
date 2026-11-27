@@ -61,6 +61,16 @@ def verify(
     # ------------------------------------------------------
     temps_t = temperatures_target
     temps_q = temperatures_draft
+    if temps_t is None and temps_q is None:
+        accept_list = accept_greedy.tolist()
+        rec_list = rec_greedy.tolist()
+        spec_all = speculations.tolist()
+        new_suffixes = [spec_all[b][:1 + accept_list[b]] for b in range(B)]
+        if return_residual:
+            resid = torch.zeros(B, V, device=device, dtype=torch.float32)
+            resid.scatter_(1, rec_greedy.unsqueeze(1), 1.0)
+            return new_suffixes, rec_list, accept_greedy, resid
+        return new_suffixes, rec_list
 
     # Rows eligible for ratio-acceptance must both need ratio (any temp>0)
     # AND be cache hits (i.e., tokens were actually sampled from q).

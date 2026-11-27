@@ -37,20 +37,27 @@ are tested at **`B ∈ {1, 2}`** for this proof-of-concept comparison:
 | **Qwen3-32B** | ~64 GB (~16 GB/GPU) | Qwen3-0.6B | `1, 2` | ~24 GB/GPU headroom on 40 GB A100s. Already cached in `/tmp/specsched-hf/hub`. |
 | **Llama-3.1-70B-Instruct** | ~140 GB (~35 GB/GPU) | Llama-3.2-1B-Instruct | `1, 2` | Original SSD paper's exact 70B/1B pair. ~5 GB/GPU headroom on 40 GB A100s; in `ssd` sync-SD, GPU 0 also holds the 1B draft (~2.5 GB) + draft KV cache, so preflight memory sizing (`max_model_len`, `gpu_memory_utilization`) is required. |
 
-### Pre-flight requirements for Llama-3.1-70B-Instruct
+### Pre-flight requirements & known limitations
 1. **Path alignment**: `bench/bench_paths.py` currently defaults `llama_70b` to
    `Llama-3.3-70B-Instruct`, whereas `bench/bench_helpers.py` resolves `--size 70`
    (non-EAGLE) to `Llama-3.1-70B-Instruct`. Set `BENCH_LLAMA_70B` (and/or update
    `bench/bench_paths.py`) to `Llama-3.1-70B-Instruct` so all three engines load
    the exact same snapshot.
-2. **Storage & download**: Only `Qwen3-32B` and `Qwen3-0.6B` are currently
-   cached in `/tmp/specsched-hf/hub`. Download `meta-llama/Llama-3.1-70B-Instruct`
-   and `meta-llama/Llama-3.2-1B-Instruct` into `/tmp` (335 GB tmpfs available;
-   `/` root has ~53 GB free).
-3. **Memory flags on 40 GB A100s**: Set a shared conservative `--max_model_len`
-   (e.g., `2048` or `4096`) and tune `--mem_frac` / `--gpu-memory-utilization`
-   so both `B=1` and `B=2` fit without OOM or KV-pool thrashing, especially on
-   GPU 0 for `ssd` sync-SD.
+2. **Llama-3.1-70B-Instruct host blocker**: Only `Qwen3-32B` and `Qwen3-0.6B` are
+   currently cached in `/tmp/specsched-hf/hub`. On the current host, `/dev/root`
+   has ~33–53 GB free (vs. ~140 GB needed for BF16 70B weights) and no HF auth
+   token is configured, so `Llama-3.1-70B-Instruct` cannot be downloaded on this
+   host without additional disk and `HF_TOKEN`.
+3. **vLLM `0.16.0` `draft_model` limitations**: In `vllm==0.16.0`,
+   `DraftModelProposer` (`vllm/v1/spec_decode/draft_model.py`) forces
+   `draft_tensor_parallel_size == tensor_parallel_size` (sharding the tiny 0.6B
+   draft across `TP=4` GPUs, adding `280` TP all-reduces per `K=5` round) and
+   disables async scheduling (`Async scheduling not supported with draft_model-based
+   speculative decoding`). As a result, `vllm-sd` is slower than `vllm-ar` at
+   `TP=4` (consistent with `paper/main.tex`).
+4. **Memory flags on 40 GB A100s**: Set a shared conservative `--max_model_len`
+   (e.g., `4096`) and tune `--mem_frac` / `--gpu-memory-utilization`
+   so both `B=1` and `B=2` fit without OOM or KV-pool thrashing.
 
 ## Engine arms
 

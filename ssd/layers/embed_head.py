@@ -4,6 +4,7 @@ import torch.nn.functional as F
 import torch.distributed as dist
 
 from ssd.utils.context import get_context
+from ssd.layers.gemv import fast_linear
 
 
 class VocabParallelEmbedding(nn.Module):
@@ -108,7 +109,7 @@ class ParallelLMHead(VocabParallelEmbedding):
                 return flat_logits  # variable-length: return flat [N, V]
 
         # decode, get single token 
-        logits = F.linear(x, self.weight)
+        logits = fast_linear(x, self.weight)
         if self.tp_size > 1:
             all_logits = [torch.empty_like(logits) for _ in range(self.tp_size)] if self.tp_rank == 0 else None
             dist.gather(logits, all_logits, 0, group=self.tp_group)

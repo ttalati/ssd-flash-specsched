@@ -46,7 +46,7 @@ EAGLE3_QWEN_32B = os.environ.get(
 MODELS = {
     "llama_70b": os.environ.get(
         "BENCH_LLAMA_70B",
-        f"{HF_CACHE_DIR}/models--meta-llama--Llama-3.3-70B-Instruct",
+        f"{HF_CACHE_DIR}/models--meta-llama--Llama-3.1-70B-Instruct",
     ),
     "llama_1b": os.environ.get(
         "BENCH_LLAMA_1B",

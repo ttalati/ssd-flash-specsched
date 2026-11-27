@@ -36,7 +36,8 @@ def get_server_cmd(args):
         "--model-path", target,
         "--tp", str(args.tp),
         "--mem-fraction-static", str(args.mem_frac),
-        "--max-running-requests", "1",
+        "--max-running-requests", str(args.b),
+        "--context-length", str(args.max_model_len),
         "--disable-radix-cache",
         "--log-level", "warning",
         "--port", str(args.port),
@@ -57,10 +58,12 @@ def get_server_cmd(args):
     return cmd, target
 
 
-def wait_for_server(port, timeout=900, interval=5):
+def wait_for_server(port, proc=None, timeout=900, interval=5):
     url = f"http://localhost:{port}/health"
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if proc is not None and proc.poll() is not None:
+            return False
         try:
             if requests.get(url, timeout=2).status_code == 200:
                 return True
@@ -83,6 +86,8 @@ def main():
     parser.add_argument("--mode", choices=["ar", "sd"], default="sd",
                         help="ar = autoregressive, sd = speculative decoding (default)")
     parser.add_argument("--tp", type=int, default=4)
+    parser.add_argument("--b", type=int, default=1)
+    parser.add_argument("--max_model_len", type=int, default=4096)
     parser.add_argument("--port", type=int, default=40010)
     parser.add_argument("--mem_frac", type=float, default=0.70)
     parser.add_argument("--num_steps", type=int, default=4, help="draft chain depth (k = num_steps + 1)")
@@ -91,6 +96,7 @@ def main():
     parser.add_argument("--numseqs", type=int, default=128)
     parser.add_argument("--output_len", type=int, default=512)
     parser.add_argument("--temp", type=float, default=0.0)
+    parser.add_argument("--results_json", type=str, default=None)
     parser.add_argument("--wandb", action="store_true")
     parser.add_argument("--group", type=str, default=None)
     parser.add_argument("--name", type=str, default=None)
@@ -102,15 +108,10 @@ def main():
     print(f"Mode: {args.mode}, Target: {target}")
     print(f"Server cmd: {' '.join(server_cmd)}")
 
-    # Kill stale sglang processes
-    subprocess.run(["pkill", "-9", "-f", "sglang.launch_server"],
-                   capture_output=True)
-    time.sleep(2)
-
     proc = subprocess.Popen(server_cmd, preexec_fn=os.setsid)
     try:
         print("Waiting for server...")
-        if not wait_for_server(args.port):
+        if not wait_for_server(args.port, proc=proc):
             print("Server failed to start"); sys.exit(1)
         print("Server ready")
 
@@ -122,15 +123,16 @@ def main():
             "--numseqs", str(args.numseqs),
             "--output_len", str(args.output_len),
             "--temp", str(args.temp),
-            "--all", "--b", "1",
+            "--all", "--b", str(args.b),
             "--port", str(args.port),
         ]
+        if args.results_json:
+            eval_cmd += ["--results_json", args.results_json]
         if args.llama:
             eval_cmd.append("--llama")
         else:
             eval_cmd.append("--qwen")
-        if args.mode == "sd":
-            eval_cmd += ["--draft", "1" if args.llama else "0.6"]
+        eval_cmd += ["--draft", "1" if args.llama else "0.6"]
         if args.wandb:
             eval_cmd += ["--wandb"]
             if args.group:
