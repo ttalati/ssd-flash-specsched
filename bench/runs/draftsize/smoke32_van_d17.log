@@ -1,0 +1,163 @@
+# tag=smoke32_van_d17 commit=0d09c52 gpus=3,4,5,6,7 backup=fast
+# args: --size 32 --gpus 5 --b 8 --all --numseqs 8 --output_len 64 --spec --async --k 4 --f 3 --backup fast --draft 1.7
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'repr' attribute with value False was provided to the `Field()` function, which has no effect in the context it was used. 'repr' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'frozen' attribute with value True was provided to the `Field()` function, which has no effect in the context it was used. 'frozen' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+Loading 8 prompts from humaneval...
+Loading 8 prompts from alpaca...
+Loading 8 prompts from gsm...
+Loading 8 prompts from ultrafeedback...
+Interleaved prompts across datasets (SSD_INTERLEAVE=1)
+Total prompts loaded: 32
+Draft runner created on rank 4 (async)!
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'repr' attribute with value False was provided to the `Field()` function, which has no effect in the context it was used. 'repr' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'frozen' attribute with value True was provided to the `Field()` function, which has no effect in the context it was used. 'frozen' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'repr' attribute with value False was provided to the `Field()` function, which has no effect in the context it was used. 'repr' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'frozen' attribute with value True was provided to the `Field()` function, which has no effect in the context it was used. 'frozen' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'repr' attribute with value False was provided to the `Field()` function, which has no effect in the context it was used. 'repr' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'frozen' attribute with value True was provided to the `Field()` function, which has no effect in the context it was used. 'frozen' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'repr' attribute with value False was provided to the `Field()` function, which has no effect in the context it was used. 'repr' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+/tmp/specsched-env/lib/python3.11/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'frozen' attribute with value True was provided to the `Field()` function, which has no effect in the context it was used. 'frozen' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+  warnings.warn(
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner about to wrapper.init()] graph_bs_list=[1, 2, 4, 8]
+wrapper backend is auto
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+`torch_dtype` is deprecated! Use `dtype` instead!
+`torch_dtype` is deprecated! Use `dtype` instead!
+`torch_dtype` is deprecated! Use `dtype` instead!
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+Starting Qwen3ForCausalLM init, draft=True, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=True, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-1.7B/snapshots/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+Loading model files:   0%|          | 0/2 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.33it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.36it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.42it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:07,  2.22it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:05,  2.67it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:05,  2.58it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:05,  2.64it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.35it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.72it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.63it/s]Loading model files:  50%|█████     | 1/2 [00:01<00:01,  1.37s/it]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.64it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.41it/s]Loading model files: 100%|██████████| 2/2 [00:01<00:00,  1.49it/s]Loading model files: 100%|██████████| 2/2 [00:01<00:00,  1.29it/s]
+Loading model files:  24%|██▎       | 4/17 [00:01<00:04,  2.71it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:04,  2.63it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:04,  2.63it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.46it/s]Loading model files:  29%|██▉       | 5/17 [00:01<00:04,  2.64it/s]Loading model files:  29%|██▉       | 5/17 [00:01<00:04,  2.60it/s]Loading model files:  29%|██▉       | 5/17 [00:01<00:04,  2.63it/s]Loading model files:  29%|██▉       | 5/17 [00:02<00:04,  2.51it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.69it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.59it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.61it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.52it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.62it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.54it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.61it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.57it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.67it/s]Loading model files:  47%|████▋     | 8/17 [00:02<00:03,  2.82it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.61it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.64it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  3.27it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.92it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.86it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.88it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  3.04it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.83it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.79it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.76it/s]Loading model files:  65%|██████▍   | 11/17 [00:03<00:02,  2.91it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.77it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.75it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.70it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.82it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.73it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.72it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.72it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.76it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.70it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.67it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.66it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.72it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.67it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.67it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.78it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.65it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.67it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.60it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.76it/s]Loading model files:  94%|█████████▍| 16/17 [00:05<00:00,  2.66it/s]Loading model files:  94%|█████████▍| 16/17 [00:05<00:00,  2.65it/s]Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.46it/s]Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.70it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.65it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.69it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.53it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.70it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.72it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.65it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.51it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.62it/s]
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 980, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 980, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 980, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 980, 256, 2, 128])
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-1.7B/snapshots/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+inside allocate_kv_cache -- 
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 28, 1001, 256, 8, 128])
+F=3, fan_out_list=[3, 3, 3, 3, 3], fan_out_list_miss=[3, 3, 3, 3, 3], MQ_LEN=15
+F=3, fan_out_list=[3, 3, 3, 3, 3], fan_out_list_miss=[3, 3, 3, 3, 3], MQ_LEN=15
+F=3, fan_out_list=[3, 3, 3, 3, 3], fan_out_list_miss=[3, 3, 3, 3, 3], MQ_LEN=15
+F=3, fan_out_list=[3, 3, 3, 3, 3], fan_out_list_miss=[3, 3, 3, 3, 3], MQ_LEN=15
+[LLMEngine] finished llm_engine init
+
+============================================================
+SWEEP [1/1] temp=0.0 b=8
+============================================================
+Generating:   0%|          | 0/32 [00:00<?, ?it/s]About to capture FI cudagraphs for bs=[1, 2, 4, 8]
+F=3, fan_out_list=[3, 3, 3, 3, 3], fan_out_list_miss=[3, 3, 3, 3, 3], MQ_LEN=15
+DraftRunner set up, starting draft_loop
+Generating:   3%|▎         | 1/32 [00:07<03:37,  7.00s/it]Generating:  16%|█▌        | 5/32 [00:07<00:29,  1.08s/it]Generating:  25%|██▌       | 8/32 [00:07<00:13,  1.72it/s]Generating:  34%|███▍      | 11/32 [00:07<00:08,  2.48it/s]Generating:  41%|████      | 13/32 [00:07<00:06,  3.15it/s]Generating:  50%|█████     | 16/32 [00:08<00:03,  4.12it/s]Generating:  56%|█████▋    | 18/32 [00:08<00:02,  5.01it/s]Generating:  62%|██████▎   | 20/32 [00:08<00:01,  6.02it/s]Generating:  69%|██████▉   | 22/32 [00:08<00:01,  7.10it/s]Generating:  75%|███████▌  | 24/32 [00:09<00:01,  6.66it/s]Generating:  81%|████████▏ | 26/32 [00:09<00:00,  7.76it/s]Generating:  88%|████████▊ | 28/32 [00:09<00:00,  7.98it/s]Generating:  94%|█████████▍| 30/32 [00:09<00:00,  7.92it/s]Generating:  97%|█████████▋| 31/32 [00:09<00:00,  6.65it/s]Generating: 100%|██████████| 32/32 [00:10<00:00,  3.19it/s]
+Final Prefill Throughput: 383tok/s
+Final Decode Throughput: 542tok/s
+[metrics] Avg Tokens per step (incl recovery): 3.14
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.54
+[metrics] Avg target time per full step (ms): 102.26
+[metrics] Avg target wait on draft response (ms): 1.54
+[metrics] Avg decode-only step (ms): 39.88 over 97 steps
+[metrics] Avg schedule time (ms): 0.04
+[metrics] Avg spec request send (ms): 0.49
+[metrics] Avg spec token extend (ms): 12.96
+[metrics] Avg target verify time (ms): 22.72
+[metrics] Avg verify forward (ms): 13.27
+[metrics] Avg verify python (ms): 9.45
+[metrics] Avg verify enqueue (ms): 1.05
+[metrics] Avg verify D2H+lists (ms): 0.14
+[metrics] Avg Cache Hits: 0.8393
+[metrics] Avg Tokens per step on Cache Hit: 3.56
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.191
+  1: 0.145
+  2: 0.082
+  3: 0.073
+  4: 0.508
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Model: Qwen3-32B, Mode: CUDA Graphs + Speculative(k=4) + Async, Total: 2048tok, Time: 10.03s, Total Throughput: 204.18tok/s
+
+================================================================================
+GENERATIONS:
+================================================================================
+
+Prompt 1: 'from typing import List\n\n\ndef has_close_elements(numbers: List[float], threshold: float) -> bool:\n    """ Check if in given list of numbers, are any two numbers closer to each other than\n    given threshold.\n    >>> has_close_elements([1.0, 2.0, 3.0], 0.5)\n    False\n    >>> has_close_elements([1.0, 2.8, 3.0, 4.0, 5.0, 2.0], 0.3)\n    True\n    """\n'
+Generation: '    for i in range(len(numbers)):\n        for j in range(i + 1, len(numbers)):\n            if abs(numbers[i] - numbers[j]) < threshold:\n                return True\n    return False\n\n\ndef check(candidate):\n    assert candidate([1.0, 2.0, 3.0],'
+----------------------------------------
+
+Prompt 2: 'Give three tips for staying healthy.'
+Generation: ' 1. **Eat a Balanced Diet**: Focus on consuming a variety of nutrient-rich foods, including fruits, vegetables, whole grains, lean proteins, and healthy fats. Limit processed foods, added sugars, and excessive salt to maintain overall health and prevent chronic diseases.\n\n2. **Stay Physically Active**: Aim for at'
+----------------------------------------
+
+Prompt 3: 'Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether in April and May?'
+Generation: ' To find the total number of clips Natalia sold in April and May, we need to add the number of clips sold in April to the number sold in May.\n\n1. **Number of clips sold in April**:  \n   Natalia sold 48 clips.\n\n2. **Number of clips sold in May**:  \n'
+----------------------------------------
+
+Prompt 4: 'Can you write a C++ program that prompts the user to enter the name of a country and checks if it borders the Mediterranean Sea? Here\'s some starter code to help you out:\n#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n    string country;\n    // prompt user for input\n    cout << "Enter the name of a country: ";\n    cin >> country;\n    // check if country borders the Mediterranean Sea\n    // [C++ code]\n    return 0;\n}'
+Generation: " Sure! Here's a C++ program that prompts the user to enter the name of a country and checks if it borders the Mediterranean Sea. The program uses a predefined list of countries that border the Mediterranean Sea for the check.\n\n```cpp\n#include <iostream>\n#include <string>\nusing namespace std;\n\nint main() {\n"
+----------------------------------------
+
+Prompt 5: 'from typing import List\n\n\ndef separate_paren_groups(paren_string: str) -> List[str]:\n    """ Input to this function is a string containing multiple groups of nested parentheses. Your goal is to\n    separate those group into separate strings and return the list of those.\n    Separate groups are balanced (each open brace is properly closed) and not nested within each other\n    Ignore any spaces in the input string.\n    >>> separate_paren_groups(\'( ) (( )) (( )( ))\')\n    [\'()\', \'(())\', \'(()())\']\n    """\n'
+Generation: "    paren_string = paren_string.replace(' ', '')\n    result = []\n    current_group = ''\n    balance = 0\n    for char in paren_string:\n        if char == '(':\n            balance += 1\n            current_group += char\n        elif char == ')':\n            balance -= 1\n           "
+----------------------------------------
+
+Prompt 6: 'What are the three primary colors?'
+Generation: ' The three primary colors are red, blue, and yellow. These colors are considered primary because they can be combined in various ways to create a wide range of other colors. In the context of light (additive color mixing), the primary colors are red, green, and blue (RGB), but in traditional color theory for'
+----------------------------------------
+
+Prompt 7: 'Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?'
+Generation: ' To find out how much Weng earned, we need to calculate the amount she earns per minute and then multiply that by the number of minutes she worked.\n\nWeng earns $12 per hour. There are 60 minutes in an hour, so her earnings per minute are:\n\n$$\n\\frac{12'
+----------------------------------------
+
+Prompt 8: 'Suppose you are a content creator and want to generate compelling titles and descriptions for your YouTube videos automatically. You have decided to use GPT to solve this problem.\nCan you provide an example of how you would use GPT to generate titles and descriptions for your YouTube videos automatically? Please include the necessary steps and any additional information that may be helpful.'
+Generation: " Yes, I can help you with that. Here's an example of how you can use GPT to generate titles and descriptions for your YouTube videos automatically:\n1. First, you need to provide GPT with a prompt that includes the topic of your video, the target audience, and any specific keywords or phrases you want"
+----------------------------------------
+
+Prompt 9: '\n\ndef truncate_number(number: float) -> float:\n    """ Given a positive floating point number, it can be decomposed into\n    and integer part (largest integer smaller than given number) and decimals\n    (leftover part always smaller than 1).\n\n    Return the decimal part of the number.\n    >>> truncate_number(3.5)\n    0.5\n    """\n'
+Generation: '    return number - int(number)\n```\n\nThis function works by subtracting the integer part of the number from the original number, which leaves the decimal part. For example, if the input is `3.5`, `int(3.5)` is `3`, so `3.5 - 3`'
+----------------------------------------
+
+Prompt 10: 'Describe the structure of an atom.'
+Generation: " What are the three main subatomic particles, and where are they located within the atom? The structure of an atom is composed of three main subatomic particles: protons, neutrons, and electrons. Here's a breakdown of their locations and properties:\n\n1. **Protons**: \n   - **Location**: Found"
+----------------------------------------
+Engine exited!
+[LLMEngine] Exiting (hard=True)
+[metrics] Avg draft step time (ms): 34.11
+[metrics] Draft sections avg ms (n=97): idle cpu=8.46 gpu=0.00 | svc_recv cpu=0.16 gpu=0.16 | svc_hit cpu=1.06 gpu=1.05 | service cpu=3.29 gpu=3.29 | build cpu=7.62 gpu=7.62 | dstep0 cpu=2.99 gpu=8.84 | dstep1 cpu=6.24 gpu=6.33 | dstep2 cpu=6.30 gpu=6.37 | dstep3 cpu=6.35 gpu=6.40 | decode cpu=22.92 gpu=28.90 | populate cpu=0.13 gpu=0.01
+[metrics] Draft prefill: n=1 total=1462.0ms avg=1462.0ms
