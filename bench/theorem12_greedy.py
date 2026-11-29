@@ -22,31 +22,34 @@ def attach_trace(engine, witnesses):
     prompt_index = 0
     add = engine.scheduler.add
     build_step = engine.create_inference_step
+    by_prompt = {}
+    for key, witness in witnesses.items():
+        prompt = witness["prompt_index"] if "prompt_index" in witness else int(key)
+        by_prompt.setdefault(prompt, []).append((key, witness))
 
     def add_sequence(seq):
         nonlocal prompt_index
-        key = str(prompt_index)
-        if key in witnesses:
-            by_sequence[seq.seq_id] = key
+        if prompt_index in by_prompt:
+            by_sequence[seq.seq_id] = by_prompt[prompt_index]
         prompt_index += 1
         add(seq)
 
     def trace(seqs, logits, suffixes, recovery):
         for row, (seq, suffix, bonus) in enumerate(zip(seqs, suffixes, recovery)):
-            key = by_sequence.get(seq.seq_id)
-            if key is None:
+            targets = by_sequence.get(seq.seq_id)
+            if targets is None:
                 continue
-            witness = witnesses[key]
             # Logit row zero predicts the token immediately after the recovery
             # token already included at the start of this verification window.
             first_position = seq.num_completion_tokens - logits.shape[1] + 1
-            offset = witness["position"] - first_position
-            if 0 <= offset < len(suffix):
-                token = suffix[offset + 1] if offset < len(suffix) - 1 else bonus
-                scores = logits[row, offset]
-                records[key] = {"chosen": token, "scores": scores[witness["tokens"]].tolist(),
-                                "top_two": scores.topk(2).values.tolist(),
-                                "live_batch": len(seqs), "verification_row": offset}
+            for key, witness in targets:
+                offset = witness["position"] - first_position
+                if 0 <= offset < len(suffix):
+                    token = suffix[offset + 1] if offset < len(suffix) - 1 else bonus
+                    scores = logits[row, offset]
+                    records[key] = {"chosen": token, "scores": scores[witness["tokens"]].tolist(),
+                                    "top_two": scores.topk(2).values.tolist(),
+                                    "live_batch": len(seqs), "verification_row": offset}
 
     def create_step(config):
         step = build_step(config)

@@ -91,18 +91,20 @@ def worker(job_path, result_path):
     model_path, draft_path = job["snapshots"]
     batch, k, width = job["batch"], job["k"], job["width"]
     output_len = job["output_len"]
+    rankcdf = job.get("rankcdf")
     torch.manual_seed(job["seed"])
     require_five_gpus(torch)
 
     llm = LLM(model_path, draft=draft_path, num_gpus=WORLD_SIZE, speculate=True,
               draft_async=True, speculate_k=k, async_fan_out=width,
               fan_out_list=job["fan_out"], jit_speculate=job["backup"] == "jit",
-              max_num_seqs=batch, max_model_len=8192, f_max=job.get("f_max"), flash_ssd=False,
-              dynamic_mode="intra_seq" if job["arm"] == "specsched" else "none")
+              max_num_seqs=batch, max_model_len=8192, f_max=job.get("f_max"),
+              flash_ssd=rankcdf is not None,
+              dynamic_mode="intra_seq" if rankcdf is not None or job["arm"] == "specsched" else "none")
     try:
         if llm.num_tp_gpus != TARGET_TP or llm.model_runner.draft_rank != TARGET_TP:
             raise RuntimeError("Expected verifier ranks 0–3 and draft rank 4")
-        if llm.config.MQ_LEN != sum(job["fan_out"]) or llm.config.flash_ssd:
+        if llm.config.MQ_LEN != sum(job["fan_out"]) or llm.config.flash_ssd != (rankcdf is not None):
             raise RuntimeError("Engine row budget or attention path differs from the manifest")
         tokenizer = llm.tokenizer
         warmup = tokenizer(job["warmup"], add_special_tokens=False)["input_ids"]
@@ -154,6 +156,11 @@ def worker(job_path, result_path):
         }
         if job["phase"] == "calibration":
             result["calibration"] = calibration_observations(metrics, width, k)
+        if rankcdf is not None:
+            eligible = [hit for previous, hit, _ in metrics["cache_transitions"] if previous is not None]
+            result.update(cache_hits=sum(eligible), eligible_request_rounds=len(eligible),
+                          cache_hit_rate=sum(eligible) / len(eligible),
+                          prompt_tokens=sum(map(len, prompts)))
         if job["phase"] == "evaluation":
             result["output_tokens"] = tokens
         if trace is not None:
@@ -179,12 +186,12 @@ def draft_timings(log_path):
 
 
 def execute(stem, job, timeout):
-    job_path = stem.with_suffix(".job.json")
-    result_path = stem.with_suffix(".result.json")
-    log_path = stem.with_suffix(".log")
+    job_path = Path(f"{stem}.job.json")
+    result_path = Path(f"{stem}.result.json")
+    log_path = Path(f"{stem}.log")
     write_json(job_path, job)
     env = os.environ.copy()
-    env["SSD_RECORD_CACHE_TRANSITIONS"] = "1" if job["phase"] == "calibration" else "0"
+    env["SSD_RECORD_CACHE_TRANSITIONS"] = "1" if job["phase"] == "calibration" or "rankcdf" in job else "0"
     env["SSD_ALLOC_PRIOR"] = "rawc"
     env["SSD_DRAFT_RUN_SEED"] = str(job["seed"])
     env["SSD_BENCH_WARMUP_REQUESTS"] = str(len(job["warmup"]) * math.ceil(job["batch"] / len(job["warmup"])))
@@ -192,8 +199,19 @@ def execute(stem, job, timeout):
         sock.bind(("127.0.0.1", 0))
         env["SSD_MASTER_PORT"] = str(sock.getsockname()[1])
     env["SSD_SHM_NAME"] = f"ssd_{os.getpid()}_{env['SSD_MASTER_PORT']}"
-    for key in ("SSD_PROFILE", "SSD_PROFILE_DRAFT", "SSD_PROFILE_TARGET", "SSD_KPROF", "SSD_LOG_RANKCDF", "SSD_CDF_TABLE"):
+    for key in ("SSD_PROFILE", "SSD_PROFILE_DRAFT", "SSD_PROFILE_TARGET", "SSD_KPROF",
+                "SSD_LOG_RANKCDF", "SSD_RANKCDF_LOG_WIDTH", "SSD_RANKCDF_CALIBRATION",
+                "SSD_CDF_TABLE", "SSD_CDF_BLEND"):
         env.pop(key, None)
+    if rankcdf := job.get("rankcdf"):
+        if "counts" in rankcdf:
+            env["SSD_LOG_RANKCDF"] = rankcdf["counts"]
+            env["SSD_RANKCDF_LOG_WIDTH"] = str(rankcdf["log_width"])
+            if rankcdf.get("calibration"):
+                env["SSD_RANKCDF_CALIBRATION"] = "1"
+        if "table" in rankcdf:
+            env["SSD_CDF_TABLE"] = rankcdf["table"]
+            env["SSD_CDF_BLEND"] = str(rankcdf["weight"])
     with log_path.open("w") as log:
         process = subprocess.Popen(
             [sys.executable, "-O", str(Path(__file__).resolve()), "--worker", str(job_path), str(result_path)],
@@ -206,8 +224,21 @@ def execute(stem, job, timeout):
             process.wait()
             raise
     if code != 0 or not result_path.exists():
+        if "rankcdf" in job:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         raise RuntimeError(f"Benchmark failed ({code}); see {log_path}")
     result = json.loads(result_path.read_text())
+    if "rankcdf" in job:
+        log = log_path.read_text(errors="replace")
+        expected = f"MQ_LEN={sum(job['fan_out'])}, f_max={job['f_max']}"
+        if expected not in log:
+            raise RuntimeError(f"Could not verify rank-CDF budget and candidate width in {log_path}")
+        weights = re.findall(r"\[SpecSched\+\+\] rank-CDF blend=(\S+)", log)
+        if weights != ([str(job["rankcdf"]["weight"])] if "table" in job["rankcdf"] else []):
+            raise RuntimeError(f"Unexpected effective rank-CDF blend in {log_path}")
     result.update(draft_timings(log_path))
     if result["draft_branch_rows"] != result["branch_rows"] or result["draft_rounds"] == 0:
         raise RuntimeError(f"Draft row budget was not verified in {log_path}")

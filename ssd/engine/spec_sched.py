@@ -153,7 +153,9 @@ class SpecSchedAllocator:
         self.warmup_rounds = warmup_rounds
         self.beta_warmup = beta_warmup
         self.beta_steady = beta_steady
-        self.cdf_blend = cdf_blend
+        self.cdf_blend = float(os.environ.get("SSD_CDF_BLEND", cdf_blend))
+        if not 0 <= self.cdf_blend <= 1:
+            raise ValueError("SSD_CDF_BLEND must be between 0 and 1")
         self.cold_start_alpha = cold_start_alpha
 
         # Estimator ablation (#26). SSD_ALLOC_PRIOR selects the per-depth
@@ -197,20 +199,31 @@ class SpecSchedAllocator:
         # Rank-CDF logging state (fit pass only; ~zero cost when disabled).
         self._log_rankcdf = os.environ.get("SSD_LOG_RANKCDF")
         if self._log_rankcdf:
+            self._rc_width = int(os.environ.get("SSD_RANKCDF_LOG_WIDTH", self.f_max))
+            if not 1 <= self._rc_width <= (vocab_size - 1 if vocab_size else self._rc_width):
+                raise ValueError("SSD_RANKCDF_LOG_WIDTH is outside the candidate vocabulary")
             self._rc_edges = torch.tensor(
                 [0.1, 0.25, 0.5, 1.0, 1.75, 3.0, 5.0], device=device
             )  # 8 bins over per-position entropy (nats)
-            self._rc_counts = torch.zeros(8, self.f_max + 1, device=device)
+            self._rc_counts = torch.zeros(8, self._rc_width + 1, device=device)
             self._rc_cand = torch.zeros(
-                max_seqs, K + 1, self.f_max, dtype=torch.int64, device=device
+                max_seqs, K + 1, self._rc_width, dtype=torch.int64, device=device
             )
             self._rc_ent = torch.zeros(max_seqs, K + 1, device=device)
             self._rc_valid = torch.zeros(max_seqs, dtype=torch.bool, device=device)
             self._last_seq_slots = None
             self._rc_calls = 0
-            import atexit
-
-            atexit.register(self._dump_rankcdf)
+            self._rc_outcomes = torch.zeros((), dtype=torch.int64, device=device)
+            self._rc_calibrate = os.environ.get("SSD_RANKCDF_CALIBRATION") == "1"
+            if self._rc_calibrate:
+                if self._rc_width != self.f_max:
+                    raise ValueError("Calibration requires logging the exact allocation width")
+                self._rc_live = torch.zeros_like(self._rc_cand, dtype=torch.float32)
+                self._rc_strata = torch.zeros(16, self._rc_width + 1, device=device)
+                self._rc_live_sum = torch.zeros(16, self._rc_width, device=device)
+                if self.cdf_table is not None and self.cdf_blend == 0.0:
+                    self._rc_zero_rows = 0
+                    self._rc_zero_mismatches = torch.zeros((), dtype=torch.int64, device=device)
 
     # ------------------------------------------------------------------ state
 
@@ -281,33 +294,52 @@ class SpecSchedAllocator:
             (k_accepted >= 0) & (k_accepted <= self.K) & self._rc_valid[slots]
         )
         k = k_accepted.long().clamp(0, self.K)
-        cand = self._rc_cand[slots, k]  # [B, f_max] sorted candidate ids
+        cand = self._rc_cand[slots, k]
         hitpos = cand == rec_tokens.long().unsqueeze(1)
         rank = hitpos.float().argmax(dim=1)
         rank = torch.where(
-            hitpos.any(dim=1), rank, torch.full_like(rank, float(self.f_max))
-        ).long()  # f_max = target token outside the top-f_max list
+            hitpos.any(dim=1), rank, torch.full_like(rank, float(self._rc_width))
+        ).long()
         b = torch.bucketize(self._rc_ent[slots, k], self._rc_edges)
-        idx = b * (self.f_max + 1) + rank
+        idx = b * (self._rc_width + 1) + rank
         self._rc_counts.view(-1).index_add_(0, idx, valid.float())
-        # The draft process is terminated (not exited) at engine shutdown, so
-        # atexit never fires there — persist periodically instead.
+        if self._rc_calibrate:
+            stratum = 2 * b + (k == self.K).long()
+            self._rc_strata.view(-1).index_add_(
+                0, stratum * (self._rc_width + 1) + rank, valid.float()
+            )
+            self._rc_live_sum.index_add_(0, stratum, self._rc_live[slots, k] * valid[:, None])
+        self._rc_outcomes += valid.sum()
+        # Keep partial checkpoints in case the draft process exits abruptly.
         self._rc_calls += 1
         if self._rc_calls % 500 == 0:
             self._dump_rankcdf()
 
-    def _dump_rankcdf(self):  # pragma: no cover - fit-pass side effect
+    def _dump_rankcdf(self, final=False):  # pragma: no cover - fit-pass side effect
         try:
+            diagnostics = {}
+            if self._rc_calibrate:
+                diagnostics = {"stratum_counts": self._rc_strata.cpu(),
+                               "live_cdf_sum": self._rc_live_sum.cpu()}
+                if self.cdf_table is not None and self.cdf_blend == 0.0:
+                    diagnostics.update(zero_checked_rows=self._rc_zero_rows,
+                                       zero_mismatched_rows=int(self._rc_zero_mismatches.item()))
             torch.save(
                 {
                     "counts": self._rc_counts.cpu(),
                     "edges": self._rc_edges.cpu(),
-                    "f_max": self.f_max,
+                    "f_max": self._rc_width,
+                    "valid_outcomes": int(self._rc_outcomes.item()),
+                    "feedback_calls": self._rc_calls,
+                    "final": final,
+                    **diagnostics,
                 },
                 self._log_rankcdf,
             )
             print(f"[spec_sched] rank-CDF counts saved to {self._log_rankcdf}")
         except Exception as e:
+            if final:
+                raise
             print(f"[spec_sched] rank-CDF dump failed: {e}")
 
     # ------------------------------------------------------------ probability
@@ -418,9 +450,19 @@ class SpecSchedAllocator:
             ent_l = -(
                 probs_l * torch.where(probs_l > 0, probs_l.log(), probs_l)
             ).sum(-1)
-            if width < self.f_max:
-                self._rc_cand[self._last_seq_slots] = -1
-            self._rc_cand[self._last_seq_slots, :, :width] = cand_idx
+            if self._rc_width > width:
+                # Keep the exact allocation prefix, including ties, then extend
+                # it with ranked candidates that the allocator did not inspect.
+                remaining = logits.clone()
+                remaining.scatter_(2, cand_idx, float("-inf"))
+                remaining[:, :-1].scatter_(2, s_tok.unsqueeze(2), float("-inf"))
+                tail = remaining.topk(self._rc_width - width, dim=2).indices
+                logged_candidates = torch.cat((cand_idx, tail), dim=2)
+            else:
+                logged_candidates = cand_idx[..., :self._rc_width]
+            self._rc_cand[self._last_seq_slots] = logged_candidates
+            if self._rc_calibrate:
+                self._rc_live[self._last_seq_slots] = live.cumsum(dim=-1)
             self._rc_ent[self._last_seq_slots] = ent_l
             self._rc_valid[self._last_seq_slots] = True
 
@@ -443,6 +485,11 @@ class SpecSchedAllocator:
         # A fitted table supplies no empirical increment beyond its last rank.
         blended = (1 - self.cdf_blend) * live
         blended[..., :table_g.shape[-1]] += self.cdf_blend * table_g
+        if self._log_rankcdf and self._rc_calibrate and self.cdf_blend == 0.0:
+            # Fork IDs and stopping probabilities use the same inputs in
+            # both paths. Identical gains therefore give the same allocation.
+            self._rc_zero_rows += live.shape[0]
+            self._rc_zero_mismatches += (blended != live).any(dim=(1, 2)).sum()
         return blended, cand_idx, token_conf
 
     # -------------------------------------------------------------- allocation
