@@ -139,7 +139,7 @@ Verify pass: 21.3 ms.
   run-to-run spread has been up to 2.8%.
 - With K retuned, the 1.7B draft with kernels (114.0) edges past the 0.6B
   draft with kernels at K=4 (111.5); vanilla does not (107.8 vs 111.7).
-  0.6B has not been run at K=3.
+  (0.6B at K=3 is below; its best K is 4.)
 
 ### Summary of the follow-up
 
@@ -152,6 +152,55 @@ Verify pass: 21.3 ms.
 Budget tuning roughly halves the B=1 gain and trims the B=8 gain; a real
 gain remains, and it vanishes when the draft round is well inside the
 verify window.
+
+### 0.6B draft at K=3 F=3 (2026-11-29 UTC, single runs)
+
+| system | B=8, K=3 | B=8, K=4 (mean of 2) | B=1, K=3 | B=1, K=4 |
+|---|---|---|---|---|
+| vanilla SSD | 696.0 (.811) [19.9] | 702.8 (.796) [25.3] | 102.1 (.810) [16.1] | 111.7 (.796) [20.2] |
+| + kernels only | 702.4 (.810) [10.3] | 754.2 (.794) [10.4] | 102.0 (.810) [9.3] | 111.5 (.796) [10.4] |
+| full stack | 709.1 (.868) [10.9] | 776.0 (.859) [11.4] | — | — |
+| *kernels vs vanilla* | +0.9% | +7.3% | -0.2% | -0.2% |
+
+The 0.6B draft is best at K=4 in every system (so the paper's K=4 choice
+holds for it); at K=3 its draft round is inside the verify window at both
+batch sizes and kernels give nothing, as predicted.
+
+### Drafts compared, each at its best K
+
+| | 0.6B (best K) | 1.7B (best K) | 1.7B vs 0.6B |
+|---|---|---|---|
+| B=8 vanilla | 702.8 (K=4) | 682.1 (K=3) | -2.9% |
+| B=8 kernels | 754.2 (K=4) | 771.3 (K=3) | +2.3% |
+| B=8 full stack | 776.0 (K=4) | 779.3 (K=3) | +0.4% |
+| B=1 vanilla | 111.7 (K=4) | 107.8 (K=3) | -3.5% |
+| B=1 kernels | 111.5 (K=4) | 114.0 (K=3) | +2.2% |
+
+On the vanilla engine the smaller draft wins by ~3%; with kernels the larger
+draft ties or wins by ~2%. Differences are small and several cells are
+single runs, so: "kernels remove the penalty for a larger draft", not
+"the larger draft is better".
+
+### One relationship behind all nine kernel comparisons
+
+x = vanilla draft step minus verify pass (ms); y = kernels vs vanilla.
+
+| config | draft - verify (ms) | kernel gain |
+|---|---|---|
+| 0.6B, B=1, K=3 | -5.2 | -0.2% |
+| 1.7B, B=8, K=2 | -4.0 | -0.6% |
+| 0.6B, B=8, K=3 | -2.5 | +0.9% |
+| 0.6B, B=1, K=4 | -1.2 | -0.2% |
+| 1.7B, B=1, K=3 | -0.5 | +5.8% |
+| 1.7B, B=8, K=3 | +2.8 | +13.1% |
+| 0.6B, B=8, K=4 | +2.8 | +7.3% |
+| 1.7B, B=1, K=4 | +5.2 | +11.6% |
+| 1.7B, B=8, K=4 | +10.4 | +18.2% |
+
+Kernel gain is ~0 whenever the vanilla draft round has a millisecond or more
+of slack inside the verify pass, turns on around zero slack, and grows with
+the overshoot — across two drafts, two batch sizes and three depths.
+Candidate figure for the paper.
 
 ## Findings
 
@@ -210,7 +259,7 @@ verify window.
       (`draft_size.sh probe`), take the largest (K+1)xF where draft < verify
       for each batch size, rerun vanilla / kernels / full stack there in full
       (`draft_size.sh budget`), and compare each system at its best budget.
-- [ ] 0.6B draft at K=3 F=3 (B=8 and B=1), so the two drafts can be compared
+- [x] 0.6B draft at K=3 F=3 (B=8 and B=1), so the two drafts can be compared
       each at its best budget
 - [ ] Repeats of the K=3 / K=2 cells (single runs so far)
 - [ ] Optional: K=6 at B=8; 14B target (needs ~30 GB download); look into
@@ -230,3 +279,4 @@ verify window.
 | 11-29 19:5x-20:14 | probe (12 short runs) | 12/12 done |
 | 11-29 20:20-20:43 | budget, B=8, K=3 and K=2 | 6/6 done |
 | 11-29 20:43-21:24 | budget, B=1, K=3 | 2/2 done |
+| 11-29 21:41-22:37 | 0.6B at K=3, B=8 and B=1 | 5/5 done |
