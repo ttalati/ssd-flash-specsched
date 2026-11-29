@@ -1,17 +1,17 @@
 # Draft-size ablation
 
-tok/s (cache-hit rate); 131k-token instrument, greedy. Budget = (K+1) x F branches. Commit(s): 199026c, 1cea2ab, 2ce1afc.
+tok/s (cache-hit rate); 131k-token instrument, greedy. Budget = (K+1) x F branches. Commit(s): 199026c, 1cea2ab, 22d1ade, 2ce1afc.
 
 ## Qwen3-32B target, B=1, K=3, F=3 (budget 12)
 
 | system | 0.6B draft | 1.7B draft |
 |---|---|---|
-| vanilla SSD | — | 107.8 (0.867) |
-| + kernels | — | 114.0 (0.868) |
-| *kernel effect (kernels vs vanilla)* | — | +5.8% |
-| *draft step, vanilla (ms)* | — | 20.76 |
-| *draft step, kernels (ms)* | — | 11.06 |
-| *target verify, vanilla (ms)* | — | 21.28 |
+| vanilla SSD | 102.1 (0.810) | 107.8 (0.867) |
+| + kernels | 102.0 (0.810) | 114.0 (0.868) |
+| *kernel effect (kernels vs vanilla)* | -0.2% | +5.8% |
+| *draft step, vanilla (ms)* | 16.10 | 20.76 |
+| *draft step, kernels (ms)* | 9.27 | 11.06 |
+| *target verify, vanilla (ms)* | 21.29 | 21.28 |
 
 ## Qwen3-32B target, B=1, K=4, F=3 (budget 15)
 
@@ -41,14 +41,14 @@ tok/s (cache-hit rate); 131k-token instrument, greedy. Budget = (K+1) x F branch
 
 | system | 0.6B draft | 1.7B draft |
 |---|---|---|
-| vanilla SSD | — | 682.1 (0.867) |
-| + kernels | — | 771.3 (0.866) |
-| full stack | — | 779.3 (0.910) |
-| *kernel effect (kernels vs vanilla)* | — | +13.1% |
-| *full stack vs vanilla* | — | +14.2% |
-| *draft step, vanilla (ms)* | — | 25.01 |
-| *draft step, kernels (ms)* | — | 11.56 |
-| *target verify, vanilla (ms)* | — | 22.26 |
+| vanilla SSD | 696.0 (0.811) | 682.1 (0.867) |
+| + kernels | 702.4 (0.810) | 771.3 (0.866) |
+| full stack | 709.1 (0.868) | 779.3 (0.910) |
+| *kernel effect (kernels vs vanilla)* | +0.9% | +13.1% |
+| *full stack vs vanilla* | +1.9% | +14.2% |
+| *draft step, vanilla (ms)* | 19.89 | 25.01 |
+| *draft step, kernels (ms)* | 10.28 | 11.56 |
+| *target verify, vanilla (ms)* | 22.37 | 22.26 |
 
 ## Qwen3-32B target, B=8, K=4, F=3 (budget 15)
 
