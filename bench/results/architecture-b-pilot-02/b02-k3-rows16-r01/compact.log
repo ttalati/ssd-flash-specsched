@@ -1,0 +1,193 @@
+Draft runner created on rank 4 (async)!
+`torch_dtype` is deprecated! Use `dtype` instead!
+/tmp/specsched-env/lib/python3.11/site-packages/torch/distributed/distributed_c10d.py:1005: UserWarning: Running barrier on global rank 4 which does not belong to the given group.
+  warnings.warn(
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+Starting Qwen3ForCausalLM init, draft=True, speculate=True, spec_k=3
+Finishing Qwen3ForCausalLM init, draft=True, speculate=True, spec_k=3
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca
+
+Loading model files:   0%|          | 0/1 [00:00<?, ?it/s]
+Loading model files: 100%|██████████| 1/1 [00:00<00:00,  1.73it/s]
+Loading model files: 100%|██████████| 1/1 [00:00<00:00,  1.73it/s]
+[p2p_allreduce] Enabled 4-CTA 1-barrier P2P NVLink all-reduce (TP=4)
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+`torch_dtype` is deprecated! Use `dtype` instead!
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=3
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]
+Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.47it/s]
+Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.45it/s]
+Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.46it/s]
+Loading model files:   6%|▌         | 1/17 [00:00<00:08,  1.90it/s]
+Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.41it/s]
+Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.44it/s]
+Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.46it/s]
+Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.19it/s]
+Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.46it/s]
+Loading model files:  18%|█▊        | 3/17 [00:01<00:06,  2.33it/s]
+Loading model files:  18%|█▊        | 3/17 [00:01<00:06,  2.31it/s]
+Loading model files:  18%|█▊        | 3/17 [00:01<00:06,  2.12it/s]
+Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.47it/s]
+Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.36it/s]
+Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.34it/s]
+Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.23it/s]
+Loading model files:  29%|██▉       | 5/17 [00:02<00:04,  2.48it/s]
+Loading model files:  29%|██▉       | 5/17 [00:02<00:05,  2.35it/s]
+Loading model files:  29%|██▉       | 5/17 [00:02<00:05,  2.36it/s]
+Loading model files:  29%|██▉       | 5/17 [00:02<00:05,  2.29it/s]
+Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.51it/s]
+Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.34it/s]
+Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.36it/s]
+Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.32it/s]
+Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.56it/s]
+Loading model files:  41%|████      | 7/17 [00:02<00:04,  2.38it/s]
+Loading model files:  41%|████      | 7/17 [00:02<00:04,  2.48it/s]
+Loading model files:  41%|████      | 7/17 [00:03<00:04,  2.44it/s]
+Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.56it/s]
+Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.52it/s]
+Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.57it/s]
+Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.76it/s]
+Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.57it/s]
+Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.80it/s]
+Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.84it/s]
+Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.81it/s]
+Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.66it/s]
+Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.70it/s]
+Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.75it/s]
+Loading model files:  59%|█████▉    | 10/17 [00:04<00:02,  2.70it/s]
+Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.66it/s]
+Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.53it/s]
+Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.69it/s]
+Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.66it/s]
+Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.61it/s]
+Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.50it/s]
+Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.65it/s]
+Loading model files:  71%|███████   | 12/17 [00:04<00:02,  2.49it/s]
+Loading model files:  76%|███████▋  | 13/17 [00:05<00:01,  2.62it/s]
+Loading model files:  76%|███████▋  | 13/17 [00:05<00:01,  2.54it/s]
+Loading model files:  76%|███████▋  | 13/17 [00:05<00:01,  2.64it/s]
+Loading model files:  76%|███████▋  | 13/17 [00:05<00:01,  2.53it/s]
+Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.61it/s]
+Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.54it/s]
+Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.62it/s]
+Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.50it/s]
+Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.60it/s]
+Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.57it/s]
+Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.60it/s]
+Loading model files:  88%|████████▊ | 15/17 [00:06<00:00,  2.54it/s]
+Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.60it/s]
+Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.59it/s]
+Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.52it/s]
+Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.54it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.62it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.55it/s]
+
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.58it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.55it/s]
+
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.59it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.56it/s]
+
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.62it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.49it/s]
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca
+inside allocate_kv_cache --
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 28, 1074, 256, 8, 128])
+F=4, fan_out_list=[4, 4, 4, 4], fan_out_list_miss=[4, 4, 4, 4], MQ_LEN=16
+[SpecSched++] intra_seq allocator on, MQ_LEN=16, f_max=16
+[Flash-SSD] scratchpad on: 28 layers, m_total=32, K=3
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache --
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache --
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache --
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache --
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+[Flash-SSD] captured 2 glue + 2 glue1 (D2) + 6 tree-step CUDA graphs (bs=[1, 2], fixed per-request branch budget)
+[Flash-SSD] prefix kernels by batch size: 1:TritonStage1, 2:TritonStage1
+[Flash-SSD] D2 glue shrink ON (mode=auto; SSD_D2=0 to disable)
+DraftRunner set up, starting draft_loop
+F=4, fan_out_list=[4, 4, 4, 4], fan_out_list_miss=[4, 4, 4, 4], MQ_LEN=16
+F=4, fan_out_list=[4, 4, 4, 4], fan_out_list_miss=[4, 4, 4, 4], MQ_LEN=16
+F=4, fan_out_list=[4, 4, 4, 4], fan_out_list_miss=[4, 4, 4, 4], MQ_LEN=16
+F=4, fan_out_list=[4, 4, 4, 4], fan_out_list_miss=[4, 4, 4, 4], MQ_LEN=16
+[LLMEngine] finished llm_engine init
+Final Prefill Throughput: 668tok/s
+Final Decode Throughput: 160tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.29
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.43
+[metrics] Avg target time per full step (ms): 53.50
+[metrics] Avg target wait on draft response (ms): 2.60
+[metrics] Avg decode-only step (ms): 27.32 over 62 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.50
+[metrics] Avg spec token extend (ms): 3.71
+[metrics] Avg target verify time (ms): 19.51
+[metrics] Avg verify forward (ms): 1.18
+[metrics] Avg verify python (ms): 18.33
+[metrics] Avg Cache Hits: 0.7823
+[metrics] Avg Tokens per step on Cache Hit: 2.66
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.283
+  1: 0.152
+  2: 0.185
+  3: 0.380
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 11437tok/s
+Final Decode Throughput: 225tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.71
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.57
+[metrics] Avg target time per full step (ms): 24.31
+[metrics] Avg target wait on draft response (ms): 0.22
+[metrics] Avg decode-only step (ms): 22.85 over 203 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 2.41
+[metrics] Avg target verify time (ms): 18.81
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8916
+[metrics] Avg Tokens per step on Cache Hit: 2.91
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.258
+  1: 0.107
+  2: 0.099
+  3: 0.536
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[LLMEngine] Exiting (hard=False)
+[metrics] Candidate scoring=compact cached_rounds=17
+[metrics] Full-batch draft overlap median_ms=14.876159668 rounds=182
+[metrics] Measured branch rows/request=16 rounds=203 draft_peak_allocated_bytes=33557376000
+[metrics] Avg draft step time (ms): 12.02
+[metrics] Draft sections avg ms (n=17): idle cpu=12.02 gpu=0.00 | svc_recv cpu=0.17 gpu=0.17 | fast_placeholder cpu=0.13 gpu=0.13 | svc_hit cpu=1.01 gpu=1.01 | service cpu=2.94 gpu=2.94 | glue_full cpu=0.34 gpu=3.36 | alloc cpu=2.28 gpu=0.39 | build cpu=5.44 gpu=5.44 | dstep0 cpu=0.41 gpu=2.95 | dstep1 cpu=0.40 gpu=2.76 | dstep2 cpu=0.39 gpu=2.76 | decode cpu=2.01 gpu=9.21 | candidate_metadata cpu=0.83 gpu=0.65 | overlap cpu=8.75 gpu=15.53 | populate cpu=1.14 gpu=0.67 | glue_d2 cpu=1.62 gpu=3.34
+[metrics] Draft prefill: n=1 total=65.9ms avg=65.9ms
+[LLMEngine] Exiting (hard=True)
+[rank0]:[W1129 03:32:05.902553349 ProcessGroupNCCL.cpp:1538] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+/tmp/specsched-python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/multiprocessing/resource_tracker.py:254: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

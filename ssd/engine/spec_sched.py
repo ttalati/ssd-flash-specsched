@@ -41,6 +41,7 @@ Losslessness notes:
 
 from __future__ import annotations
 
+import json
 import os
 
 import torch
@@ -139,6 +140,30 @@ class SpecSchedAllocator:
         self.K = K
         self.mq_len = mq_len  # per-request budget (and per-request row length)
         self.mode = mode
+        self.candidate_scoring = os.environ.get("SSD_CANDIDATE_SCORING", "reference")
+        if self.candidate_scoring not in {"reference", "fused", "compact"}:
+            raise ValueError("Unknown candidate scoring mode")
+        if self.candidate_scoring != "reference" and (
+            mode != "intra_seq" or os.environ.get("SSD_CDF_TABLE")
+            or cdf_table is not None or os.environ.get("SSD_LOG_RANKCDF")
+        ):
+            raise ValueError("Experimental scoring requires intra_seq without rank-CDF")
+        depth_boost = float(os.environ.get("SSD_ALLOC_DEPTH_BOOST", "0"))
+        if not 0 <= depth_boost < float("inf") or (depth_boost and (K == 0 or mode != "intra_seq")):
+            raise ValueError("Depth boost requires finite non-negative weight and intra_seq with K > 0")
+        self._depth_weights = None
+        if measured_weights := os.environ.get("SSD_ALLOC_HIT_WEIGHTS"):
+            weights = json.loads(measured_weights)
+            if (
+                depth_boost or mode != "intra_seq" or not isinstance(weights, list)
+                or len(weights) != K + 1
+                or any(not isinstance(weight, (int, float)) or not 0 < weight < float("inf")
+                       for weight in weights)
+            ):
+                raise ValueError("Use one positive finite hit-value weight per stop with intra_seq")
+            self._depth_weights = torch.tensor(weights, device=device, dtype=torch.float32)
+        elif depth_boost:
+            self._depth_weights = 1 + depth_boost * torch.arange(K + 1, device=device) / K
         # A single outcome can receive every available row. For batch-global
         # allocation the rows can come from the entire live batch.
         self.f_max = mq_len * (max_batch_size or max_seqs) if mode == "batch_global" else mq_len
@@ -232,6 +257,11 @@ class SpecSchedAllocator:
         # Same periodic-dump pattern as the rank-CDF logger (the draft process
         # is terminate()d at shutdown, so atexit alone never fires there).
         # Zero cost when disabled; a few sync-free device adds when enabled.
+        self.trace = None
+        if trace_path := os.environ.get("SSD_ARCHITECTURE_TRACE"):
+            from ssd.engine.spec_sched_trace import SpecSchedTrace
+
+            self.trace = SpecSchedTrace(trace_path)
         self._log_alloc = os.environ.get("SSD_ALLOC_LOG")
         if self._log_alloc:
             self._al_P = torch.zeros(K + 1, dtype=torch.float64, device=device)
@@ -449,11 +479,18 @@ class SpecSchedAllocator:
         gamma = (abar / mean_c).unsqueeze(1)  # [B, 1]
         return (gamma * token_confidences).clamp(ALPHA_CLIP_LO, ALPHA_CLIP_HI)
 
+    def score_candidates(self, logits):
+        width = min(self.f_max, logits.size(-1) - 1) + 1
+        from ssd.engine.fused_candidate_scores import candidate_scores
+
+        return candidate_scores(logits, width)
+
     @torch.inference_mode()
     def candidate_gains(
         self,
         glue_logits: torch.Tensor,  # [B, K+1, V] logits after each glue token
         returned_tokens: torch.Tensor,  # [B, K+1] (recovery + K sampled tokens)
+        candidate_stats=None,
     ) -> torch.Tensor:
         """Per-candidate conditional hit gains g[i, k, m], sorted desc in m.
 
@@ -476,14 +513,22 @@ class SpecSchedAllocator:
         width = min(self.f_max, logits.size(-1) - 1)
         if width < 1 or width * (self.K + 1) < self.mq_len:
             raise ValueError("Draft vocabulary cannot supply enough distinct candidates for the row budget")
-        topv, topi = torch.topk(logits, width + 1, dim=-1)
-        topv = topv.float()
-        lse = torch.logsumexp(logits.float(), dim=-1, keepdim=True)  # [B,K+1,1]
+        if self.candidate_scoring == "reference":
+            topv, topi = torch.topk(logits, width + 1, dim=-1)
+            topv = topv.float()
+            lse = torch.logsumexp(logits.float(), dim=-1, keepdim=True)
+        else:
+            topv, topi, normalizer = (
+                self.score_candidates(logits) if candidate_stats is None else candidate_stats[:3]
+            )
+            lse = normalizer.unsqueeze(-1)
 
         # masked token per position: s_{k+1} at k<K; nothing at k=K
-        Bq, Kp1, _ = topv.shape
         s_tok = returned_tokens[:, 1:]  # [B, K]
-        s_logit = logits[:, :-1, :].gather(2, s_tok.unsqueeze(2)).float()  # [B,K,1]
+        s_logit = (
+            logits[:, :-1, :].gather(2, s_tok.unsqueeze(2)).float()
+            if candidate_stats is None else candidate_stats[3]
+        )
         lse_masked = lse.clone()
         delta = s_logit - lse[:, :-1]
         token_conf = torch.exp(delta).squeeze(2)  # [B, K] p_draft(s_{k+1})
@@ -561,6 +606,7 @@ class SpecSchedAllocator:
         returned_tokens: torch.Tensor,  # [B, K+1]
         token_confidences: torch.Tensor | None,  # [B, K]; None -> computed
         seq_ids: torch.Tensor,  # [B]
+        candidate_stats=None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compute this round's fan-out.
 
@@ -577,13 +623,14 @@ class SpecSchedAllocator:
 
         if self._log_rankcdf:
             self._last_seq_slots = seq_ids.long() % self.max_seqs
-        g, fork_idx, conf = self.candidate_gains(glue_logits, returned_tokens)
+        g, fork_idx, conf = self.candidate_gains(glue_logits, returned_tokens, candidate_stats)
         if token_confidences is None:
             token_confidences = conf  # same exp(s_logit - lse), computed once
         alpha_hat = self.calibrated_alpha(token_confidences, seq_ids)  # [B, K]
         P = self.stopping_distribution(alpha_hat)  # [B, K+1]
         width = g.shape[-1]
-        G = (P.unsqueeze(-1) * g).reshape(B, Kp1 * width)
+        weighted_P = P if self._depth_weights is None else P * self._depth_weights
+        G = (weighted_P.unsqueeze(-1) * g).reshape(B, Kp1 * width)
 
         if self.mode in ("intra_seq", "tree_beam", "tree_reject"):
             # Uniform budget: pass the Python int so no .item() sync is needed
@@ -606,6 +653,8 @@ class SpecSchedAllocator:
                     self._beam_convert &= g3[:, :, 1] < self.beam_tau * g3[:, :, 0]
             if self._log_alloc:
                 self._alloc_log_add(P, counts)
+            if self.trace is not None:
+                self.trace.record(seq_ids, glue_logits, returned_tokens, fork_idx, g, P, counts)
             return counts, bypass, fork_idx
 
         # batch_global: Level 1 curves + Level 2 log-utility knapsack.

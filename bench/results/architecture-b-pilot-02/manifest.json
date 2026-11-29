@@ -1,0 +1,110 @@
+{
+  "commit": "7ba80152b71f738b4453a3ec166436148d26c94c",
+  "source_sha256": {
+    "ssd/__init__.py": "f1a221b38f55b42ef0619cba48a411acbbd1965c4845b4643f77443b7ce77950",
+    "ssd/config.py": "16b36ce93ccc86426e1be0349b6dd93036203dd6b6d8be55f4004fc3d48c0978",
+    "ssd/engine/block_manager.py": "cb3e5d4d19260f1419e9514d2868b2fb6759415a7043e0f740d8454ba4c681ec",
+    "ssd/engine/draft_runner.py": "f653d0aaae5d402c6e2239bb97632d558210e844451d94c69580d3843b178fb9",
+    "ssd/engine/flash_ssd_attn.py": "82dc50a62c70ebc9f753fa2c8b670ddeb46d3695f90e374f829a5f2ec7259882",
+    "ssd/engine/flash_ssd_graphs.py": "92e473510e40e3fc19dce5d7c5a10b06fb697fe642b9dc36081895dd35aaecf8",
+    "ssd/engine/fused_candidate_scores.py": "6c3afc86b4d1c6afd3c5a4aec1fbfeda35afa5334b7aca3ae2a5cf0fb8274632",
+    "ssd/engine/helpers/cudagraph_helpers.py": "43fb6fbfb6190db342ed65f590079253fdcaed3c885cc5dca70218c362587d0e",
+    "ssd/engine/helpers/mask_helpers.py": "9a67af079d97b1f5a8fb905665eb8b9b5c337a272ec4703f675aea3dae800835",
+    "ssd/engine/helpers/runner_helpers.py": "288e81d295828e683fe351e4c8b1427173a21a54fd66aaa3f51e3b63b527bfc0",
+    "ssd/engine/helpers/speculate_types.py": "f6555ba0988b60a786300642deb8fe0646bf89fb828501f22364022727210f2e",
+    "ssd/engine/helpers/tree_verify_helpers.py": "1c216549caf89e626e272eb6ca1413ea378e10c74c741c44afe2fd06299a743a",
+    "ssd/engine/llm_engine.py": "63a6890204810193daf69cf087b7109d94d89e0a5fcff8a8d985b9105274e095",
+    "ssd/engine/model_runner.py": "51709e35d93a7ff2cc0a5246314b83c286f2d8ac11175c6700c19bc03057cde1",
+    "ssd/engine/scheduler.py": "f2603395f9cf802481f5a572cc8364cc643ce77a0449d76c659b92f667318612",
+    "ssd/engine/sequence.py": "3b198f6dee5c91c94f2f0fb7e4ae87a1930b3d5bd43114318fe2d78e5c4d5ff8",
+    "ssd/engine/spec_sched.py": "3ab35a495c9174e6648b999a66b3e7f063c28b559b141f09ce3d73c3333f60f6",
+    "ssd/engine/spec_sched_trace.py": "1f00aa75f7bc8ca29641516e3af5a1f6db9288627b836ed25b3b3f2a08c81a9c",
+    "ssd/engine/speculator_async.py": "f284bd0ca57755743f139eba9b375d2429aa61300ef8e16085e2d4a78adb9e13",
+    "ssd/engine/speculator_sync.py": "e49aee07b3d71969b8b0e5bc069be8ace524b473b604c3afeb19331c077243f7",
+    "ssd/engine/step.py": "0b3e0d44665803e8d3d1910f4f31f121ce3cf0794ae51fd9d3261602f68b37dc",
+    "ssd/engine/verifier.py": "93c452689890c96e444c047de9fa7b2d810a2ddf88576761dfd82d83e0ed1917",
+    "ssd/layers/activation.py": "13d88b460e7610df28c6a7c719dd8bf21c5c59ae0f85c94d505d499215618a82",
+    "ssd/layers/attention.py": "0d7226cf44e548eb0df664d723cf3e802e0623e073f86fd3e59a4743392467ae",
+    "ssd/layers/embed_head.py": "4e94297239299ad50e72af4a611946ce1905acb91d012c4c3a925385a27d65df",
+    "ssd/layers/gemv.py": "58d2fb8a27d41e2b12069104bb2848d79a38d8d68227c206137ef34bd40bda1f",
+    "ssd/layers/layernorm.py": "fd273e4759397a52b6bdc826b1982f4142f944df734f8ffe46dfcf06780159ac",
+    "ssd/layers/linear.py": "7946c06776c1d5991fd9f23a5a052068928561bbf2c930a1d432622b00df20a8",
+    "ssd/layers/p2p_allreduce.py": "df45f18bf49316a07e1f4b4c75d2b3fb73a6cec914f604af5af4c2468e6393ff",
+    "ssd/layers/rotary_embedding.py": "1bcca21cf5e4d81c11a5c55d59a6033874c4e6a0003cc4ae8e1aa6165976a723",
+    "ssd/layers/sampler.py": "7cc75ad1a4291da97da37eb03155f08aca15a5496ba89f269ceea81dca251fc5",
+    "ssd/llm.py": "496950f31428f674b70e8e137e029aa16dd82fdc8d8b8cc76f9ebdce86f7f653",
+    "ssd/models/eagle3_draft_llama3.py": "0d6e713a419cf884fc85984f9a2a6de520119032075a7c99158e0df7e2faca84",
+    "ssd/models/llama3.py": "bf838bb14de26569f7cf7949f318a45547ec055e51c165a2d9662a929b4305b0",
+    "ssd/models/qwen3.py": "ade7322968cd0a9afe9d151537b0e7c0df9fb70fa893140daa4413e45ea2da4f",
+    "ssd/paths.py": "72c52420daaf6d457c60235617efc3f8b1e3ae208a35f3bc45438adc9d7e01ac",
+    "ssd/sampling_params.py": "7f79868c4ca115bb18e017411a6c5545f354aa858aa0b8076aafb756d0785032",
+    "ssd/utils/async_helpers/async_spec_helpers.py": "e53fbb08b660d8a6ead6fb4d67d20ed83687955ade91d5cab9249f0c5d5195d9",
+    "ssd/utils/async_helpers/nccl_pack.py": "efe12bb28ad7286c792129ffc44932bfa136f4bb5669a5a940a8d19e1c7ae3ef",
+    "ssd/utils/async_helpers/tests.py": "6491ced36a2a6f06d8cf411204b1190d2ca0bc700cd0becf79c3f4cd8abcd87e",
+    "ssd/utils/context.py": "235f4290c1ffec71ece1fd68ae7c4154d983995a1fd288c6a52ec3243f8bfaca",
+    "ssd/utils/loader.py": "3d6d68d46a17ab658f0ec47e3e3efa99b210002c57591afab301d360072129a0",
+    "ssd/utils/misc.py": "e56aa9fe2fbe1a193fdc76b7b730b942da2f886fecc75210edefd9d093bd5d1c",
+    "ssd/utils/tree_verify.py": "428a8dfd379a93aa9c90a7723eb5c9bc8b21398c4513a8b85c8b2db0cd7c32f1",
+    "ssd/utils/verify.py": "4b3e27c978e0e644c06700b9c830ac5d30416860c802e9bcf558e18d414a67ce",
+    "bench/run_theorem12.py": "74505573985b6bbfb15d2a4864200988c07da49d20e27c222f4a66ff640ed7f0",
+    "bench/run_rankcdf.py": "2cff0114dd6692e158bd85987d8c840f1a07478ddb5efe14f05161534196471a",
+    "bench/run_architecture.py": "463e17d84df4999f124a3894e7314af3eeb4f53b3ef32e463fa6efba56deef9f"
+  },
+  "cells": [
+    [
+      1,
+      4,
+      6
+    ],
+    [
+      2,
+      3,
+      16
+    ],
+    [
+      4,
+      3,
+      12
+    ],
+    [
+      8,
+      3,
+      8
+    ],
+    [
+      16,
+      3,
+      4
+    ]
+  ],
+  "arms": {
+    "production": {},
+    "fused": {
+      "candidate_scoring": "fused"
+    },
+    "compact": {
+      "candidate_scoring": "compact"
+    }
+  },
+  "split": "profiling",
+  "lower_pressure": false,
+  "primary_batch": null,
+  "glue_reuse": "auto",
+  "hit_value_weights": {},
+  "minimum_gain_pct": null,
+  "interaction_with": null,
+  "interaction_system": null,
+  "snapshots": [
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137",
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+  ],
+  "prompt_hashes": {
+    "warmup": "c3e980bbc514e780782cd1333a978e6f71ddad60062fc874603746a2e36f6caf",
+    "profiling": "98035cc8d0f3e806cc4ba86577ff93de3c904dd39cb49819f2a79df8a6334ef7"
+  },
+  "reps": 1,
+  "reused_production": null,
+  "prompts_per_rep": 16,
+  "output_len": 64,
+  "gpus": "GPU-8a323204-698e-da19-e162-7701e514f801,GPU-876b152d-ecb4-cdb5-cc47-59e3630266b5,GPU-417b800f-693c-86d5-be62-2930ff0ab382,GPU-37e67f20-f356-53e1-01a6-cff650c1be28,GPU-170eb49b-3cae-b361-4d79-55b81db37d85"
+}

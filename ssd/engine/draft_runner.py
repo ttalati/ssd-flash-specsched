@@ -43,6 +43,12 @@ class DraftRunner(ModelRunner):
         self.draft_cfg = self.create_draft_config(cfg)
         self.is_draft = True # this is is_draft, use self.config.draft for the draft model path
         self.prev_num_tokens = None
+        self._hit_value_depth = int(os.environ.get("SSD_HIT_VALUE_DEPTH", "-1"))
+        self._hit_value_start = int(os.environ.get("SSD_HIT_VALUE_START", "1"))
+        self._hit_value_force = os.environ.get("SSD_HIT_VALUE_FORCE") == "1"
+        self._hit_value_round = 0
+        self._hit_value_observed = False
+        self._scored_cache_rounds = 0
         # flash_ssd forces the draft's legacy machinery to eager; remember
         # whether the USER asked for eager — if not, we capture our own graphs.
         self._orig_enforce_eager = cfg.enforce_eager
@@ -246,6 +252,7 @@ class DraftRunner(ModelRunner):
             (0, 3), dtype=torch.int64, device=self.device)
         self.tree_cache_tokens = None
         self.tree_cache_logits = None
+        self.tree_candidate_stats = None
         self.tree_cache_activations = None
         # Mode B (AUDIT D11): per-row path rank. Beam members share their
         # rank-0 sibling's key; the rank orders the W paths of a lookup.
@@ -383,6 +390,23 @@ class DraftRunner(ModelRunner):
             eq = (request_keys.unsqueeze(1) == self.tree_cache_keys.unsqueeze(0))  # [B,T,3]
             match = torch.all(eq, dim=2)  # [B,T]
             cache_hits = match.any(dim=1)  # [B]
+            if (
+                self._hit_value_depth >= 0 and self._bench_measuring
+                and not self._hit_value_observed
+                and self._hit_value_round >= self._hit_value_start
+            ):
+                eligible = (cache_hits & (request_keys[:, 1] == self._hit_value_depth)).nonzero()
+                if eligible.numel() > 0:
+                    selected = int(eligible[0, 0])
+                    seq_id, stop, recovery = request_keys[selected].tolist()
+                    print(f"[hit-value] round={self._hit_value_round} row={selected} "
+                          f"seq={seq_id} stop={stop} recovery={recovery} "
+                          f"tokens={int(num_tokens[selected])} forced={int(self._hit_value_force)}",
+                          flush=True)
+                    self._hit_value_observed = True
+                    if self._hit_value_force:
+                        cache_hits[selected] = False
+                        match[selected].fill_(False)
             ttl_hit += int(cache_hits.sum().item())
             if getattr(self, '_tree2_on', False):
                 # Mode B v2 conversion telemetry: fork-win keys seen vs hit
@@ -644,7 +668,7 @@ class DraftRunner(ModelRunner):
         self.model(fixup_tokens.reshape(-1), pos.reshape(-1))
         reset_context()
 
-    def _service_spec_request(self, measure_overlap=False):
+    def _service_spec_request(self, measure_overlap=False, token_only=False):
         """Receives a speculation request, serves it from cache, and sends results back in a single response."""
         _tree_b = self.config.dynamic_mode == "tree_reject"
         if _tree_b:
@@ -691,6 +715,8 @@ class DraftRunner(ModelRunner):
             # just-received feedback; update_acceptance masks invalid rows
             # (k_acc < 0) internally instead.
             self.spec_sched.update_acceptance(cache_keys[:, 0], cache_keys[:, 1])
+            if self.spec_sched.trace is not None:
+                self.spec_sched.trace.feedback(cache_keys)
             if getattr(self.spec_sched, "_log_rankcdf", None) and (
                 self._bench_measuring or "SSD_BENCH_WARMUP_REQUESTS" not in os.environ
             ):
@@ -738,6 +764,9 @@ class DraftRunner(ModelRunner):
          branch_fdepth) = self.hit_cache_and_respond(
             cache_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations)
         self._sec_end(_tk_hit)
+        trace = getattr(self.spec_sched, "trace", None)
+        if trace is not None:
+            trace.record_transport(cache_keys, out_tokens, cache_hits)
 
         if self.config.verbose:
             print(f"[CACHE RESPONSE]", flush=True)
@@ -784,7 +813,8 @@ class DraftRunner(ModelRunner):
         else:
             fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
-            dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
+            if not token_only:
+                dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
 
         overlap = (self._sec_begin('overlap')
                    if measure_overlap and B == self.config.max_num_seqs else None)
@@ -805,6 +835,7 @@ class DraftRunner(ModelRunner):
             # before _build_tree_batch runs, so these refs carry the round.
             "hit_row_idx": hit_row_idx,
             "returned_logits": out_logits,
+            "cached_candidate_stats": self.tree_candidate_stats,
         }
 
         return glue_decode_input_ids, partial_tree_decode_args, overlap
@@ -1076,6 +1107,7 @@ class DraftRunner(ModelRunner):
                and _d2_rows is not None
                and all(cache_hits_list))
         glue_prenorm = None
+        candidate_stats = None
         if _d2:
             _tk_glue = self._sec_begin('glue_d2')
             m = _d2_rows
@@ -1106,6 +1138,16 @@ class DraftRunner(ModelRunner):
             glue_decode_logits = torch.cat(
                 [partial_tree_decode_args["returned_logits"],
                  last_logits.unsqueeze(1)], dim=1)
+            cached_stats = partial_tree_decode_args["cached_candidate_stats"]
+            if cached_stats is not None:
+                if self._bench_measuring:
+                    self._scored_cache_rounds += 1
+                fresh_stats = self.spec_sched.score_candidates(last_logits.unsqueeze(1))
+                candidate_stats = (
+                    *(torch.cat((value[m], fresh), dim=1)
+                      for value, fresh in zip(cached_stats[:3], fresh_stats)),
+                    cached_stats[3][m],
+                )
             self._sec_end(_tk_glue)
         elif self.flash_graphs is not None and not self.config.use_eagle:
             # CUDA-graph replay (glue K/V capture into the buffer is baked in)
@@ -1194,7 +1236,7 @@ class DraftRunner(ModelRunner):
             # passes before. Sync-free: no .item()/.max() on this path.
             counts_b, _bypass, _fork_idx = self.spec_sched.allocate(
                 glue_decode_logits, gd_for_fork, None,
-                partial_tree_decode_args["seq_ids"])
+                partial_tree_decode_args["seq_ids"], candidate_stats=candidate_stats)
             if self.spec_sched.mode == "batch_global":
                 # Ledger #10: ragged rows. Row b holds counts_b[b].sum() tree
                 # rows (bypassed rows hold 0); the BATCH total is exactly
@@ -1724,6 +1766,13 @@ class DraftRunner(ModelRunner):
         self.tree_cache_tokens = tokens
         self.tree_cache_logits = logits
         self.tree_cache_activations = activations
+        if getattr(self.spec_sched, "candidate_scoring", "reference") == "compact":
+            _tk_stats = self._sec_begin("candidate_metadata")
+            self.tree_candidate_stats = (
+                *self.spec_sched.score_candidates(logits),
+                logits.gather(-1, tokens.unsqueeze(-1)).float(),
+            )
+            self._sec_end(_tk_stats)
         if self.config.dynamic_mode == "tree_reject":
             # Mode B keeps every beam path; the rank orders the W rows a
             # lookup returns (0 = spine).
@@ -1812,12 +1861,19 @@ class DraftRunner(ModelRunner):
         warmup_remaining = int(warmup_setting) if warmup_setting is not None else None
         observed_rounds = 0
         self._bench_measuring = False
+        timeline = os.environ.get("SSD_ARCHITECTURE_TIMELINE") == "1"
+        timeline_run = os.environ["SSD_SHM_NAME"] if timeline else None
+        timeline_round = 0
         invalid_counts = torch.zeros((), dtype=torch.bool, device=self.device) if warmup_setting is not None else None
 
         while True:
             # 1) Wait for the next command (may be PREFILL, SPEC_REQUEST, or EXIT)
             _tw = time.perf_counter()
+            if timeline:
+                torch.cuda.nvtx.range_push("draft.receive_command")
             cmd = self.recv_cmd()
+            if timeline:
+                torch.cuda.nvtx.range_pop()
             _idle_dt = time.perf_counter() - _tw
 
             # PREFILL: run the draft prefill and then loop back
@@ -1831,6 +1887,8 @@ class DraftRunner(ModelRunner):
                     if run_seed is not None:
                         torch.cuda.manual_seed(int(run_seed))
                     self._bench_measuring = True
+                    if getattr(self.spec_sched, "trace", None) is not None:
+                        self.spec_sched.trace.enabled = True
                 _pf0 = time.perf_counter()
                 prefills = self.draft_async_prefill()
                 if warmup_remaining is not None and not self._bench_measuring:
@@ -1842,7 +1900,9 @@ class DraftRunner(ModelRunner):
                 continue
 
             # SPECULATE request: serve out-of-cache or random speculations
-            elif cmd == 0:
+            elif cmd in (0, 3):
+                if self._bench_measuring and self._hit_value_depth >= 0:
+                    self._hit_value_round += 1
                 if not hasattr(self, '_sec'):
                     self._sec, self._sec_ev = {}, {}
                 _s = self._sec.setdefault('idle', [0.0, 0])
@@ -1864,10 +1924,16 @@ class DraftRunner(ModelRunner):
                     torch.cuda.synchronize()
                     _d0 = time.perf_counter()
 
+                if timeline:
+                    timeline_round += 1
+                    torch.cuda.nvtx.range_push(f"arch/{timeline_run}/{timeline_round}/service")
                 _tk = self._sec_begin('service')
                 glue_decode_input_ids, partial_tree_decode_args, overlap = self._service_spec_request(
-                    measure_overlap=self._bench_measuring)
+                    measure_overlap=self._bench_measuring, token_only=cmd == 3)
                 self._sec_end(_tk)
+                if timeline:
+                    torch.cuda.nvtx.range_pop()
+                    torch.cuda.nvtx.range_push(f"arch/{timeline_run}/{timeline_round}/cache")
 
                 if _prof or PROFILE_DRAFT:
                     torch.cuda.synchronize()
@@ -1904,6 +1970,8 @@ class DraftRunner(ModelRunner):
                 if overlap is not None:
                     self._sec_end(overlap)
                 self._sec_end(_tk)
+                if timeline:
+                    torch.cuda.nvtx.range_pop()
                 if self._bench_measuring and self.config._current_counts_b is not None:
                     counts = self.config._current_counts_b
                     if self.spec_sched.mode == "batch_global":
@@ -1939,9 +2007,14 @@ class DraftRunner(ModelRunner):
 
             # EXIT: clean up and break out of the loop
             elif cmd == 2:
+                if getattr(self.spec_sched, "trace", None) is not None:
+                    self.spec_sched.trace.save()
                 if getattr(self.spec_sched, "_log_rankcdf", None):
                     self.spec_sched._dump_rankcdf(final=True)
                 if self._bench_measuring:
+                    if getattr(self.spec_sched, "candidate_scoring", "reference") != "reference":
+                        print(f"[metrics] Candidate scoring={self.spec_sched.candidate_scoring} "
+                              f"cached_rounds={self._scored_cache_rounds}", flush=True)
                     if invalid_counts.item():
                         raise RuntimeError("Observed dynamic fan-out outside the configured row budget or cap")
                     overlap_events = self._sec_ev.get('overlap', [])
@@ -1959,6 +2032,9 @@ class DraftRunner(ModelRunner):
                 if getattr(self, '_prefill_times', None):
                     pf = self._prefill_times
                     print(f"[metrics] Draft prefill: n={len(pf)} total={sum(pf)*1000:.1f}ms avg={sum(pf)*1000/len(pf):.1f}ms", flush=True)
+                if timeline:
+                    torch.cuda.synchronize(self.device)
+                    torch.cuda.profiler.stop()
                 self.exit()
                 break
 

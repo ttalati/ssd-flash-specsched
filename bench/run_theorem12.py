@@ -150,7 +150,12 @@ def worker(job_path, result_path):
             "target_verify_median_ms": statistics.median(timings),
             "target_full_batch_rounds": len(timings),
             "target_decode_host_ms": 1000 * statistics.mean(metrics["decode_steps"]),
+            "decode_tokens_per_second": metrics["decode_total_tokens"] / metrics["decode_total_time"],
+            "verified_request_rounds": rounds,
+            "generated_tokens_per_batch_round": len(tokens) * output_len / len(metrics["decode_steps"]),
             "target_wait_for_draft_host_ms": 1000 * statistics.mean(metrics["spec_recv_wait_times"]),
+            "response_bytes": sum(metrics.get("spec_response_bytes", ())),
+            "response_count": len(metrics.get("spec_response_bytes", ())),
             "target_rank0_peak_allocated_bytes": torch.cuda.max_memory_allocated(0),
             "torch_version": torch.__version__, "cuda_version": torch.version.cuda,
         }
@@ -163,10 +168,23 @@ def worker(job_path, result_path):
                           prompt_tokens=sum(map(len, prompts)))
         if job["phase"] == "evaluation":
             result["output_tokens"] = tokens
+        if job.get("hit_value_probe") is not None:
+            result["hit_value_rounds"] = {
+                "prefixes": metrics["hit_value_prefixes"],
+                "outcomes": metrics["hit_value_outcomes"],
+                "decode_steps": metrics["decode_steps"],
+                "receive_wait": metrics["spec_recv_wait_times"],
+                "target_verify": metrics["target_verify_times"],
+            }
         if trace is not None:
             result["greedy_trace"] = trace
     finally:
-        llm.exit(hard=False)
+        try:
+            if os.environ.get("SSD_ARCHITECTURE_TIMELINE") == "1":
+                torch.cuda.synchronize(0)
+                torch.cuda.profiler.stop()
+        finally:
+            llm.exit(hard=False)
     write_json(result_path, result)
 
 
@@ -203,6 +221,29 @@ def execute(stem, job, timeout):
                 "SSD_LOG_RANKCDF", "SSD_RANKCDF_LOG_WIDTH", "SSD_RANKCDF_CALIBRATION",
                 "SSD_CDF_TABLE", "SSD_CDF_BLEND"):
         env.pop(key, None)
+    env.pop("SSD_GREEDY_TOKEN_ONLY", None)
+    env.pop("SSD_ALLOC_DEPTH_BOOST", None)
+    env.pop("SSD_ALLOC_HIT_WEIGHTS", None)
+    env.pop("SSD_ARCHITECTURE_TRACE", None)
+    env.pop("SSD_CANDIDATE_SCORING", None)
+    if scoring := job.get("candidate_scoring"):
+        env["SSD_CANDIDATE_SCORING"] = scoring
+    if "glue_reuse" in job:
+        env["SSD_D2"] = "1" if job["glue_reuse"] else "0"
+    if trace_path := job.get("architecture_trace"):
+        env["SSD_ARCHITECTURE_TRACE"] = trace_path
+    for key in ("SSD_HIT_VALUE_DEPTH", "SSD_HIT_VALUE_START", "SSD_HIT_VALUE_FORCE"):
+        env.pop(key, None)
+    if (probe := job.get("hit_value_probe")) is not None:
+        env["SSD_HIT_VALUE_DEPTH"] = str(probe["depth"])
+        env["SSD_HIT_VALUE_START"] = str(probe["start"])
+        env["SSD_HIT_VALUE_FORCE"] = str(int(probe["force"]))
+    if job.get("token_only"):
+        env["SSD_GREEDY_TOKEN_ONLY"] = "1"
+    if weight := job.get("depth_boost"):
+        env["SSD_ALLOC_DEPTH_BOOST"] = str(weight)
+    if weights := job.get("hit_weights"):
+        env["SSD_ALLOC_HIT_WEIGHTS"] = json.dumps(weights)
     if rankcdf := job.get("rankcdf"):
         if "counts" in rankcdf:
             env["SSD_LOG_RANKCDF"] = rankcdf["counts"]
@@ -231,6 +272,12 @@ def execute(stem, job, timeout):
                 pass
         raise RuntimeError(f"Benchmark failed ({code}); see {log_path}")
     result = json.loads(result_path.read_text())
+    if scoring := job.get("candidate_scoring"):
+        line = re.search(r"Candidate scoring=(\S+) cached_rounds=(\d+)", log_path.read_text(errors="replace"))
+        if line is None or line[1] != scoring:
+            raise RuntimeError(f"Could not verify candidate scoring mode in {log_path}")
+        result["cached_scoring_rounds"] = int(line[2])
+        write_json(result_path, result)
     if "rankcdf" in job:
         log = log_path.read_text(errors="replace")
         expected = f"MQ_LEN={sum(job['fan_out'])}, f_max={job['f_max']}"

@@ -1,3 +1,4 @@
+from itertools import count
 import os
 import torch
 from time import perf_counter
@@ -8,6 +9,9 @@ from ssd.engine.model_runner import ModelRunner
 from ssd.utils.verify import verify
 from ssd.utils.tree_verify import multi_candidate_accept
 from ssd.engine.helpers.speculate_types import SpeculateResult, VerifyResult, VerifierBase
+
+
+_timeline_rounds = count(1)
 
 
 class Verifier(VerifierBase):
@@ -30,6 +34,8 @@ class Verifier(VerifierBase):
         self.tokenizer = tokenizer
         self.metrics = metrics
         self.record_cache_transitions = os.environ.get("SSD_RECORD_CACHE_TRANSITIONS") == "1"
+        self._timeline = os.environ.get("SSD_ARCHITECTURE_TIMELINE") == "1"
+        self._hit_value_probe = "SSD_HIT_VALUE_DEPTH" in os.environ
         self.record_cuda_timing = "SSD_BENCH_WARMUP_REQUESTS" in os.environ
         self.greedy_trace = None
 
@@ -260,7 +266,12 @@ class Verifier(VerifierBase):
             verify_end = torch.cuda.Event(enable_timing=True)
             verify_start.record()
         _tv0 = perf_counter()
+        if self._timeline:
+            run = os.environ["SSD_SHM_NAME"]
+            torch.cuda.nvtx.range_push(f"arch/{run}/{next(_timeline_rounds)}/verify")
         result = self.target_model_runner.call("run", seqs, False, False, True)
+        if self._timeline:
+            torch.cuda.nvtx.range_pop()
         # Target-side section split (mirrors the draft's _sec discipline):
         # forward-call wall vs the verify python after it. The fwd time is the
         # CPU wall of the call (enqueue + any syncs inside), which is what
@@ -351,6 +362,10 @@ class Verifier(VerifierBase):
                     self.metrics["accepted_suffix_lens_on_hit"].append(suffix_len)
                 else:
                     self.metrics["accepted_suffix_lens_on_miss"].append(suffix_len)
+            if self._hit_value_probe:
+                self.metrics.setdefault("hit_value_outcomes", []).append(
+                    [[bool(hit), len(suffix)] for hit, suffix in zip(_ch_cpu.tolist(), new_suffixes)]
+                )
             if self.record_cache_transitions:
                 observations = self.metrics.setdefault("cache_transitions", [])
                 for seq, hit, suffix in zip(seqs, _ch_cpu.tolist(), new_suffixes):

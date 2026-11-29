@@ -1,3 +1,7 @@
+import hashlib
+from itertools import count
+import os
+
 import torch
 import torch.distributed as dist
 from transformers import AutoTokenizer
@@ -8,6 +12,9 @@ from ssd.engine.sequence import Sequence
 from ssd.utils.misc import decode_tokens
 from ssd.utils.async_helpers.nccl_pack import send_int64
 from ssd.utils.async_helpers.async_spec_helpers import ngram_lookup_fill
+
+
+_timeline_rounds = count(1)
 
 
 class SpeculatorAsync(SpeculatorBase):
@@ -30,6 +37,7 @@ class SpeculatorAsync(SpeculatorBase):
         tree_w: int | None = None,
         ngram_fallback: bool = False,
         tree2: bool = False,
+        allow_token_only: bool = True,
     ):
         super().__init__(lookahead, device)
         self.async_fan_out = async_fan_out
@@ -53,6 +61,11 @@ class SpeculatorAsync(SpeculatorBase):
         self.verbose = verbose
         self.metrics = metrics
         self.K = lookahead
+        self._timeline = os.environ.get("SSD_ARCHITECTURE_TIMELINE") == "1"
+        self._hit_value_probe = "SSD_HIT_VALUE_DEPTH" in os.environ
+        self._token_only_response = (
+            allow_token_only and os.environ.get("SSD_GREEDY_TOKEN_ONLY") == "1"
+        )
 
         # Pre-allocate handshake send/recv buffers (reused every step)
         self._alloc_handshake_bufs(1)
@@ -216,9 +229,22 @@ class SpeculatorAsync(SpeculatorBase):
         B = len(seqs)
         if B != self._hs_B:
             self._alloc_handshake_bufs(B)
+        token_only = (
+            self._token_only_response and self.tree_w is None
+            and not eagle and not self.ngram_fallback
+            and all(seq.temperature == 0 and seq.draft_temperature in (None, 0)
+                    for seq in seqs)
+        )
+        if self._token_only_response:
+            self._cmd.fill_(3 if token_only else 0)
 
         # Fill send buffers in-place (avoids torch.tensor from Python lists)
         fixup_any = 0
+        if self._hit_value_probe and self.metrics is not None:
+            self.metrics.setdefault("hit_value_prefixes", []).append([
+                [seq.seq_id, hashlib.sha256(str(seq.token_ids).encode()).hexdigest()]
+                for seq in seqs
+            ])
         for i, seq in enumerate(seqs):
             self._cache_keys[i, 0] = seq.seq_id
             if self.tree_w is not None and seq.fork_fixup_tokens:
@@ -257,6 +283,9 @@ class SpeculatorAsync(SpeculatorBase):
         # Timed: an NCCL send completes only once the draft posts its matching
         # recv, so draft-loop CPU latency surfaces HERE, not in the recv wait.
         import time as _time
+        if self._timeline:
+            run = os.environ["SSD_SHM_NAME"]
+            torch.cuda.nvtx.range_push(f"arch/{run}/{next(_timeline_rounds)}/request/B{B}")
         _s0 = _time.perf_counter()
         dist.send(self._cmd, dst=self.draft_runner_rank, group=self.async_pg)
         dist.send(self._meta, dst=self.draft_runner_rank, group=self.async_pg)
@@ -321,9 +350,18 @@ class SpeculatorAsync(SpeculatorBase):
             _bt_end = 2 * B + B * K + B * (W - 1) * K
             branch_tokens = self._fused_response[2 * B + B * K:_bt_end].view(B, W - 1, K)
             branch_fdepth = self._fused_response[_bt_end:].view(B, W - 1)
-        dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
+        logits_q = None
+        if not token_only:
+            dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
+            logits_q = self._logits_q
         if self.metrics is not None:
+            response_bytes = self._fused_response.numel() * self._fused_response.element_size()
+            if logits_q is not None:
+                response_bytes += logits_q.numel() * logits_q.element_size()
+            self.metrics.setdefault("spec_response_bytes", []).append(response_bytes)
             self.metrics.setdefault('spec_recv_wait_times', []).append(
                 _time.perf_counter() - _w0)
 
-        return speculations, self._logits_q, cache_hits, branch_counts, branch_tokens, branch_fdepth
+        if self._timeline:
+            torch.cuda.nvtx.range_pop()
+        return speculations, logits_q, cache_hits, branch_counts, branch_tokens, branch_fdepth
