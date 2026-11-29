@@ -21,6 +21,7 @@
 # Knobs (env): REPO, VENV, GPUS14, GPUS32, DRAFTS, REPS, BACKUP, F, BUDGETS, BATCHES, SSD_MASTER_PORT.
 #   REPO=~/ssd-sara VENV=/tmp/specsched-env scripts/draft_size.sh smoke
 #   REPS=3 scripts/draft_size.sh b8    # three repetitions per cell
+#   WAIT=1 scripts/draft_size.sh probe # if the GPUs are busy, wait for them instead of stopping
 # Finished cells are skipped on re-run, so the script is safe to restart.
 #
 # Unlike the older runbooks this script never kills other people's jobs: if
@@ -97,9 +98,21 @@ run() { # run <tag> <timeout_s> <gpu ids> <bench.py args...>
     echo "=== $tag already done, skipping ==="; return 0
   fi
   if gpus_busy "$gpus"; then
-    echo "GPUs $gpus are in use by another process — not starting $tag."
-    echo "Check nvidia-smi / ~/GPU_CLAIMS.md, or pick other GPUs via GPUS14= / GPUS32=."
-    exit 3
+    if [ "${WAIT:-0}" = 1 ]; then
+      # WAIT=1: queue politely. Poll once a minute; start only after the GPUs
+      # have been empty on two checks 30 s apart (skips gaps between someone
+      # else's back-to-back runs). Never touches other people's processes.
+      echo "$(date +%H:%M:%S) GPUs $gpus busy — waiting to start $tag (WAIT=1)"
+      while :; do
+        if ! gpus_busy "$gpus"; then sleep 30; gpus_busy "$gpus" || break; fi
+        sleep 60
+      done
+      echo "$(date +%H:%M:%S) GPUs $gpus free — starting $tag"
+    else
+      echo "GPUs $gpus are in use by another process — not starting $tag."
+      echo "Check nvidia-smi, pick other GPUs via GPUS14= / GPUS32=, or queue with WAIT=1."
+      exit 3
+    fi
   fi
   echo "$(date +%s) $tag START" >> "$ST"
   echo "=== $tag START $(date +%H:%M:%S) ==="
@@ -225,7 +238,7 @@ case "$STAGE" in
     done
     ;;
   *)
-    sed -n '2,28p' "$0"; exit 1 ;;
+    sed -n '2,29p' "$0"; exit 1 ;;
 esac
 
 echo "$(date +%s) $STAGE ALLDONE failed=$FAILED" >> "$ST"
