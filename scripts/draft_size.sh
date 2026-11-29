@@ -99,15 +99,17 @@ run() { # run <tag> <timeout_s> <gpu ids> <bench.py args...>
   fi
   if gpus_busy "$gpus"; then
     if [ "${WAIT:-0}" = 1 ]; then
-      # WAIT=1: queue politely. Poll once a minute; start only after the GPUs
-      # have been empty on two checks 30 s apart (skips gaps between someone
-      # else's back-to-back runs). Never touches other people's processes.
+      # WAIT=1: queue politely. Start only after the GPUs have stayed empty
+      # for WAIT_FREE_SECS (default 5 min, checked every 30 s), so we do not
+      # jump into the gap between someone else's back-to-back runs. Never
+      # touches other people's processes.
+      local need=$(( ${WAIT_FREE_SECS:-300} / 30 )) ok=0
       echo "$(date +%H:%M:%S) GPUs $gpus busy — waiting to start $tag (WAIT=1)"
-      while :; do
-        if ! gpus_busy "$gpus"; then sleep 30; gpus_busy "$gpus" || break; fi
-        sleep 60
+      while [ "$ok" -lt "$need" ]; do
+        sleep 30
+        if gpus_busy "$gpus"; then ok=0; else ok=$((ok + 1)); fi
       done
-      echo "$(date +%H:%M:%S) GPUs $gpus free — starting $tag"
+      echo "$(date +%H:%M:%S) GPUs $gpus free for ${WAIT_FREE_SECS:-300}s — starting $tag"
     else
       echo "GPUs $gpus are in use by another process — not starting $tag."
       echo "Check nvidia-smi, pick other GPUs via GPUS14= / GPUS32=, or queue with WAIT=1."
@@ -211,10 +213,13 @@ case "$STAGE" in
     # is the draft round shorter than one verify pass? Kernels always fit,
     # so only the vanilla path decides which budgets are "in regime".
     need_model "Qwen3-32B"
-    for d in ${PROBE_DRAFTS:-1.7}; do
+    PROBE_DRAFTS=${PROBE_DRAFTS:-1.7}
+    BATCHES=${BATCHES:-1 8}
+    BUDGETS=${BUDGETS:-4:3 3:3 4:2 3:2 2:3 2:2}
+    for d in $PROBE_DRAFTS; do
       need_model "Qwen3-${d}B"
-      for b in ${BATCHES:-"1 8"}; do
-        for kf in ${BUDGETS:-"4:3 3:3 4:2 3:2 2:3 2:2"}; do
+      for b in $BATCHES; do
+        for kf in $BUDGETS; do
           K_=${kf%:*}; F_=${kf#*:}
           run "probe_b${b}_k${K_}f${F_}_van_$(dtag "$d")" 1500 "$GPUS32" \
             --size 32 --gpus 5 --b "$b" --all --numseqs 16 --output_len 128 \
@@ -229,8 +234,10 @@ case "$STAGE" in
     # Smaller speculation budgets, so the draft round fits inside the verify
     # window even with the larger draft (the regime the SSD paper's theory
     # assumes). BUDGETS is a list of K:F pairs; BATCHES a list of batch sizes.
-    for b in ${BATCHES:-"8 1"}; do
-      for kf in ${BUDGETS:-"3:3 4:2 3:2"}; do
+    BATCHES=${BATCHES:-8 1}
+    BUDGETS=${BUDGETS:-3:3 4:2 3:2}
+    for b in $BATCHES; do
+      for kf in $BUDGETS; do
         K_=${kf%:*}; F=${kf#*:}
         if [ "$b" = 1 ]; then grid 32 "$GPUS32" 5 1 "$K_" 7200 van flash
         else grid 32 "$GPUS32" 5 "$b" "$K_" 3600 van flash full; fi
