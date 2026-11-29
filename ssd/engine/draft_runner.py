@@ -85,6 +85,8 @@ class DraftRunner(ModelRunner):
                 )
                 print(f'[SpecSched++] {_dyn} allocator on, MQ_LEN={self.config.MQ_LEN}, '
                       f'f_max={self.spec_sched.f_max}', flush=True)
+                if self.spec_sched.cdf_table is not None:
+                    print(f'[SpecSched++] rank-CDF blend={self.spec_sched.cdf_blend}', flush=True)
 
             # Mode B v2 (#24): second tree rooted on the top beam path, decoded
             # in the draft's idle window; fork-win requests (k = 1000 + m) hit
@@ -689,7 +691,9 @@ class DraftRunner(ModelRunner):
             # just-received feedback; update_acceptance masks invalid rows
             # (k_acc < 0) internally instead.
             self.spec_sched.update_acceptance(cache_keys[:, 0], cache_keys[:, 1])
-            if getattr(self.spec_sched, "_log_rankcdf", None):
+            if getattr(self.spec_sched, "_log_rankcdf", None) and (
+                self._bench_measuring or "SSD_BENCH_WARMUP_REQUESTS" not in os.environ
+            ):
                 # Rank-CDF fit pass (#26): keys are (seq, k*, t*) triples.
                 self.spec_sched.log_rank_outcome(
                     cache_keys[:, 0], cache_keys[:, 1], cache_keys[:, 2]
@@ -1935,6 +1939,8 @@ class DraftRunner(ModelRunner):
 
             # EXIT: clean up and break out of the loop
             elif cmd == 2:
+                if getattr(self.spec_sched, "_log_rankcdf", None):
+                    self.spec_sched._dump_rankcdf(final=True)
                 if self._bench_measuring:
                     if invalid_counts.item():
                         raise RuntimeError("Observed dynamic fan-out outside the configured row budget or cap")
