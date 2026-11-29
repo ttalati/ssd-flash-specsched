@@ -27,11 +27,16 @@ setup.
    sizes failed the correctness gate.
    [Blend sweep protocol](EXPERIMENT_RANKCDF_BLEND.md) ·
    [Results](RESULTS_RANKCDF_BLEND.md)
-4. **SpecSched++ architecture improvements.** Test a token-only greedy
-   response, fused candidate scoring and compact cache reuse, higher-`k`
-   branch weights, and draft stream scheduling. Start at matched branch
-   budgets and measure which changes shorten rounds or advance more tokens.
-   [Architecture experiment protocol](EXPERIMENT_SPECSCHED_ARCHITECTURE.md)
+4. **SpecSched++ architecture improvements (pilot results recorded).** The
+   token-only response and stopping-depth boosts (`lambda` = 0.25, 0.50, 1.0)
+   were screened across five batch sizes. The depth boosts produced small,
+   mixed throughput changes. The fused-scoring and compact-cache pilot passed
+   the greedy gate but showed no consistent throughput gain: fused scoring
+   ranged from -0.90% to +0.11%, and compact reuse from -0.87% to -0.23%.
+   Downstream hit-value weighting, timeline analysis, and held-out comparisons
+   remain pending.
+   [Architecture experiment protocol](EXPERIMENT_SPECSCHED_ARCHITECTURE.md) ·
+   [Results](RESULTS_SPECSCHED_ARCHITECTURE.md)
 5. **Batch-global auction scaling factor.** Test whether unfloored weighting
    can outperform the shipped per-request floor at a fixed batch budget.
    Compare 5%, 10%, and 20% least-count boosts, share-aware weighting, and
