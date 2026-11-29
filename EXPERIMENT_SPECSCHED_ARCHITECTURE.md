@@ -113,8 +113,9 @@ padding, and position-K work in the comparison.
 **Hypothesis.** The current gain `P(stop=k) * g(k,m)` values immediate cache
 coverage. A hit can be worth different amounts of time or next-round
 progress under fast and JIT backup. Higher k already means more tokens were
-accepted in the round now being verified. Adding a branch at k changes the cache prepared for the next round. The
-verifier independently decides the acceptance outcome of the current proposal.
+accepted in the round now being verified. Adding a branch at k changes
+the cache prepared for the next round. The verifier independently decides
+the acceptance outcome of the current proposal.
 
 Compare the production gain with these fixed-budget rules:
 
@@ -166,8 +167,9 @@ available from reinvesting verified time savings into better proposals.
 ## Shared evaluation
 
 1. **Profile the baseline first.** Use the optimized TP=4 Qwen3-32B verifier
-   and Qwen3-0.6B draft with the current Flash-SSD path. Start with B=1/K=4/6
-   rows (JIT), B=8/K=3/8 rows (fast), and B=16/K=3/4 rows (fast), from the
+   and Qwen3-0.6B draft with the current Flash-SSD path. Use B=1/K=4/6 rows
+   (JIT) and the fast-backup cells B=2/K=3/16 rows, B=4/K=3/12 rows,
+   B=8/K=3/8 rows, and B=16/K=3/4 rows, from the
    [optimized-engine sweep](https://github.com/ttalati/ssd-flash-specsched/blob/main/budget_test.md).
    Confirm the baseline timing on the exact runtime and add one
    lower-pressure budget or shallower K on tuning data to test whether
