@@ -5,6 +5,7 @@ import torch.distributed as dist
 import dataclasses
 from statistics import median
 
+from ssd.engine.helpers.speculate_types import TOKEN_ONLY_SPEC_REQUEST
 from ssd.engine.model_runner import ModelRunner
 from ssd.config import Config
 from ssd.utils.context import set_context, reset_context
@@ -644,7 +645,7 @@ class DraftRunner(ModelRunner):
         self.model(fixup_tokens.reshape(-1), pos.reshape(-1))
         reset_context()
 
-    def _service_spec_request(self, measure_overlap=False):
+    def _service_spec_request(self, measure_overlap=False, token_only=False):
         """Receives a speculation request, serves it from cache, and sends results back in a single response."""
         _tree_b = self.config.dynamic_mode == "tree_reject"
         if _tree_b:
@@ -784,7 +785,8 @@ class DraftRunner(ModelRunner):
         else:
             fused_response = torch.cat([cache_hits.reshape(-1), out_tokens.reshape(-1).to(torch.int64)])
             dist.send(fused_response, dst=0, group=self.async_pg)
-            dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
+            if not token_only:
+                dist.send(out_logits[:, :K, :].contiguous(), dst=0, group=self.async_pg)
 
         overlap = (self._sec_begin('overlap')
                    if measure_overlap and B == self.config.max_num_seqs else None)
@@ -1842,7 +1844,7 @@ class DraftRunner(ModelRunner):
                 continue
 
             # SPECULATE request: serve out-of-cache or random speculations
-            elif cmd == 0:
+            elif cmd in (0, TOKEN_ONLY_SPEC_REQUEST):
                 if not hasattr(self, '_sec'):
                     self._sec, self._sec_ev = {}, {}
                 _s = self._sec.setdefault('idle', [0.0, 0])
@@ -1866,7 +1868,7 @@ class DraftRunner(ModelRunner):
 
                 _tk = self._sec_begin('service')
                 glue_decode_input_ids, partial_tree_decode_args, overlap = self._service_spec_request(
-                    measure_overlap=self._bench_measuring)
+                    measure_overlap=self._bench_measuring, token_only=cmd == TOKEN_ONLY_SPEC_REQUEST)
                 self._sec_end(_tk)
 
                 if _prof or PROFILE_DRAFT:

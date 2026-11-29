@@ -4,10 +4,14 @@ from ssd.engine.sequence import Sequence
 from abc import ABC, abstractmethod
 
 
+# Async draft request with the standard token reply and no logits payload.
+TOKEN_ONLY_SPEC_REQUEST = 3
+
+
 @dataclass
 class SpeculateResult:
     speculations: torch.Tensor
-    logits_q: torch.Tensor
+    logits_q: torch.Tensor | None
     cache_hits: torch.Tensor | None = None
     # Mode B (AUDIT D11): W-1 beam paths per request. branch_tokens
     # [B, W-1, K] device; branch_counts [B] device (valid paths, 0 on miss /

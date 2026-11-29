@@ -53,6 +53,25 @@ recovery tokens, and final outputs. Exercise first-round misses, mixed hits
 and misses, JIT backup, and shrinking batches. Also exercise fallback to the
 unchanged protocol for a nonzero target or draft temperature.
 
+### Token-only pilot result
+
+The pilot used one paired block of 16 prompts and 64 generated tokens per
+prompt at each batch size. Both arms used the optimized engine with Flash-SSD.
+All five pairs produced identical greedy outputs and cache hit rates.
+
+| Batch size | Throughput change | Verifier response wait, full → token-only (ms) |
+| ---: | ---: | ---: |
+| 1 | +0.29% | 0.210 → 0.121 |
+| 2 | +0.40% | 0.213 → 0.121 |
+| 4 | +0.77% | 0.203 → 0.118 |
+| 8 | +0.28% | 0.194 → 0.120 |
+| 16 | +1.58% | 0.215 → 0.120 |
+
+Token-only transport is the default for eligible all-greedy async batches.
+Set `SSD_GREEDY_TOKEN_ONLY=0` to select the full-logits response for a paired
+comparison. Sampled or mixed-temperature batches use the full response.
+These performance figures are from the pilot. Held-out confirmation is pending.
+
 ## B. Fuse candidate scoring and test compact cache reuse
 
 **Hypothesis.** The useful reuse unit is the top candidate list plus the

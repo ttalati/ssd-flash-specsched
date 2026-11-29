@@ -325,6 +325,8 @@ class LLMEngine:
                     tree_w=(config.tree_w if config.dynamic_mode == "tree_reject" else None),
                     ngram_fallback=(config.ngram_fallback and not config.jit_speculate),
                     tree2=(config.tree2_k > 0 and config.dynamic_mode == "tree_reject"),
+                    allow_token_only=(not config.use_eagle and config.sampler_x is None
+                                      and not config.ngram_fallback),
                 )
             else:
                 speculator = SpeculatorSync(

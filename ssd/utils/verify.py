@@ -4,7 +4,7 @@ from ssd.config import Config
 
 def verify(
     logits_p: torch.Tensor,
-    logits_q: torch.Tensor,
+    logits_q: torch.Tensor | None,
     speculations: torch.Tensor,
     temperatures_target,
     temperatures_draft,
@@ -107,6 +107,8 @@ def verify(
 
     # Ratio acceptance path (only for ratio_rows)
     if do_any_ratio:
+        if logits_q is None:
+            raise ValueError("Ratio verification requires draft logits")
         probs_q = torch.zeros(B, K, V, device=device, dtype=torch.float32)
         nz_q = (temps_q > 0)
         if nz_q.any():

@@ -1,8 +1,12 @@
+import os
+
 import torch
 import torch.distributed as dist
 from transformers import AutoTokenizer
 
-from ssd.engine.helpers.speculate_types import SpeculateResult, VerifyResult, SpeculatorBase
+from ssd.engine.helpers.speculate_types import (
+    TOKEN_ONLY_SPEC_REQUEST, SpeculateResult, VerifyResult, SpeculatorBase,
+)
 from ssd.engine.helpers.runner_helpers import prepare_prefill_payload
 from ssd.engine.sequence import Sequence
 from ssd.utils.misc import decode_tokens
@@ -30,6 +34,7 @@ class SpeculatorAsync(SpeculatorBase):
         tree_w: int | None = None,
         ngram_fallback: bool = False,
         tree2: bool = False,
+        allow_token_only: bool = True,
     ):
         super().__init__(lookahead, device)
         self.async_fan_out = async_fan_out
@@ -53,6 +58,9 @@ class SpeculatorAsync(SpeculatorBase):
         self.verbose = verbose
         self.metrics = metrics
         self.K = lookahead
+        self._token_only_response = (
+            allow_token_only and os.environ.get("SSD_GREEDY_TOKEN_ONLY", "1") == "1"
+        )
 
         # Pre-allocate handshake send/recv buffers (reused every step)
         self._alloc_handshake_bufs(1)
@@ -216,6 +224,15 @@ class SpeculatorAsync(SpeculatorBase):
         B = len(seqs)
         if B != self._hs_B:
             self._alloc_handshake_bufs(B)
+        # Mixed-temperature batches use one full response for all requests.
+        token_only = (
+            self._token_only_response and self.tree_w is None
+            and not eagle and not self.ngram_fallback
+            and all(seq.temperature == 0 and seq.draft_temperature in (None, 0)
+                    for seq in seqs)
+        )
+        if self._token_only_response:
+            self._cmd.fill_(TOKEN_ONLY_SPEC_REQUEST if token_only else 0)
 
         # Fill send buffers in-place (avoids torch.tensor from Python lists)
         fixup_any = 0
@@ -321,9 +338,12 @@ class SpeculatorAsync(SpeculatorBase):
             _bt_end = 2 * B + B * K + B * (W - 1) * K
             branch_tokens = self._fused_response[2 * B + B * K:_bt_end].view(B, W - 1, K)
             branch_fdepth = self._fused_response[_bt_end:].view(B, W - 1)
-        dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
+        logits_q = None
+        if not token_only:
+            dist.recv(self._logits_q, src=self.draft_runner_rank, group=self.async_pg)
+            logits_q = self._logits_q
         if self.metrics is not None:
             self.metrics.setdefault('spec_recv_wait_times', []).append(
                 _time.perf_counter() - _w0)
 
-        return speculations, self._logits_q, cache_hits, branch_counts, branch_tokens, branch_fdepth
+        return speculations, logits_q, cache_hits, branch_counts, branch_tokens, branch_fdepth
