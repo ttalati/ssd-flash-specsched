@@ -777,19 +777,31 @@ mask legality rules become index comparisons inside the fused stage-2+3
 kernel where the staircase is the loop bound \emph{column $\le$ parent's
 fork position}, and scratch is \emph{own contiguous slots only}, so
 cells the mask would zero are never computed rather than
-computed-and-discarded. Two implementation details complete the picture. The scratch is
-\emph{branch-major and preallocated}: every branch row owns a contiguous
-strip of $K$ slots, sized once (a round drafts at most $K$ tokens per
-branch, known in advance), and step $t$ writes each branch's new KV
-into column $t$ of its own strip in place. Therefore we made sure that nothing is ever reallocated
-or moved and only the scalar bound $t$ advances so mask legality is an
-address,
-and the fixed addresses are what keep the kernels CUDA-graph-capturable.
-The baseline's flat shared scratch, by contrast, grows every step, so
-its mask must be rebuilt at a new size every step. Also we run this kernel  one program per (branch row, query
-head), and its four independent loads (glue and scratch K/V) are issued
-up front so their ${\sim}200$-cycle L2 latencies overlap instead of
-serializing as an extra optimization.
+computed-and-discarded. Two implementation details complete the picture, and both concern where
+the KV for these regions lives. The prefix is paged because its length
+is unbounded and differs per request. Glue and scratch are the
+opposite, their sizes are fixed by our own knobs, so they live in plain
+dense buffers allocated once at graph capture and addressed by
+arithmetic. The glue buffer holds one strip of $K{+}1$ token KVs per
+request (shape $[B,\,K{+}1,\,H_{kv},\,d]$). That single copy is shared
+by all $R$ branch rows of the request, the chain's KV is created once
+per round, and the staircase bound decides how far into the shared
+strip each row may look. The scratch buffer is private rather than
+shared, since a branch's drafted tokens after the fork belong to it
+alone. It is \emph{branch-major}, shape $[B R,\,K,\,H_{kv},\,d]$:
+every branch row owns a contiguous strip of $K$ slots (a round drafts
+at most $K$ tokens per branch, known in advance), and step $t$ writes
+each branch's new KV into column $t$ of its own strip in place.
+Nothing is ever reallocated or moved and only the scalar bound $t$
+advances, so mask legality is an address, and the fixed addresses are
+what keep the kernels CUDA-graph-capturable. These two layouts are the
+baseline's mask made physical, the shared strip is its glue staircase
+and the private strips are its per-step diagonals. The baseline's flat
+shared scratch, by contrast, grows every step, so its mask must be
+rebuilt at a new size every step. Finally we run the fused kernel as
+one program per (branch row, query head), and its four independent
+loads (glue and scratch K/V) are issued up front so their
+${\sim}200$-cycle L2 latencies overlap instead of serializing.
 
 
 \subsection{Where the savings come from}
