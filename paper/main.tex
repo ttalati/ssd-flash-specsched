@@ -775,14 +775,30 @@ written to two places at once, a copy is captured into the dense glue
 buffer for this round's branch rows to read, and the same KV is written
 into the paged cache at the chain's true sequence positions. The second
 write is the promotion, this round's glue is next round's frozen prefix
-and stage~1 serves it from the pages with no extra step. Hits and
-misses take the same path. The verifier's response only changes which
-tokens the chain holds, and since a paged slot is just an address, a
-miss overwrites the stale KV of the wrong speculation in place. Scratch
-KV is never promoted anywhere, losing branches are abandoned where they
-sit and the next round reuses their strips, while the winning branch's
-tokens return as the next glue chain and have their KV recomputed
-there. Each of the $K$ tree-decode steps then extends every branch by
+and stage~1 serves it from the pages with no extra step. The timing
+matters. A round begins by ingesting the previous round's verdict,
+builds the new chain from the recovery token it names, runs this glue
+forward, and only then speculates new branches, so promotion always
+happens before the next speculation that depends on it. Hits and
+misses take the same path and write the same amount, exactly $K{+}1$
+tokens per round, because the pages store the draft's own committed
+spine, chosen before the verdict arrives, not the verifier's accepted
+text. The verdict changes which tokens the chain holds and where they
+land. On a hit the recovery token is the bonus and the spine simply
+extends. On a miss the true sequence is shorter than what the draft
+committed, so the new chain's writes are pointed at the positions just
+after the accepted point and the stale speculative KV beyond it is
+overwritten in place. A paged slot is just an address, so this rewind
+costs nothing. The write count per round is therefore constant while
+the net advance of the committed prefix varies, a full hit grows it by
+$K{+}1$ positions and a full miss by only the recovery token. Scratch
+KV is never promoted anywhere. During the round it holds the KV of
+every branch, all $R$ strips, since each branch must attend its own
+earlier tokens to keep drafting, so a round keeps everything
+transiently but commits exactly one chain. Losing branches are
+abandoned where they sit and the next round reuses their strips, while
+the winning branch's tokens return as the next glue chain and have
+their KV recomputed there. Each of the $K$ tree-decode steps then extends every branch by
 one token, and its query sees all three regions: the whole prefix
 (stage~1, reusing the round's plan), the glue chain up to the branch's
 fork point (stage~2), and the branch's own slots so far (stage~3). The
