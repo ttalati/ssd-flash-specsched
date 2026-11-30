@@ -768,8 +768,21 @@ chunk merge above and the partials of the same query row fuse by that
 same rule into the exact full-attention result, so no intermediate
 softmax and no mask tensor are ever materialized. The glue pass at round
 start is still a real forward of the $K{+}1$ chain tokens (their KV must
-be created before branches can attend them). However we have also optimized this by making it one
-query set per request, prefix served mask-free by stage~1. Each of the $K$ tree-decode steps then extends every branch by
+be created before branches can attend them), though an optimized one, a
+single query set per request with the prefix served mask-free by
+stage~1. This forward also answers where the chain's KV ends up. It is
+written to two places at once, a copy is captured into the dense glue
+buffer for this round's branch rows to read, and the same KV is written
+into the paged cache at the chain's true sequence positions. The second
+write is the promotion, this round's glue is next round's frozen prefix
+and stage~1 serves it from the pages with no extra step. Hits and
+misses take the same path. The verifier's response only changes which
+tokens the chain holds, and since a paged slot is just an address, a
+miss overwrites the stale KV of the wrong speculation in place. Scratch
+KV is never promoted anywhere, losing branches are abandoned where they
+sit and the next round reuses their strips, while the winning branch's
+tokens return as the next glue chain and have their KV recomputed
+there. Each of the $K$ tree-decode steps then extends every branch by
 one token, and its query sees all three regions: the whole prefix
 (stage~1, reusing the round's plan), the glue chain up to the branch's
 fork point (stage~2), and the branch's own slots so far (stage~3). The
