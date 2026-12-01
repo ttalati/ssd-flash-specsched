@@ -42,15 +42,26 @@ setup.
    additional timeline traces, and held-out comparisons remain pending.
    [Architecture protocol](EXPERIMENT_SPECSCHED_ARCHITECTURE.md) ·
    [Results](RESULTS_SPECSCHED_ARCHITECTURE.md)
-5. **Batch-global auction scaling factor — planned; not yet run.** The
-   protocol tests priority boosts against the shipped per-request floor at
-   fixed batch budgets. There are no experiment results or speedup claims
-   yet.
-   [Auction protocol](EXPERIMENT_BATCH_GLOBAL_FAIRNESS.md)
-6. **Comparison against baselines — planned.** Compare throughput and
-   speculation-cache hit rate across uniform fan-out, Theorem 12 geometric
-   fan-out, per-request SpecSched++ with Flash-SSD off and on, and
-   global-auction SpecSched++ with Flash-SSD on. Each run uses 512 prompts
-   with 256 output tokens per prompt. Record branch counts by starting
-   outcome `k=0…K` for all three SpecSched++ arms.
-   [Comparison protocol and prior results](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md)
+5. **Batch-global auction scaling factor — partial held-out results recorded
+   2026-12-01; experiment incomplete.** The three-category budget sweep is
+   complete and records separate fitting budgets for no-Flash SpecSched,
+   Flash SpecSched, and the global auction in [`budget_test.md`](budget_test.md).
+   The fairness held-out run has 59/448 planned arm results, all at `B=16`,
+   `K=2`, `mq_len=21` (seven complete block/repetition units and one partial
+   unit). Interim unpaired means favor the floored auction: 1,178 tok/s and
+   94.3% cache hits, versus 958–1,024 tok/s and 61.1–72.4% for the unfloored
+   and boosted arms. Instrumented candidate runs show zero-branch request
+   rounds in roughly 25–45% of rounds. Greedy correctness is not established:
+   some gates failed, some were tie-adjudicated, and resumed runs skipped
+   further gate replays. Treat these as exploratory, not confirmatory results.
+   [Fairness protocol](EXPERIMENT_BATCH_GLOBAL_FAIRNESS.md) ·
+   [Committed interim results](EXPERIMENT_BATCH_GLOBAL_FAIRNESS_RESULTS.md)
+6. **Comparison against baselines — protocol updated; corrected run not yet
+   started.** The runner now uses the budget sweep's per-scheduler settings.
+   An earlier partial batch-1 run used the old shared six-row budget and saved
+   eight arm/repetition results; it did not complete the comparison. Those
+   timings were inconsistent across repetitions and the full evaluation
+   correctness gate was not passed, so they are not confirmatory. The
+   budget-corrected comparison remains to be run.
+   [Comparison protocol and partial results](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md) ·
+   [Budget sweep](budget_test.md)
