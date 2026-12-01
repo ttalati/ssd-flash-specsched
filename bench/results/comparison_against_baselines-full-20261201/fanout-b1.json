@@ -1,0 +1,55 @@
+{
+  "settings": {
+    "specsched_flash": [
+      4,
+      72
+    ],
+    "global_auction_flash": [
+      4,
+      60
+    ],
+    "uniform": [
+      4,
+      6
+    ],
+    "geometric": [
+      4,
+      6
+    ]
+  },
+  "vectors": {
+    "specsched_flash": [
+      15,
+      15,
+      14,
+      14,
+      14
+    ],
+    "global_auction_flash": [
+      12,
+      12,
+      12,
+      12,
+      12
+    ],
+    "uniform": [
+      2,
+      1,
+      1,
+      1,
+      1
+    ],
+    "geometric": [
+      2,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "fit": {
+    "acceptance": 0.1447908647677701,
+    "exponent": 1.7024472886258768,
+    "probe_k": 4
+  }
+}

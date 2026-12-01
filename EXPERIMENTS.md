@@ -56,16 +56,20 @@ setup.
    further gate replays. Treat these as exploratory, not confirmatory results.
    [Fairness protocol](EXPERIMENT_BATCH_GLOBAL_FAIRNESS.md) ·
    [Committed interim results](EXPERIMENT_BATCH_GLOBAL_FAIRNESS_RESULTS.md)
-6. **Comparison against baselines — revised plan; not yet run under the new
-   protocol.** The experiment now compares uniform and geometric fan-out,
+6. **Comparison against baselines — revised protocol completed 2026-12-01.**
+   The experiment compared uniform and geometric fan-out,
    Flash-SSD SpecSched++, and Flash-SSD global auction. It uses 128 held-out
    prompts (32 per dataset), 256 generated tokens per prompt, one timed
    repetition per arm, and the largest `K` that fits all four arms at each
    batch size. Each arm uses its own maximum fitting budget at that common `K`.
    There are no separate correctness-gate runs or replays; exact token
    equivalence is checked from the timed outputs.
-   An earlier partial batch-1 run used a superseded five-arm, 512-prompt,
-   shared-budget plan; it is not part of the revised comparison. No results
-   from the revised plan have been collected.
+   All 20 arm runs completed across batch sizes 1, 2, 4, 8, and 16. Timed
+   outputs matched the uniform outputs exactly at batches 1, 2, and 4. At
+   batches 8 and 16, all three speculative arms had token mismatches; because
+   this protocol skips gate replays, those mismatches remain unadjudicated and
+   their timings are exploratory. An earlier partial batch-1 run used a
+   superseded five-arm, 512-prompt, shared-budget plan and is excluded.
    [Comparison protocol](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md) ·
+   [Results and branch-allocation data](EXPERIMENT_COMPARISON_AGAINST_BASELINES_RESULTS.md) ·
    [Budget sweep](budget_test.md)

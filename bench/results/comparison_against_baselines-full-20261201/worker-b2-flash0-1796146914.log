@@ -1,0 +1,3746 @@
+Draft runner created on rank 4 (async)!
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner about to wrapper.init()] graph_bs_list=[1, 2]
+wrapper backend is auto
+/tmp/specsched-env/lib/python3.11/site-packages/torch/distributed/distributed_c10d.py:1005: UserWarning: Running barrier on global rank 4 which does not belong to the given group.
+  warnings.warn(
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+Starting Qwen3ForCausalLM init, draft=True, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=True, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca
+Loading model files:   0%|          | 0/1 [00:00<?, ?it/s]Loading model files: 100%|██████████| 1/1 [00:00<00:00,  1.64it/s]Loading model files: 100%|██████████| 1/1 [00:00<00:00,  1.63it/s]
+[p2p_allreduce] Enabled 4-CTA 1-barrier P2P NVLink all-reduce (TP=4)
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+`torch_dtype` is deprecated! Use `dtype` instead!
+`torch_dtype` is deprecated! Use `dtype` instead!
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+[model_runner] about to setup and warmup model and cudagraphs, is use_eagle=False
+Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Starting Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+Finishing Qwen3ForCausalLM init, draft=False, speculate=True, spec_k=4
+[load_model] loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+Loading model files:   0%|          | 0/17 [00:00<?, ?it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.45it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.47it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:06,  2.42it/s]Loading model files:   6%|▌         | 1/17 [00:00<00:07,  2.28it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:05,  2.54it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.48it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:05,  2.56it/s]Loading model files:  12%|█▏        | 2/17 [00:00<00:06,  2.36it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.59it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.53it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.58it/s]Loading model files:  18%|█▊        | 3/17 [00:01<00:05,  2.40it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:04,  2.61it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.53it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.58it/s]Loading model files:  24%|██▎       | 4/17 [00:01<00:05,  2.42it/s]Loading model files:  29%|██▉       | 5/17 [00:01<00:04,  2.54it/s]Loading model files:  29%|██▉       | 5/17 [00:01<00:04,  2.54it/s]Loading model files:  29%|██▉       | 5/17 [00:01<00:04,  2.53it/s]Loading model files:  29%|██▉       | 5/17 [00:02<00:04,  2.53it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.50it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.54it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.52it/s]Loading model files:  35%|███▌      | 6/17 [00:02<00:04,  2.49it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.51it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.54it/s]Loading model files:  41%|████      | 7/17 [00:02<00:03,  2.57it/s]Loading model files:  41%|████      | 7/17 [00:02<00:04,  2.48it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.61it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.60it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.61it/s]Loading model files:  47%|████▋     | 8/17 [00:03<00:03,  2.53it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.87it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.88it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.85it/s]Loading model files:  53%|█████▎    | 9/17 [00:03<00:02,  2.78it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.74it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.75it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.78it/s]Loading model files:  59%|█████▉    | 10/17 [00:03<00:02,  2.63it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.80it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.65it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.73it/s]Loading model files:  65%|██████▍   | 11/17 [00:04<00:02,  2.61it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.75it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.64it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.68it/s]Loading model files:  71%|███████   | 12/17 [00:04<00:01,  2.61it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.69it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.61it/s]Loading model files:  76%|███████▋  | 13/17 [00:04<00:01,  2.63it/s]Loading model files:  76%|███████▋  | 13/17 [00:05<00:01,  2.58it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.72it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.59it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.60it/s]Loading model files:  82%|████████▏ | 14/17 [00:05<00:01,  2.54it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.65it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.59it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.59it/s]Loading model files:  88%|████████▊ | 15/17 [00:05<00:00,  2.55it/s]Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.61it/s]Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.58it/s]Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.55it/s]Loading model files:  94%|█████████▍| 16/17 [00:06<00:00,  2.46it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.64it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.61it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.49it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.61it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.51it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.60it/s]
+Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.56it/s]Loading model files: 100%|██████████| 17/17 [00:06<00:00,  2.54it/s]
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca
+inside allocate_kv_cache -- 
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 28, 1072, 256, 8, 128])
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+[load_model] finished loading model from /tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137
+inside allocate_kv_cache -- 
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+allocate_kv_cache(): kv_cache shape = torch.Size([2, 64, 924, 256, 2, 128])
+About to capture FI cudagraphs for bs=[1, 2]
+F=2, fan_out_list=[2, 2, 2, 2, 2], fan_out_list_miss=[2, 2, 2, 2, 2], MQ_LEN=10
+DraftRunner set up, starting draft_loop
+F=2, fan_out_list=[2, 2, 2, 2, 2], fan_out_list_miss=[2, 2, 2, 2, 2], MQ_LEN=10
+F=2, fan_out_list=[2, 2, 2, 2, 2], fan_out_list_miss=[2, 2, 2, 2, 2], MQ_LEN=10
+F=2, fan_out_list=[2, 2, 2, 2, 2], fan_out_list_miss=[2, 2, 2, 2, 2], MQ_LEN=10
+F=2, fan_out_list=[2, 2, 2, 2, 2], fan_out_list_miss=[2, 2, 2, 2, 2], MQ_LEN=10
+[LLMEngine] finished llm_engine init
+Final Prefill Throughput: 669tok/s
+Final Decode Throughput: 168tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.26
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.32
+[metrics] Avg target time per full step (ms): 50.81
+[metrics] Avg target wait on draft response (ms): 2.23
+[metrics] Avg decode-only step (ms): 25.42 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 2.58
+[metrics] Avg target verify time (ms): 19.14
+[metrics] Avg verify forward (ms): 1.18
+[metrics] Avg verify python (ms): 17.96
+[metrics] Avg Cache Hits: 0.6484
+[metrics] Avg Tokens per step on Cache Hit: 2.96
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.282
+  1: 0.179
+  2: 0.154
+  3: 0.064
+  4: 0.321
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Avg draft step time (ms): 21.84
+[metrics] Draft sections avg ms (n=64): idle cpu=3.34 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | svc_hit cpu=0.96 gpu=0.96 | service cpu=3.54 gpu=3.54 | build cpu=5.93 gpu=5.93 | dstep0 cpu=2.26 gpu=4.78 | dstep1 cpu=2.87 gpu=2.91 | dstep2 cpu=2.89 gpu=2.94 | dstep3 cpu=2.93 gpu=2.99 | decode cpu=12.12 gpu=14.72 | populate cpu=0.12 gpu=0.01
+[metrics] Draft prefill: n=1 total=1510.0ms avg=1510.0ms
+Final Prefill Throughput: 1248tok/s
+Final Decode Throughput: 206tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.69
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.42
+[metrics] Avg target time per full step (ms): 25.54
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.47 over 29 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.22
+[metrics] Avg target verify time (ms): 18.77
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.78
+[metrics] Avg Cache Hits: 0.7759
+[metrics] Avg Tokens per step on Cache Hit: 3.19
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.270
+  1: 0.135
+  2: 0.108
+  3: 0.108
+  4: 0.378
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2311tok/s
+Final Decode Throughput: 184tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.63
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.41
+[metrics] Avg target time per full step (ms): 25.53
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.88 over 32 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.66
+[metrics] Avg target verify time (ms): 18.72
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.7188
+[metrics] Avg Tokens per step on Cache Hit: 3.22
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.194
+  1: 0.194
+  2: 0.194
+  3: 0.028
+  4: 0.389
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1041tok/s
+Final Decode Throughput: 126tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.82
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.20
+[metrics] Avg target time per full step (ms): 23.61
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.15 over 48 steps
+[metrics] Avg schedule time (ms): 0.02
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.01
+[metrics] Avg target verify time (ms): 18.58
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.57
+[metrics] Avg Cache Hits: 0.6667
+[metrics] Avg Tokens per step on Cache Hit: 2.23
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.489
+  1: 0.170
+  2: 0.106
+  3: 0.085
+  4: 0.149
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1081tok/s
+Final Decode Throughput: 143tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.93
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.23
+[metrics] Avg target time per full step (ms): 24.20
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.43 over 42 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.29
+[metrics] Avg target verify time (ms): 18.71
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.6429
+[metrics] Avg Tokens per step on Cache Hit: 2.44
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.326
+  1: 0.326
+  2: 0.116
+  3: 0.047
+  4: 0.186
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 979tok/s
+Final Decode Throughput: 175tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.48
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.37
+[metrics] Avg target time per full step (ms): 24.31
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.01 over 35 steps
+[metrics] Avg schedule time (ms): 0.02
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.04
+[metrics] Avg target verify time (ms): 18.56
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.58
+[metrics] Avg Cache Hits: 0.6857
+[metrics] Avg Tokens per step on Cache Hit: 3.08
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.243
+  1: 0.243
+  2: 0.054
+  3: 0.108
+  4: 0.351
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1173tok/s
+Final Decode Throughput: 206tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.51
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.38
+[metrics] Avg target time per full step (ms): 25.23
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.37 over 29 steps
+[metrics] Avg schedule time (ms): 0.02
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.17
+[metrics] Avg target verify time (ms): 18.74
+[metrics] Avg verify forward (ms): 0.98
+[metrics] Avg verify python (ms): 17.77
+[metrics] Avg Cache Hits: 0.7241
+[metrics] Avg Tokens per step on Cache Hit: 3.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.316
+  1: 0.158
+  2: 0.079
+  3: 0.079
+  4: 0.368
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1280tok/s
+Final Decode Throughput: 144tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.97
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.24
+[metrics] Avg target time per full step (ms): 23.78
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.08 over 42 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.07
+[metrics] Avg target verify time (ms): 18.61
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.62
+[metrics] Avg Cache Hits: 0.6071
+[metrics] Avg Tokens per step on Cache Hit: 2.54
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.390
+  1: 0.171
+  2: 0.146
+  3: 0.098
+  4: 0.195
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 801tok/s
+Final Decode Throughput: 163tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.94
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.24
+[metrics] Avg target time per full step (ms): 24.31
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.27 over 38 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.17
+[metrics] Avg target verify time (ms): 18.62
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.62
+[metrics] Avg Cache Hits: 0.6447
+[metrics] Avg Tokens per step on Cache Hit: 2.49
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.419
+  1: 0.186
+  2: 0.093
+  3: 0.093
+  4: 0.209
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1676tok/s
+Final Decode Throughput: 255tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.83
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.46
+[metrics] Avg target time per full step (ms): 26.42
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.70 over 24 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.34
+[metrics] Avg target verify time (ms): 18.82
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.83
+[metrics] Avg Cache Hits: 0.7083
+[metrics] Avg Tokens per step on Cache Hit: 3.61
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.152
+  1: 0.212
+  2: 0.061
+  3: 0.030
+  4: 0.545
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 468tok/s
+Final Decode Throughput: 171tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.11
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.28
+[metrics] Avg target time per full step (ms): 23.89
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.21 over 36 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.21
+[metrics] Avg target verify time (ms): 18.55
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.56
+[metrics] Avg Cache Hits: 0.6667
+[metrics] Avg Tokens per step on Cache Hit: 2.73
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.350
+  1: 0.200
+  2: 0.100
+  3: 0.075
+  4: 0.275
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1393tok/s
+Final Decode Throughput: 247tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.91
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.48
+[metrics] Avg target time per full step (ms): 26.21
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.56 over 24 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.27
+[metrics] Avg target verify time (ms): 18.80
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8333
+[metrics] Avg Tokens per step on Cache Hit: 3.33
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.278
+  1: 0.083
+  2: 0.111
+  3: 0.083
+  4: 0.444
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 417tok/s
+Final Decode Throughput: 216tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.83
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.46
+[metrics] Avg target time per full step (ms): 24.44
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.11 over 29 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.17
+[metrics] Avg target verify time (ms): 18.52
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.52
+[metrics] Avg Cache Hits: 0.7759
+[metrics] Avg Tokens per step on Cache Hit: 3.39
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.083
+  1: 0.278
+  2: 0.194
+  3: 0.056
+  4: 0.389
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 715tok/s
+Final Decode Throughput: 182tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.24
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.31
+[metrics] Avg target time per full step (ms): 24.25
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.23 over 34 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.64
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.7059
+[metrics] Avg Tokens per step on Cache Hit: 2.74
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.405
+  1: 0.095
+  2: 0.143
+  3: 0.071
+  4: 0.286
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 794tok/s
+Final Decode Throughput: 156tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.11
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.28
+[metrics] Avg target time per full step (ms): 24.19
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.16 over 39 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.54
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.54
+[metrics] Avg Cache Hits: 0.6538
+[metrics] Avg Tokens per step on Cache Hit: 2.70
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.375
+  1: 0.175
+  2: 0.100
+  3: 0.075
+  4: 0.275
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1198tok/s
+Final Decode Throughput: 225tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.73
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.43
+[metrics] Avg target time per full step (ms): 25.70
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.46 over 27 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.25
+[metrics] Avg target verify time (ms): 18.72
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.6667
+[metrics] Avg Tokens per step on Cache Hit: 3.59
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.188
+  1: 0.125
+  2: 0.062
+  3: 0.156
+  4: 0.469
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1015tok/s
+Final Decode Throughput: 224tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.65
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.41
+[metrics] Avg target time per full step (ms): 25.57
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.42 over 27 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.20
+[metrics] Avg target verify time (ms): 18.76
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.77
+[metrics] Avg Cache Hits: 0.6481
+[metrics] Avg Tokens per step on Cache Hit: 3.53
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.219
+  1: 0.094
+  2: 0.125
+  3: 0.062
+  4: 0.500
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1740tok/s
+Final Decode Throughput: 186tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.44
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.36
+[metrics] Avg target time per full step (ms): 24.83
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.37 over 33 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.27
+[metrics] Avg target verify time (ms): 18.67
+[metrics] Avg verify forward (ms): 0.98
+[metrics] Avg verify python (ms): 17.69
+[metrics] Avg Cache Hits: 0.7424
+[metrics] Avg Tokens per step on Cache Hit: 3.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.308
+  1: 0.154
+  2: 0.077
+  3: 0.154
+  4: 0.308
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 576tok/s
+Final Decode Throughput: 169tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.37
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.34
+[metrics] Avg target time per full step (ms): 23.68
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 20.93 over 36 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.09
+[metrics] Avg target verify time (ms): 18.46
+[metrics] Avg verify forward (ms): 0.98
+[metrics] Avg verify python (ms): 17.48
+[metrics] Avg Cache Hits: 0.6944
+[metrics] Avg Tokens per step on Cache Hit: 2.90
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.333
+  1: 0.128
+  2: 0.154
+  3: 0.077
+  4: 0.308
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2185tok/s
+Final Decode Throughput: 246tok/s
+[metrics] Avg Tokens per step (incl recovery): 3.07
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.52
+[metrics] Avg target time per full step (ms): 25.95
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.41 over 25 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.23
+[metrics] Avg target verify time (ms): 18.72
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.7000
+[metrics] Avg Tokens per step on Cache Hit: 3.87
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.161
+  1: 0.032
+  2: 0.129
+  3: 0.129
+  4: 0.548
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 966tok/s
+Final Decode Throughput: 190tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.41
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.35
+[metrics] Avg target time per full step (ms): 24.82
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.27 over 32 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.20
+[metrics] Avg target verify time (ms): 18.62
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.62
+[metrics] Avg Cache Hits: 0.7812
+[metrics] Avg Tokens per step on Cache Hit: 2.85
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.244
+  1: 0.220
+  2: 0.220
+  3: 0.073
+  4: 0.244
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1142tok/s
+Final Decode Throughput: 239tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.79
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.45
+[metrics] Avg target time per full step (ms): 25.89
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.51 over 26 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.22
+[metrics] Avg target verify time (ms): 18.82
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.83
+[metrics] Avg Cache Hits: 0.7692
+[metrics] Avg Tokens per step on Cache Hit: 3.39
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.278
+  1: 0.111
+  2: 0.056
+  3: 0.056
+  4: 0.500
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 623tok/s
+Final Decode Throughput: 202tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.56
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.39
+[metrics] Avg target time per full step (ms): 24.42
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.20 over 31 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.49
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.58
+[metrics] Avg verify forward (ms): 1.02
+[metrics] Avg verify python (ms): 17.55
+[metrics] Avg Cache Hits: 0.7903
+[metrics] Avg Tokens per step on Cache Hit: 3.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.350
+  1: 0.075
+  2: 0.125
+  3: 0.100
+  4: 0.350
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 751tok/s
+Final Decode Throughput: 292tok/s
+[metrics] Avg Tokens per step (incl recovery): 3.36
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.59
+[metrics] Avg target time per full step (ms): 26.69
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.28 over 21 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.15
+[metrics] Avg target verify time (ms): 18.63
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.64
+[metrics] Avg Cache Hits: 0.8571
+[metrics] Avg Tokens per step on Cache Hit: 3.79
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.121
+  1: 0.121
+  2: 0.152
+  3: 0.061
+  4: 0.545
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 998tok/s
+Final Decode Throughput: 199tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.59
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.40
+[metrics] Avg target time per full step (ms): 24.98
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.30 over 31 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.22
+[metrics] Avg target verify time (ms): 18.64
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.7419
+[metrics] Avg Tokens per step on Cache Hit: 3.19
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.162
+  1: 0.270
+  2: 0.108
+  3: 0.135
+  4: 0.324
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 845tok/s
+Final Decode Throughput: 162tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.24
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.31
+[metrics] Avg target time per full step (ms): 24.07
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.03 over 38 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.06
+[metrics] Avg target verify time (ms): 18.56
+[metrics] Avg verify forward (ms): 1.01
+[metrics] Avg verify python (ms): 17.56
+[metrics] Avg Cache Hits: 0.5658
+[metrics] Avg Tokens per step on Cache Hit: 3.12
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.353
+  1: 0.147
+  2: 0.000
+  3: 0.029
+  4: 0.471
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 730tok/s
+Final Decode Throughput: 227tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.73
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.43
+[metrics] Avg target time per full step (ms): 24.92
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.29 over 27 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.15
+[metrics] Avg target verify time (ms): 18.65
+[metrics] Avg verify forward (ms): 1.02
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.7407
+[metrics] Avg Tokens per step on Cache Hit: 3.37
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.257
+  1: 0.086
+  2: 0.114
+  3: 0.114
+  4: 0.429
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1098tok/s
+Final Decode Throughput: 165tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.10
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.27
+[metrics] Avg target time per full step (ms): 24.45
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.26 over 37 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.70
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.70
+[metrics] Avg Cache Hits: 0.6757
+[metrics] Avg Tokens per step on Cache Hit: 2.66
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.366
+  1: 0.171
+  2: 0.146
+  3: 0.073
+  4: 0.244
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 771tok/s
+Final Decode Throughput: 170tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.44
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.36
+[metrics] Avg target time per full step (ms): 23.67
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 20.95 over 37 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.09
+[metrics] Avg target verify time (ms): 18.47
+[metrics] Avg verify forward (ms): 1.00
+[metrics] Avg verify python (ms): 17.48
+[metrics] Avg Cache Hits: 0.7027
+[metrics] Avg Tokens per step on Cache Hit: 3.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.282
+  1: 0.154
+  2: 0.154
+  3: 0.103
+  4: 0.308
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1033tok/s
+Final Decode Throughput: 194tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.33
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.33
+[metrics] Avg target time per full step (ms): 24.87
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.33 over 32 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.13
+[metrics] Avg target verify time (ms): 18.74
+[metrics] Avg verify forward (ms): 0.99
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.7344
+[metrics] Avg Tokens per step on Cache Hit: 2.81
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.310
+  1: 0.214
+  2: 0.119
+  3: 0.071
+  4: 0.286
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1406tok/s
+Final Decode Throughput: 157tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.06
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.27
+[metrics] Avg target time per full step (ms): 24.35
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.42 over 39 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.74
+[metrics] Avg verify forward (ms): 1.04
+[metrics] Avg verify python (ms): 17.70
+[metrics] Avg Cache Hits: 0.6795
+[metrics] Avg Tokens per step on Cache Hit: 2.62
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.286
+  1: 0.286
+  2: 0.167
+  3: 0.048
+  4: 0.214
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2064tok/s
+Final Decode Throughput: 140tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.13
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.28
+[metrics] Avg target time per full step (ms): 24.02
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.26 over 44 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.22
+[metrics] Avg target verify time (ms): 18.59
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.54
+[metrics] Avg Cache Hits: 0.5341
+[metrics] Avg Tokens per step on Cache Hit: 2.94
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.389
+  1: 0.111
+  2: 0.028
+  3: 0.111
+  4: 0.361
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 531tok/s
+Final Decode Throughput: 152tok/s
+[metrics] Avg Tokens per step (incl recovery): 2.11
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.28
+[metrics] Avg target time per full step (ms): 23.66
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.06 over 40 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.14
+[metrics] Avg target verify time (ms): 18.51
+[metrics] Avg verify forward (ms): 1.02
+[metrics] Avg verify python (ms): 17.50
+[metrics] Avg Cache Hits: 0.6500
+[metrics] Avg Tokens per step on Cache Hit: 2.70
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.250
+  1: 0.325
+  2: 0.125
+  3: 0.075
+  4: 0.225
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Full-batch draft overlap median_ms=19.317760468 rounds=509
+[metrics] Measured branch rows/request=10 rounds=769 draft_peak_allocated_bytes=33451990528
+[metrics] Avg draft step time (ms): 18.29
+[metrics] Draft sections avg ms (n=769): idle cpu=5.45 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | fast_placeholder cpu=0.11 gpu=0.11 | svc_hit cpu=0.89 gpu=0.89 | service cpu=1.74 gpu=1.74 | build cpu=4.61 gpu=4.61 | dstep0 cpu=2.17 gpu=4.70 | dstep1 cpu=2.88 gpu=2.92 | dstep2 cpu=2.90 gpu=2.95 | dstep3 cpu=2.93 gpu=2.98 | decode cpu=11.66 gpu=14.25 | overlap cpu=16.67 gpu=19.15 | populate cpu=0.13 gpu=0.02
+[metrics] Draft prefill: n=24 total=1247.2ms avg=52.0ms
+[model_runner about to wrapper.init()] graph_bs_list=[1, 2]
+wrapper backend is auto
+About to capture FI cudagraphs for bs=[1, 2]
+Final Prefill Throughput: 7392tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.03
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 22.65
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.60 over 126 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.74
+[metrics] Avg Cache Hits: 0.8373
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.966
+  1: 0.034
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Avg draft step time (ms): 18.76
+[metrics] Draft sections avg ms (n=126): idle cpu=3.63 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | svc_hit cpu=0.89 gpu=0.89 | service cpu=1.74 gpu=1.74 | build cpu=4.67 gpu=4.67 | dstep0 cpu=2.26 gpu=4.92 | dstep1 cpu=3.01 gpu=3.03 | dstep2 cpu=3.01 gpu=3.02 | dstep3 cpu=3.00 gpu=3.03 | decode cpu=12.09 gpu=14.72 | populate cpu=0.11 gpu=0.01
+[metrics] Draft prefill: n=1 total=52.4ms avg=52.4ms
+Final Prefill Throughput: 1256tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.45
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.57 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2220tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.55
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.58 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1034tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.03
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.51
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.61 over 63 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8095
+[metrics] Avg Tokens per step on Cache Hit: 1.04
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.960
+  1: 0.040
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1080tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.37
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.52 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8359
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 971tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.46
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.57 over 63 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.13
+[metrics] Avg target verify time (ms): 18.90
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.8889
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1153tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.33
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.50 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.14
+[metrics] Avg target verify time (ms): 18.85
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.78
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.973
+  1: 0.027
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1222tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.54
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.64 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.21
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.78
+[metrics] Avg Cache Hits: 0.8125
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.990
+  1: 0.010
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 777tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.42
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.52 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.24
+[metrics] Avg target verify time (ms): 18.74
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.66
+[metrics] Avg Cache Hits: 0.8359
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1638tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.62
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.73 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.29
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 454tok/s
+Final Decode Throughput: 96tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.04
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.01
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.36 over 62 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.15
+[metrics] Avg target verify time (ms): 18.66
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.59
+[metrics] Avg Cache Hits: 0.8387
+[metrics] Avg Tokens per step on Cache Hit: 1.05
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.951
+  1: 0.049
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1346tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.53
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.64 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.20
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9375
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 395tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.05
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.40 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.66
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.58
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 715tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.14
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.50 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.17
+[metrics] Avg target verify time (ms): 18.81
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.74
+[metrics] Avg Cache Hits: 0.8750
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 803tok/s
+Final Decode Throughput: 96tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.04
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.38
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.48 over 62 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.73
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.64
+[metrics] Avg Cache Hits: 0.8387
+[metrics] Avg Tokens per step on Cache Hit: 1.05
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.961
+  1: 0.029
+  2: 0.010
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1154tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.53
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.61 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.23
+[metrics] Avg target verify time (ms): 18.85
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.77
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1000tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.38
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.52 over 63 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.82
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.77
+[metrics] Avg Cache Hits: 0.8730
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.972
+  1: 0.028
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1716tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.40
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.55 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.85
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.79
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 567tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.00
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.40 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.64
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.57
+[metrics] Avg Cache Hits: 0.8906
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2163tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.48
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.62 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.17
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 952tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.38
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.50 over 63 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.16
+[metrics] Avg target verify time (ms): 18.77
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.70
+[metrics] Avg Cache Hits: 0.9048
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.973
+  1: 0.027
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1134tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.53
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.68 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.96
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.91
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 628tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.03
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.12
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.51 over 63 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.21
+[metrics] Avg target verify time (ms): 18.72
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.64
+[metrics] Avg Cache Hits: 0.9206
+[metrics] Avg Tokens per step on Cache Hit: 1.04
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.965
+  1: 0.035
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 732tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.38
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.47 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.15
+[metrics] Avg target verify time (ms): 18.72
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 977tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.41
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.54 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.15
+[metrics] Avg target verify time (ms): 18.81
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.73
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 825tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.43
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.55 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.78
+[metrics] Avg Cache Hits: 0.8203
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.981
+  1: 0.019
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 724tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.03
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.00
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.41 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.20
+[metrics] Avg target verify time (ms): 18.71
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.65
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.965
+  1: 0.035
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1124tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.35
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.54 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.85
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8516
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 774tok/s
+Final Decode Throughput: 94tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.03
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.42 over 63 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.70
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.66
+[metrics] Avg Cache Hits: 0.9048
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.009
+  2: 0.009
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1006tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.49
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.62 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.8750
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.973
+  1: 0.027
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1361tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.79
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.91 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.35
+[metrics] Avg target verify time (ms): 18.96
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.87
+[metrics] Avg Cache Hits: 0.8438
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2088tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.71
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.82 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.31
+[metrics] Avg target verify time (ms): 18.94
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.86
+[metrics] Avg Cache Hits: 0.7969
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.980
+  1: 0.020
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 532tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.14
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.04
+[metrics] Avg target time per full step (ms): 23.18
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.54 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.43
+[metrics] Avg target verify time (ms): 18.61
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.54
+[metrics] Avg Cache Hits: 0.8750
+[metrics] Avg Tokens per step on Cache Hit: 1.17
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.885
+  1: 0.073
+  2: 0.031
+  3: 0.010
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Full-batch draft overlap median_ms=19.485184669 rounds=1486
+[metrics] Measured branch rows/request=15 rounds=1528 draft_peak_allocated_bytes=34167780352
+[metrics] Avg draft step time (ms): 18.82
+[metrics] Draft sections avg ms (n=1528): idle cpu=4.03 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | fast_placeholder cpu=0.11 gpu=0.11 | svc_hit cpu=0.95 gpu=0.95 | service cpu=1.81 gpu=1.81 | build cpu=4.64 gpu=4.64 | dstep0 cpu=2.28 gpu=4.92 | dstep1 cpu=3.00 gpu=3.03 | dstep2 cpu=3.00 gpu=3.02 | dstep3 cpu=3.00 gpu=3.03 | decode cpu=12.09 gpu=14.72 | overlap cpu=17.00 gpu=19.51 | populate cpu=0.13 gpu=0.02
+[metrics] Draft prefill: n=24 total=1248.0ms avg=52.0ms
+[model_runner about to wrapper.init()] graph_bs_list=[1, 2]
+wrapper backend is auto
+About to capture FI cudagraphs for bs=[1, 2]
+Final Prefill Throughput: 7884tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 22.68
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.72 over 128 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.33
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.78
+[metrics] Avg Cache Hits: 0.8633
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Avg draft step time (ms): 19.07
+[metrics] Draft sections avg ms (n=128): idle cpu=3.36 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | svc_hit cpu=0.90 gpu=0.90 | service cpu=1.75 gpu=1.75 | build cpu=4.67 gpu=4.67 | dstep0 cpu=2.29 gpu=5.04 | dstep1 cpu=3.10 gpu=3.12 | dstep2 cpu=3.10 gpu=3.12 | dstep3 cpu=3.10 gpu=3.13 | decode cpu=12.40 gpu=15.13 | populate cpu=0.11 gpu=0.01
+[metrics] Draft prefill: n=1 total=50.7ms avg=50.7ms
+Final Prefill Throughput: 1296tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.39
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.58 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.12
+[metrics] Avg target verify time (ms): 18.91
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.86
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2302tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.53
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.64 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.14
+[metrics] Avg target verify time (ms): 18.96
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.89
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1049tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.37
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.54 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.83
+[metrics] Avg Cache Hits: 0.8203
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.990
+  1: 0.010
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1078tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.42
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.57 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.13
+[metrics] Avg target verify time (ms): 18.90
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.8516
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 970tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.37
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.52 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.10
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1142tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.36
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.50 over 64 steps
+[metrics] Avg schedule time (ms): 0.02
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9297
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1246tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.41
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.56 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.11
+[metrics] Avg target verify time (ms): 18.90
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.85
+[metrics] Avg Cache Hits: 0.8359
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 789tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.38
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.52 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.25
+[metrics] Avg target verify time (ms): 18.75
+[metrics] Avg verify forward (ms): 1.03
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.8672
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1658tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.51
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.64 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.20
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.84
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 456tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.05
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.46 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.26
+[metrics] Avg target verify time (ms): 18.67
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.61
+[metrics] Avg Cache Hits: 0.8906
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1368tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.44
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.59 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.44
+[metrics] Avg spec token extend (ms): 1.19
+[metrics] Avg target verify time (ms): 18.90
+[metrics] Avg verify forward (ms): 1.04
+[metrics] Avg verify python (ms): 17.86
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 414tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.07
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.52 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.35
+[metrics] Avg target verify time (ms): 18.67
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 732tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.15
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.57 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.24
+[metrics] Avg target verify time (ms): 18.81
+[metrics] Avg verify forward (ms): 1.04
+[metrics] Avg verify python (ms): 17.77
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.08
+Final Prefill Throughput: 803tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.35
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.51 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.78
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.8750
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.009
+  2: 0.009
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1199tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.54
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.70 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.27
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.974
+  1: 0.026
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 978tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.46
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.57 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.17
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1725tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.44
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.60 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 575tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.03
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.45 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.29
+[metrics] Avg target verify time (ms): 18.63
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.56
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2173tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.47
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.22
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 954tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.36
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.52 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.23
+[metrics] Avg target verify time (ms): 18.76
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.68
+[metrics] Avg Cache Hits: 0.9297
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1134tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.52
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.66 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.22
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 623tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.21
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.61 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.29
+[metrics] Avg target verify time (ms): 18.75
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.65
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 740tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.42
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.54 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.18
+[metrics] Avg target verify time (ms): 18.75
+[metrics] Avg verify forward (ms): 1.11
+[metrics] Avg verify python (ms): 17.64
+[metrics] Avg Cache Hits: 0.9688
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 974tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.44
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.56 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.15
+[metrics] Avg target verify time (ms): 18.82
+[metrics] Avg verify forward (ms): 1.11
+[metrics] Avg verify python (ms): 17.71
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 806tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.56
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.26
+[metrics] Avg target verify time (ms): 18.83
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.75
+[metrics] Avg Cache Hits: 0.8438
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 724tok/s
+Final Decode Throughput: 93tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.03
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 23.07
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.48 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.27
+[metrics] Avg target verify time (ms): 18.68
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.61
+[metrics] Avg Cache Hits: 0.9375
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.966
+  1: 0.034
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1115tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.43
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.59 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.20
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.8594
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 761tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.10
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.48 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.26
+[metrics] Avg target verify time (ms): 18.68
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.60
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.000
+  2: 0.009
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1009tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.62
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.75 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.26
+[metrics] Avg target verify time (ms): 18.92
+[metrics] Avg verify forward (ms): 1.11
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1398tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.50
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.67 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.25
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.8672
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2148tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.44
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.61 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.24
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8203
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 555tok/s
+Final Decode Throughput: 92tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.04
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.48 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.34
+[metrics] Avg target verify time (ms): 18.64
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.59
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Full-batch draft overlap median_ms=19.750911713 rounds=1514
+[metrics] Measured branch rows/request=20 rounds=1536 draft_peak_allocated_bytes=34193883136
+[metrics] Avg draft step time (ms): 18.96
+[metrics] Draft sections avg ms (n=1536): idle cpu=3.89 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | fast_placeholder cpu=0.11 gpu=0.11 | svc_hit cpu=0.94 gpu=0.94 | service cpu=1.80 gpu=1.80 | build cpu=4.63 gpu=4.62 | dstep0 cpu=2.26 gpu=4.97 | dstep1 cpu=3.06 gpu=3.09 | dstep2 cpu=3.07 gpu=3.09 | dstep3 cpu=3.07 gpu=3.09 | decode cpu=12.26 gpu=14.96 | overlap cpu=17.16 gpu=19.75 | populate cpu=0.13 gpu=0.02
+[metrics] Draft prefill: n=24 total=1233.9ms avg=51.4ms
+[model_runner about to wrapper.init()] graph_bs_list=[1, 2]
+wrapper backend is auto
+About to capture FI cudagraphs for bs=[1, 2]
+Final Prefill Throughput: 7858tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 22.91
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.95 over 128 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.60
+[metrics] Avg target verify time (ms): 18.80
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.8828
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Avg draft step time (ms): 19.24
+[metrics] Draft sections avg ms (n=128): idle cpu=3.43 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | svc_hit cpu=0.90 gpu=0.89 | service cpu=1.74 gpu=1.74 | build cpu=4.64 gpu=4.63 | dstep0 cpu=2.29 gpu=5.11 | dstep1 cpu=3.17 gpu=3.19 | dstep2 cpu=3.17 gpu=3.19 | dstep3 cpu=3.17 gpu=3.19 | decode cpu=12.61 gpu=15.41 | populate cpu=0.12 gpu=0.01
+[metrics] Draft prefill: n=1 total=50.2ms avg=50.2ms
+Final Prefill Throughput: 1270tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.79
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.93 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.51
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2298tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.97
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.08 over 64 steps
+[metrics] Avg schedule time (ms): 0.04
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.50
+[metrics] Avg target verify time (ms): 18.97
+[metrics] Avg verify forward (ms): 1.15
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1037tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.88
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.02 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.46
+[metrics] Avg target verify time (ms): 18.95
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.85
+[metrics] Avg Cache Hits: 0.8594
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1062tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.96
+[metrics] Avg target wait on draft response (ms): 0.13
+[metrics] Avg decode-only step (ms): 22.08 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.50
+[metrics] Avg spec token extend (ms): 1.53
+[metrics] Avg target verify time (ms): 18.93
+[metrics] Avg verify forward (ms): 1.13
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8750
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 956tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.98
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.10 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.59
+[metrics] Avg target verify time (ms): 18.91
+[metrics] Avg verify forward (ms): 1.12
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1135tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.94
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.08 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.67
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.77
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1266tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.85
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.04 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.63
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.8750
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 799tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.74
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.91 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.63
+[metrics] Avg target verify time (ms): 18.73
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.65
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1646tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.00
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.13 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.70
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 467tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.50
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.96 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.77
+[metrics] Avg target verify time (ms): 18.66
+[metrics] Avg verify forward (ms): 1.04
+[metrics] Avg verify python (ms): 17.61
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1385tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.90
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.08 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.64
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.84
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 407tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.54
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.95 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.44
+[metrics] Avg spec token extend (ms): 1.75
+[metrics] Avg target verify time (ms): 18.65
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.60
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 718tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.63
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 22.01 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.74
+[metrics] Avg target verify time (ms): 18.76
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.9297
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.11
+Final Prefill Throughput: 807tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.81
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 21.99 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.74
+[metrics] Avg target verify time (ms): 18.73
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.68
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1195tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.93
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.08 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.65
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1004tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.85
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.03 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.68
+[metrics] Avg target verify time (ms): 18.83
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1694tok/s
+Final Decode Throughput: 89tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.08
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.20 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.75
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 520tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.75
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.99 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.75
+[metrics] Avg target verify time (ms): 18.66
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.59
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2160tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.85
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.99 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.51
+[metrics] Avg target verify time (ms): 18.97
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.90
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 962tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.61
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.79 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.51
+[metrics] Avg target verify time (ms): 18.75
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.67
+[metrics] Avg Cache Hits: 0.9375
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1128tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.72
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.85 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.41
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 613tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.43
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.80 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.50
+[metrics] Avg target verify time (ms): 18.74
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.64
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 722tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.73
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.80 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.53
+[metrics] Avg target verify time (ms): 18.73
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.65
+[metrics] Avg Cache Hits: 0.9688
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1000tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.63
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.81 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.47
+[metrics] Avg target verify time (ms): 18.79
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.71
+[metrics] Avg Cache Hits: 0.9297
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 812tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.98
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.07 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.61
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 717tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.45
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.85 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.55
+[metrics] Avg target verify time (ms): 18.72
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.62
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1083tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.70
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.80 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.38
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.75
+[metrics] Avg Cache Hits: 0.8906
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 751tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.42
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.78 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 1.48
+[metrics] Avg target verify time (ms): 18.71
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.62
+[metrics] Avg Cache Hits: 0.9375
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 993tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.77
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.87 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.44
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.79
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1366tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.77
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.89 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 1.44
+[metrics] Avg target verify time (ms): 18.90
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2105tok/s
+Final Decode Throughput: 90tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.83
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.96 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 1.56
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8359
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 551tok/s
+Final Decode Throughput: 91tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.46
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 21.90 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 1.74
+[metrics] Avg target verify time (ms): 18.64
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.57
+[metrics] Avg Cache Hits: 0.9297
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Full-batch draft overlap median_ms=20.117504120 rounds=1520
+[metrics] Measured branch rows/request=30 rounds=1536 draft_peak_allocated_bytes=34249013248
+[metrics] Avg draft step time (ms): 19.26
+[metrics] Draft sections avg ms (n=1536): idle cpu=3.98 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | fast_placeholder cpu=0.11 gpu=0.11 | svc_hit cpu=0.94 gpu=0.94 | service cpu=1.80 gpu=1.81 | build cpu=4.64 gpu=4.64 | dstep0 cpu=2.26 gpu=5.07 | dstep1 cpu=3.16 gpu=3.18 | dstep2 cpu=3.16 gpu=3.18 | dstep3 cpu=3.16 gpu=3.18 | decode cpu=12.54 gpu=15.33 | overlap cpu=17.46 gpu=20.13 | populate cpu=0.13 gpu=0.02
+[metrics] Draft prefill: n=24 total=1230.7ms avg=51.3ms
+[model_runner about to wrapper.init()] graph_bs_list=[1, 2]
+wrapper backend is auto
+About to capture FI cudagraphs for bs=[1, 2]
+Final Prefill Throughput: 7915tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 23.65
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.69 over 128 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.37
+[metrics] Avg target verify time (ms): 18.80
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.73
+[metrics] Avg Cache Hits: 0.9023
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.978
+  1: 0.022
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Avg draft step time (ms): 19.78
+[metrics] Draft sections avg ms (n=128): idle cpu=3.63 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | svc_hit cpu=0.88 gpu=0.88 | service cpu=1.70 gpu=1.70 | build cpu=4.62 gpu=4.62 | dstep0 cpu=2.26 gpu=5.30 | dstep1 cpu=3.38 gpu=3.41 | dstep2 cpu=3.39 gpu=3.41 | dstep3 cpu=3.39 gpu=3.40 | decode cpu=13.21 gpu=16.23 | populate cpu=0.11 gpu=0.01
+[metrics] Draft prefill: n=1 total=50.8ms avg=50.8ms
+Final Prefill Throughput: 1269tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.47
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.25
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2319tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.49
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.22
+[metrics] Avg target verify time (ms): 18.88
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1053tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.45
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.24
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.8906
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1095tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.48
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.67 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.19
+[metrics] Avg target verify time (ms): 18.91
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.84
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 968tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.51
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.66 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.23
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1148tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.46
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.25
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1236tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.50
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.65 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.24
+[metrics] Avg target verify time (ms): 18.86
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.8906
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.982
+  1: 0.018
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 776tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.47
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.58 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.26
+[metrics] Avg target verify time (ms): 18.75
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.67
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1657tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.79
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.95 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 2.41
+[metrics] Avg target verify time (ms): 18.92
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 444tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.31
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.69 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.43
+[metrics] Avg target verify time (ms): 18.68
+[metrics] Avg verify forward (ms): 1.09
+[metrics] Avg verify python (ms): 17.60
+[metrics] Avg Cache Hits: 0.9141
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1371tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.68
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 22.86 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 2.43
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.05
+[metrics] Avg verify python (ms): 17.85
+[metrics] Avg Cache Hits: 0.9688
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 415tok/s
+Final Decode Throughput: 89tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 24.11
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 22.58 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 2.41
+[metrics] Avg target verify time (ms): 18.66
+[metrics] Avg verify forward (ms): 1.03
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 727tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.34
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.76 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.41
+[metrics] Avg target verify time (ms): 18.77
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.70
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.983
+  1: 0.017
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 777tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.72
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.82 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.50
+[metrics] Avg target verify time (ms): 18.73
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.65
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1170tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.61
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.72 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 2.27
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.79
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 978tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.57
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.69 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 2.29
+[metrics] Avg target verify time (ms): 18.81
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.72
+[metrics] Avg Cache Hits: 0.9219
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.991
+  1: 0.009
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1673tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 24.57
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.68 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.28
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.10
+[metrics] Avg verify python (ms): 17.74
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 552tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 24.41
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.78 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.48
+[metrics] Avg spec token extend (ms): 2.55
+[metrics] Avg target verify time (ms): 18.64
+[metrics] Avg verify forward (ms): 1.13
+[metrics] Avg verify python (ms): 17.51
+[metrics] Avg Cache Hits: 0.9688
+[metrics] Avg Tokens per step on Cache Hit: 1.02
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2078tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.79
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.87 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.45
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 960tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.58
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.76 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.45
+[metrics] Avg target verify time (ms): 18.77
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.69
+[metrics] Avg Cache Hits: 0.9609
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1129tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.63
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.78 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.37
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.79
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 627tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 24.20
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.39
+[metrics] Avg target verify time (ms): 18.71
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 742tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.51
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.65 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.41
+[metrics] Avg target verify time (ms): 18.69
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.61
+[metrics] Avg Cache Hits: 0.9688
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 994tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 24.42
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.60 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.35
+[metrics] Avg target verify time (ms): 18.73
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.67
+[metrics] Avg Cache Hits: 0.9453
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 836tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.56
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.73 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.37
+[metrics] Avg target verify time (ms): 18.82
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.76
+[metrics] Avg Cache Hits: 0.9062
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 724tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.02
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.01
+[metrics] Avg target time per full step (ms): 24.21
+[metrics] Avg target wait on draft response (ms): 0.11
+[metrics] Avg decode-only step (ms): 22.63 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.45
+[metrics] Avg spec token extend (ms): 2.43
+[metrics] Avg target verify time (ms): 18.69
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.62
+[metrics] Avg Cache Hits: 0.9531
+[metrics] Avg Tokens per step on Cache Hit: 1.03
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.975
+  1: 0.025
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1128tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.51
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.71 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.30
+[metrics] Avg target verify time (ms): 18.84
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.78
+[metrics] Avg Cache Hits: 0.8984
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 756tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.28
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.66 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.37
+[metrics] Avg target verify time (ms): 18.71
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.63
+[metrics] Avg Cache Hits: 0.9375
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 1000tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.64
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.77 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.30
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.08
+[metrics] Avg verify python (ms): 17.80
+[metrics] Avg Cache Hits: 0.9688
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.25
+Final Prefill Throughput: 1358tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.64
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.77 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.47
+[metrics] Avg spec token extend (ms): 2.30
+[metrics] Avg target verify time (ms): 18.89
+[metrics] Avg verify forward (ms): 1.07
+[metrics] Avg verify python (ms): 17.82
+[metrics] Avg Cache Hits: 0.9297
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 2088tok/s
+Final Decode Throughput: 87tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.00
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.66
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.79 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.39
+[metrics] Avg target verify time (ms): 18.87
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.81
+[metrics] Avg Cache Hits: 0.8516
+[metrics] Avg Tokens per step on Cache Hit: 1.00
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 1.000
+  1: 0.000
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+Final Prefill Throughput: 555tok/s
+Final Decode Throughput: 88tok/s
+[metrics] Avg Tokens per step (incl recovery): 1.01
+[metrics] Avg Fraction of Speculated Tokens Accepted: 0.00
+[metrics] Avg target time per full step (ms): 24.23
+[metrics] Avg target wait on draft response (ms): 0.12
+[metrics] Avg decode-only step (ms): 22.70 over 64 steps
+[metrics] Avg schedule time (ms): 0.03
+[metrics] Avg spec request send (ms): 0.46
+[metrics] Avg spec token extend (ms): 2.50
+[metrics] Avg target verify time (ms): 18.67
+[metrics] Avg verify forward (ms): 1.06
+[metrics] Avg verify python (ms): 17.61
+[metrics] Avg Cache Hits: 0.9375
+[metrics] Avg Tokens per step on Cache Hit: 1.01
+[metrics] Empirical frequencies of accepted_suffix_lens_on_hit - 1:
+  0: 0.992
+  1: 0.008
+  2: 0.000
+  3: 0.000
+  4: 0.000
+[metrics] Avg Tokens per step on Cache Miss: 1.00
+[metrics] Full-batch draft overlap median_ms=20.952064514 rounds=1511
+[metrics] Measured branch rows/request=40 rounds=1536 draft_peak_allocated_bytes=34304151040
+[metrics] Avg draft step time (ms): 19.86
+[metrics] Draft sections avg ms (n=1536): idle cpu=4.18 gpu=0.00 | svc_recv cpu=0.15 gpu=0.15 | fast_placeholder cpu=0.11 gpu=0.11 | svc_hit cpu=0.94 gpu=0.94 | service cpu=1.80 gpu=1.80 | build cpu=4.62 gpu=4.61 | dstep0 cpu=2.27 gpu=5.29 | dstep1 cpu=3.36 gpu=3.39 | dstep2 cpu=3.37 gpu=3.39 | dstep3 cpu=3.37 gpu=3.39 | decode cpu=13.17 gpu=16.17 | overlap cpu=18.07 gpu=20.96 | populate cpu=0.13 gpu=0.02
+[metrics] Draft prefill: n=24 total=1234.1ms avg=51.4ms
+[LLMEngine] Exiting (hard=False)
+[LLMEngine] Exiting (hard=True)
+[rank0]:[W1201 17:47:00.971802068 ProcessGroupNCCL.cpp:1538] Warning: WARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator())
+/tmp/specsched-python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/multiprocessing/resource_tracker.py:254: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

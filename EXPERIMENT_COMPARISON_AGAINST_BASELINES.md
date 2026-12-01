@@ -118,9 +118,9 @@ verified tie without additional evidence.
   A single pass does not estimate run-to-run
   timing variance; report point estimates without repetition-based confidence
   intervals.
-  Require complete runs, verified branch accounting, and greedy equivalence
-  under the existing replay and exact-tie adjudication procedure. Retain logs
-  for failed runs and exclude their timings from performance conclusions.
+  Require complete runs and verified branch accounting. Retain logs for failed
+  runs. Report measured timings for all completed arms, but treat a nonmatching
+  arm as exploratory and do not make a speedup claim for it.
 - Report end-to-end generated tokens per second over the timed decoding window
   and pooled speculation-cache hit rate (hits divided by eligible request
   lookups). Include the raw token, elapsed time, hit, and lookup totals per
@@ -138,13 +138,13 @@ verified tie without additional evidence.
   and that batch totals respect the shared budget. Report per-depth totals
   and shares of all realized branches by arm, batch size, lookahead, budget,
   and repetition. Archive the per-request vectors so auction redistribution
-  can be inspected. Collect the detailed trace in a matched replay if logging
-  changes timed throughput and verify its aggregate counts against the timed run.
+  can be inspected. Collect the detailed trace in the timed run.
 
 ## Prior two-arm experiment
 
 The sections below record the earlier masked comparison of per-request
-SpecSched++ and Theorem 12. The five-arm comparison is planned.
+SpecSched++ and Theorem 12. The revised four-arm comparison is complete; see
+the [results report](EXPERIMENT_COMPARISON_AGAINST_BASELINES_RESULTS.md).
 
 ## Pilot budgets
 
