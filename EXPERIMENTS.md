@@ -62,6 +62,8 @@ setup.
    prompts (32 per dataset), 256 generated tokens per prompt, one timed
    repetition per arm, and the largest `K` that fits all four arms at each
    batch size. Each arm uses its own maximum fitting budget at that common `K`.
+   There are no separate correctness-gate runs or replays; exact token
+   equivalence is checked from the timed outputs.
    An earlier partial batch-1 run used a superseded five-arm, 512-prompt,
    shared-budget plan; it is not part of the revised comparison. No results
    from the revised plan have been collected.

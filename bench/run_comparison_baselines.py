@@ -19,7 +19,6 @@ from run_theorem12 import (
     prompt_splits, require_five_gpus, write_json,
 )
 from theorem12_policy import fan_out, fit
-from theorem12_greedy import attach_trace, first_divergences, verified_tie
 
 BATCHES = (1, 2, 4, 8, 16)
 # Uniform and geometric budgets are set to the same maximum fitting budgets
@@ -296,7 +295,6 @@ def experiment(args):
         parameters[backup_for(batch)] = fit(calibration, k)
     write_json(output / "calibration-fit.json", parameters)
 
-    gates = splits["profiling"][:16]
     for batch in BATCHES:
         params = parameters[backup_for(batch)]
         settings = {arm: ARM_CELLS[arm][batch] for arm in ARM_CELLS}
@@ -314,147 +312,59 @@ def experiment(args):
             vectors[arm] = vector
         write_json(output / f"fanout-b{batch}.json", {"settings": settings, "vectors": vectors,
                                                           "fit": params})
-        for phase, prompts, reps, out_len in (
-            ("gate", gates, 1, OUTPUT_TOKENS_PER_PROMPT),
-            ("evaluation", splits["evaluation"], EVALUATION_REPETITIONS,
-             OUTPUT_TOKENS_PER_PROMPT)
-        ):
-            for rep in range(reps):
-                order = list(ARMS)
-                random.Random(f"{batch}-{phase}-{rep}").shuffle(order)
-                for is_flash in (False, True):
-                    jobs = []
-                    for arm, flash, dyn in order:
-                        if flash != is_flash:
-                            continue
-                        target = output / f"{phase}-b{batch}-r{rep}-{arm}.json"
-                        if target.exists():
-                            continue
-                        arm_k, _ = settings[arm]
-                        jobs.append({"phase": phase, "arm": arm, "batch": batch, "k": arm_k,
-                                     "fan_out": vectors[arm], "dynamic_mode": dyn,
-                                     "seed": 71291 + rep, "output_len": out_len,
-                                     "prompts": prompts, "result_path": str(target)})
-                    if jobs:
-                        launch(output, batch, is_flash, jobs, snapshots, splits["warmup"], args.timeout)
-                # Exact greedy outputs are the first gate; non-exact cases remain unqualified.
-                if phase == "gate":
-                    gate_results = [json.loads((output / f"gate-b{batch}-r0-{arm}.json").read_text())
-                                    for arm, _, _ in ARMS]
-                    baseline = next(row for row in gate_results if row["job"]["arm"] == "uniform")
-                    divergent = {}
-                    witnesses = {}
-                    for row in gate_results:
-                        arm = row["job"]["arm"]
-                        if arm == "uniform":
-                            continue
-                        found = first_divergences(baseline["output_tokens"], row["output_tokens"])
-                        divergent[arm] = found
-                        for prompt_index, witness in found.items():
-                            key = f"{arm}:{prompt_index}"
-                            witnesses[key] = {**witness, "prompt_index": int(prompt_index)}
-                    gate_status = "exact"
-                    evidence = {}
-                    if witnesses:
-                        replay_by_arm = {"uniform": baseline["job"]}
-                        replay_jobs = []
-                        # Preserve the measured arm order so persistent-worker
-                        # reconfiguration transitions are identical in replay.
-                        for arm, flash, dyn in order:
-                            if arm == "uniform" or not divergent.get(arm):
-                                continue
-                            replay_jobs.append({"phase": "gate_replay", "arm": arm, "batch": batch,
-                                "k": settings[arm][0], "fan_out": vectors[arm], "dynamic_mode": dyn,
-                                "seed": 71291, "output_len": 256, "prompts": gates,
-                                "result_path": str(output / f"gate-replay-b{batch}-{arm}.json"),
-                                "witnesses": witnesses})
-                        base_replay_job = {"phase": "gate_replay", "arm": "uniform", "batch": batch,
-                            "k": settings["uniform"][0], "fan_out": vectors["uniform"], "dynamic_mode": "none",
-                            "seed": 71291, "output_len": 256, "prompts": gates,
-                            "result_path": str(output / f"gate-replay-b{batch}-uniform.json"),
-                            "witnesses": witnesses}
-                        replay_jobs = [base_replay_job] + replay_jobs
-                        for flash_state in (False, True):
-                            selected = [job for job in replay_jobs
-                                        if next(item[1] for item in ARMS if item[0] == job["arm"]) == flash_state]
-                            if selected:
-                                launch(output, batch, flash_state, selected, snapshots, splits["warmup"], args.timeout)
-                        base_trace = json.loads(base_replay_job["result_path"] and Path(base_replay_job["result_path"]).read_text())["greedy_trace"]
-                        for arm, found in divergent.items():
-                            if not found:
-                                continue
-                            replay = json.loads((output / f"gate-replay-b{batch}-{arm}.json").read_text())
-                            measured = next(row for row in gate_results if row["job"]["arm"] == arm)
-                            if replay["output_token_hash"] != measured["output_token_hash"]:
-                                raise RuntimeError(f"{arm} gate replay did not reproduce B={batch}")
-                            for prompt_index, witness in found.items():
-                                key = f"{arm}:{prompt_index}"
-                                pair = (base_trace.get(key), replay["greedy_trace"].get(key))
-                                passed = all(pair) and verified_tie(witness, *pair)
-                                record = {"witness": witness, "uniform": pair[0], arm: pair[1],
-                                          "verified_tie": bool(passed)}
-                                if not passed:
-                                    # A grouped replay can change the last-bit target logits
-                                    # through prior requests' cache/trajectory state. Isolate
-                                    # the exact common-prefix prompt before treating a failed
-                                    # grouped margin probe as a correctness failure. Both
-                                    # isolated workers must reproduce their measured output.
-                                    isolated = {}
-                                    prompt_index_int = int(prompt_index)
-                                    for replay_arm in ("uniform", arm):
-                                        measured_arm = next(
-                                            row for row in gate_results
-                                            if row["job"]["arm"] == replay_arm
-                                        )
-                                        isolated_job = dict(measured_arm["job"])
-                                        isolated_path = output / (
-                                            f"gate-replay-b{batch}-isolated-{arm}-p"
-                                            f"{prompt_index_int}-{replay_arm}.json"
-                                        )
-                                        isolated_job.update({
-                                            "phase": "gate_replay",
-                                            "prompts": [gates[prompt_index_int]],
-                                            "result_path": str(isolated_path),
-                                            "witnesses": {key: {**witness, "prompt_index": 0}},
-                                        })
-                                        replay_flash = next(
-                                            flash for name, flash, _ in ARMS if name == replay_arm
-                                        )
-                                        launch(output, batch, replay_flash, [isolated_job],
-                                               snapshots, splits["warmup"], args.timeout)
-                                        isolated_result = json.loads(isolated_path.read_text())
-                                        isolated[replay_arm] = {
-                                            "matches_measured_prompt": (
-                                                isolated_result["output_tokens"]
-                                                == [measured_arm["output_tokens"][prompt_index_int]]
-                                            ),
-                                            "output_token_hash": isolated_result["output_token_hash"],
-                                            "trace": isolated_result["greedy_trace"].get(key),
-                                        }
-                                    isolated_pair = (isolated["uniform"]["trace"],
-                                                     isolated[arm]["trace"])
-                                    isolated_pass = (
-                                        all(isolated[replay_arm]["matches_measured_prompt"]
-                                            for replay_arm in ("uniform", arm))
-                                        and all(isolated_pair)
-                                        and verified_tie(witness, *isolated_pair)
-                                    )
-                                    record["isolated_replay"] = isolated
-                                    record["verified_tie"] = bool(isolated_pass)
-                                    record["adjudication"] = (
-                                        "isolated_witness_prompt" if isolated_pass
-                                        else "failed_grouped_and_isolated_replay"
-                                    )
-                                evidence[key] = record
-                        gate_status = "verified_ties" if evidence and all(
-                            record["verified_tie"] for record in evidence.values()) else "failed"
-                    write_json(output / f"gate-b{batch}.json", {
-                        "status": gate_status, "arms": {row["job"]["arm"]: row["output_token_hash"]
-                                                          for row in gate_results},
-                        "divergences": divergent, "adjudication": evidence,
-                    })
-                    if gate_status == "failed":
-                        raise RuntimeError(f"B={batch} correctness gate failed D10; heldout stopped")
+        phase, prompts, rep = "evaluation", splits["evaluation"], 0
+        order = list(ARMS)
+        random.Random(f"{batch}-{phase}-{rep}").shuffle(order)
+        for is_flash in (False, True):
+            jobs = []
+            for arm, flash, dyn in order:
+                if flash != is_flash:
+                    continue
+                target = output / f"{phase}-b{batch}-r{rep}-{arm}.json"
+                if target.exists():
+                    continue
+                arm_k, _ = settings[arm]
+                jobs.append({"phase": phase, "arm": arm, "batch": batch, "k": arm_k,
+                             "fan_out": vectors[arm], "dynamic_mode": dyn,
+                             "seed": 71291 + rep, "output_len": OUTPUT_TOKENS_PER_PROMPT,
+                             "prompts": prompts, "result_path": str(target)})
+            if jobs:
+                launch(output, batch, is_flash, jobs, snapshots, splits["warmup"], args.timeout)
+
+        # Compare all timed outputs directly; no separate gate workers or replays.
+        results = [json.loads((output / f"evaluation-b{batch}-r{rep}-{arm}.json").read_text())
+                   for arm, _, _ in ARMS]
+        baseline = next(row for row in results if row["job"]["arm"] == "uniform")
+        correctness = {}
+        for row in results:
+            arm = row["job"]["arm"]
+            if arm == "uniform":
+                continue
+            same = baseline["output_tokens"] == row["output_tokens"]
+            mismatch_count = sum(
+                expected != actual
+                for expected_prompt, actual_prompt in zip(
+                    baseline["output_tokens"], row["output_tokens"]
+                )
+                for expected, actual in zip(expected_prompt, actual_prompt)
+            )
+            correctness[arm] = {
+                "matches_uniform_exactly": same,
+                "mismatched_output_tokens": mismatch_count,
+                "mismatched_prompts": sum(
+                    expected != actual
+                    for expected, actual in zip(
+                        baseline["output_tokens"], row["output_tokens"]
+                    )
+                ),
+            }
+        write_json(output / f"correctness-b{batch}.json", {
+            "method": "exact comparison of timed held-out output tokens",
+            "does_not_use_replay": True,
+            "uniform_output_token_hash": baseline["output_token_hash"],
+            "arms": correctness,
+            "all_exact": all(result["matches_uniform_exactly"] for result in correctness.values()),
+        })
 
 
 def main():

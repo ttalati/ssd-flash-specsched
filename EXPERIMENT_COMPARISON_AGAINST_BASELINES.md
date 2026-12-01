@@ -100,22 +100,22 @@ capacity. Exclude the shared prefix from the budget.
 Both policies come from Section 4.1 of the
 [original SSD paper](paper/Speculative%20Speculative%20Decoding.pdf).
 
-## Correctness gate
+## Correctness check
 
-Before timing the full workload, exercise all four arms in all five cells
-on the frozen groups formed from profiling rows 128–131 of each dataset,
-at the same greedy 256-token output length. Compare all arms against the
-uniform baseline using exact output tokens and the existing verifier
-replay and exact-tie adjudication procedure. Check group membership,
-lookup counts, requested versus realized branch budgets, and branch
-counts by starting outcome. Require all four arms to pass in a cell
-before collecting its held-out results.
+Run only the four arms on the held-out workload. After their timed runs,
+compare every generated token against the uniform arm and save the exact
+mismatch counts by arm and batch size. Do not run a separate gate workload or
+gate replays. Treat an arm as exactly correct only when all 128 output streams
+match the uniform arm token for token. Keep all arm timings and mark any
+nonmatching arm as failing exact equivalence; do not relabel a mismatch as a
+verified tie without additional evidence.
 
 ## Evaluate and report
 
 - Run one timed pass per arm per batch size using the same prompts, warmup,
-  generation settings, and seed. Randomize arm order. The separate correctness
-  gate is not a timed repetition. A single pass does not estimate run-to-run
+  generation settings, and seed. Randomize arm order. Check exact output
+  equivalence from those timed results, without separate gate runs or replays.
+  A single pass does not estimate run-to-run
   timing variance; report point estimates without repetition-based confidence
   intervals.
   Require complete runs, verified branch accounting, and greedy equivalence
