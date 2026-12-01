@@ -36,7 +36,7 @@ speculation scheduler}, replaces SSD's fixed fan-out with an online
 policy. Every round, for every request, it places speculation branches
 where they are most likely to pay off. The quantity it models is the
 probability that the target model will accept each token the draft
-guessed: multiplying those acceptance probabilities down the chain gives
+guessed and multiplying those acceptance probabilities down the chain gives
 the chance that verification survives to each position, and branches go
 to the highest-probability outcomes. The placement is provably optimal,
 since each branch covers one mutually exclusive outcome and so
@@ -117,7 +117,7 @@ must be pre-fit per workload and whose power-law premise we find fails
 empirically.
 
 \textbf{Why na\"ive fixes fail.} There are four alternative approaches,
-and each fails in a way we measure. (1)~\emph{Tune the constants
+and each we found to fail. (1)~\emph{Tune the constants
 offline}: sweep $K$ and $F$ once and hard-code the winners. The best
 constants change with the model pair, workload, and batch size, so every
 deployment needs its own sweep, and the tuned grid is still uniform.
@@ -184,15 +184,8 @@ it adds $+7.8\%$.
 All results are from one model family (Qwen3) and one GPU type
 (A100-40GB), and all headline results use a 0.6B draft; a draft-size
 ablation (\S\ref{sec:draftsize}) repeats the 32B experiments with a
-1.7B draft. The kernels contribute nothing at 32B batch
-size~1, because at that scale verification takes so long that the
-draft's work is hidden behind it entirely. Making drafting faster
-cannot show up when drafting was never on the critical path. The
-ablation tests that explanation as a prediction: a slower 1.7B draft
-puts drafting back on the critical path, and the same kernels are then
-worth $+11.6\%$ at that cell ($+5.8\%$ once the speculation depth is
-retuned for the larger draft). The 32B
-gains live at batch instead: by $B{=}8$ verification is amortized across
+1.7B draft. The 32B
+gains live at batch: by $B{=}8$ verification is amortized across
 requests and drafting re-approaches the critical path, where the full
 stack is $+47\%$ over the authors' default. And the scheduler's
 cross-request level, which allocates budget across requests rather than
@@ -244,7 +237,7 @@ decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
 
 \subsection{The SSD system}
 
-As stated SSD is an improvement over regular speculative decode, which introduces a sequential dependency: the verifier in a round must wait on the draft tokens. SSD attempts to remove this dependency by parallelizing drafting and verifying through essentially speculatively drafting for the next round. The main costs are having to explicitly have separate hardware which drafts and speculates (hence also communication cost) as well as making sure speculation misses are not too high, otherwise most of the drafted tokens are either useless or it will introduce stalls again. A round proceeds in steady state as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
+As stated, SSD is an improvement over regular speculative decode, which introduces a sequential dependency: the verifier in a round must wait on the draft tokens. SSD attempts to remove this dependency by parallelizing drafting and verifying through essentially speculatively drafting for the next round. The main costs are having to explicitly have separate hardware which drafts and speculates (hence also communication cost) as well as making sure speculation misses are not too high, otherwise most of the drafted tokens are either useless or it will introduce stalls again. A round proceeds in steady state as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
 speculated tokens for each request in one batched forward pass.
 Verification is prefix-structured: it stops at the first rejected token,
 having accepted $k \in \{0..K\}$ tokens, and emits one \emph{bonus} token
