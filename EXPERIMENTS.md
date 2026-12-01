@@ -56,12 +56,14 @@ setup.
    further gate replays. Treat these as exploratory, not confirmatory results.
    [Fairness protocol](EXPERIMENT_BATCH_GLOBAL_FAIRNESS.md) ·
    [Committed interim results](EXPERIMENT_BATCH_GLOBAL_FAIRNESS_RESULTS.md)
-6. **Comparison against baselines — protocol updated; corrected run not yet
-   started.** The runner now uses the budget sweep's per-scheduler settings.
-   An earlier partial batch-1 run used the old shared six-row budget and saved
-   eight arm/repetition results; it did not complete the comparison. Those
-   timings were inconsistent across repetitions and the full evaluation
-   correctness gate was not passed, so they are not confirmatory. The
-   budget-corrected comparison remains to be run.
-   [Comparison protocol and partial results](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md) ·
+6. **Comparison against baselines — revised plan; not yet run under the new
+   protocol.** The experiment now compares uniform and geometric fan-out,
+   Flash-SSD SpecSched++, and Flash-SSD global auction. It uses 128 held-out
+   prompts (32 per dataset), 256 generated tokens per prompt, one timed
+   repetition per arm, and the largest `K` that fits all four arms at each
+   batch size. Each arm uses its own maximum fitting budget at that common `K`.
+   An earlier partial batch-1 run used a superseded five-arm, 512-prompt,
+   shared-budget plan; it is not part of the revised comparison. No results
+   from the revised plan have been collected.
+   [Comparison protocol](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md) ·
    [Budget sweep](budget_test.md)

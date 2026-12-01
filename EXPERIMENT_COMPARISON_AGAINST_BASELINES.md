@@ -1,10 +1,11 @@
 # Comparison against baselines
 
-Compare end-to-end decoding throughput and speculation-cache hit rate for five
-SSD configurations. Use each SpecSched scheduler's largest fitting budget from
-the three-category budget sweep. The fixed uniform and geometric controls
-retain the prior no-Flash operating point because no separate optimal-budget
-sweep was run for those static policies.
+Compare end-to-end decoding throughput and speculation-cache hit rate for four
+SSD configurations. Use one timed repetition per arm. For each batch size,
+choose the largest lookahead that fits for all four arms. At that common `K`,
+use each arm's maximum fitting branch-row budget. The uniform and geometric
+budgets use the no-Flash sweep values, which the user's latest sweep found to
+match exactly.
 
 ## Experiment arms
 
@@ -12,7 +13,6 @@ sweep was run for those static policies.
 | --- | --- | --- |
 | Uniform fan-out | Static equal fan-out at every outcome | Masked |
 | Geometric fan-out | Static Theorem 12 fan-out | Masked |
-| SpecSched++ without Flash-SSD | Per-request `intra_seq`, `rawc` prior | Masked |
 | SpecSched++ with Flash-SSD | Per-request `intra_seq`, same prior | Flash-SSD |
 | SpecSched++ with global auction and Flash-SSD | `batch_global`, shipped auction | Flash-SSD |
 
@@ -40,50 +40,47 @@ zero-based row ranges.
 
 | Phase | Rows | Prompts across all four datasets |
 | --- | --- | --- |
-| Held-out evaluation | 0–127 | 512 |
+| Held-out evaluation | 0–31 | 128 |
 | Timing profile | 128–143 | 64 |
 | Theorem 12 calibration | 144–159 | 64 |
 | Warmup | 160–163 | 16 |
 
-Each arm and repetition uses the same 512 evaluation prompts, 128 per
-dataset, and generates 256 output tokens per prompt (131,072 tokens per run). Use raw prompts
-without a chat template. The runner checks for overlap across phases before
-and after tokenization and fails on missing input.
+Each arm uses the same 128 held-out prompts, 32 per dataset, and generates
+256 output tokens per prompt (32,768 tokens per run). Use raw prompts without
+a chat template. The runner checks for overlap across phases before and after
+tokenization and fails on missing input.
 
 Freeze each batch by taking consecutive groups of `B` prompts from that
 interleaved order. Submit one group at a time with no cross-group refill.
-Reuse the same groups across arms and repetitions. Verify the
+Reuse the same groups across arms. Verify the
 batch manifest against these SHA-256 fingerprints of the nested raw-prompt
 lists, using the existing runner's compact JSON serialization.
 
 | Batch size | Groups | Manifest SHA-256 |
 | ---: | ---: | --- |
-| 1 | 512 | `269d6c9199076b18b355107ca0bf71155d8f8010c2fdc07227e6a547e487ed0e` |
-| 2 | 256 | `35d39cf858c3b61b2046c75a75331d6c2b05d0f5b930b1e99c5101be4421523b` |
-| 4 | 128 | `cd07d237dd920fb6dc3d4a57157abaadec97a0edf1078a0cea1c5e03ea63f5b2` |
-| 8 | 64 | `e6cd1adc8dde9f55bf444f6ef2e920ba88135f66eddbb5336208531f99ba3d29` |
-| 16 | 32 | `0593821e57d5b673a55d9e3099f0613579bcf250bf61107982c49a93c5aa9d08` |
+| 1 | 128 | `1ebb2811363cc5d55ebf9b64f6654a879d6494399561443caa91990a793fbc90` |
+| 2 | 64 | `8c7f59c1d375c4008d15728a70d9cc36a75428da7e277745d3fd6db87a1222b5` |
+| 4 | 32 | `c1bc22665d1f97326c4625e0bc48f487baf40138f145b4771fd7a9477de549c8` |
+| 8 | 16 | `4ae354059ab6e86b2d4ad4ef11230f9bbd9866c437ea6b584d4c687b5fab03a7` |
+| 16 | 8 | `107741c33babff43a78182b8fe9633742c7934b9bef59576f71792a957d98e2c` |
 
 ## Scheduler budgets
 
-Use the largest fitting lookahead and its maximum fitting row count for each
-SpecSched scheduler from the [three-category budget sweep](budget_test.md#full-three-category-budget-comparison-main-2026-11-30).
-The scheduler arms therefore run at different `(K, MQ)` settings. Do not
-describe cross-scheduler throughput differences as a matched-budget effect.
+Use the largest `K` that fits for all four arms, then use each arm's maximum
+fitting row count at that `K`, from the [three-category budget sweep](budget_test.md#full-three-category-budget-comparison-main-2026-11-30).
+`K` is shared within a batch size; `MQ` is arm-specific. These are optimal
+operating-point comparisons, not matched-budget comparisons.
 
-| Batch size | SpecSched no Flash `(K, MQ)` | SpecSched Flash `(K, MQ)` | Global auction + Flash `(K, MQ)` |
-| ---: | ---: | ---: | ---: |
-| 1 | (4, 6) | (4, 72) | (4, 60) |
-| 2 | (3, 16) | (4, 40) | (4, 35) |
-| 4 | (3, 12) | (5, 6) | (4, 22) |
-| 8 | (3, 8) | (4, 15) | (4, 14) |
-| 16 | (3, 4) | (2, 20) | (2, 21) |
+| Batch size | Common `K` | Uniform `MQ` | Geometric `MQ` | SpecSched Flash `MQ` | Global auction Flash `MQ` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4 | 6 | 6 | 72 | 60 |
+| 2 | 3 | 16 | 16 | 118 | 120 |
+| 4 | 3 | 12 | 12 | 64 | 60 |
+| 8 | 3 | 8 | 8 | 32 | 32 |
+| 16 | 2 | 15 | 15 | 20 | 21 |
 
-Uniform and geometric controls use the previous shared settings
-`{1: (4,6), 2: (3,16), 4: (3,12), 8: (3,8), 16: (3,4)}`. Their comparisons
-with SpecSched no Flash are budget-matched; comparisons with the Flash and
-global-auction arms are end-to-end operating-point comparisons, not budget
-matched comparisons. Global auction may redistribute the round budget of
+The static controls' budgets use the matching no-Flash sweep values at the
+shared `K`. Global auction may redistribute the round budget of
 `active_requests × MQ` across requests. Record actual branches and unused
 capacity. Exclude the shared prefix from the budget.
 
@@ -105,19 +102,22 @@ Both policies come from Section 4.1 of the
 
 ## Correctness gate
 
-Before timing the full workload, exercise all five arms in all five cells
+Before timing the full workload, exercise all four arms in all five cells
 on the frozen groups formed from profiling rows 128–131 of each dataset,
 at the same greedy 256-token output length. Compare all arms against the
 uniform baseline using exact output tokens and the existing verifier
 replay and exact-tie adjudication procedure. Check group membership,
 lookup counts, requested versus realized branch budgets, and branch
-counts by starting outcome. Require all five arms to pass in a cell
+counts by starting outcome. Require all four arms to pass in a cell
 before collecting its held-out results.
 
 ## Evaluate and report
 
-- Run five matched repetitions per batch size using the same prompts, warmup,
-  generation settings, and seed within each repetition. Rotate arm order.
+- Run one timed pass per arm per batch size using the same prompts, warmup,
+  generation settings, and seed. Randomize arm order. The separate correctness
+  gate is not a timed repetition. A single pass does not estimate run-to-run
+  timing variance; report point estimates without repetition-based confidence
+  intervals.
   Require complete runs, verified branch accounting, and greedy equivalence
   under the existing replay and exact-tie adjudication procedure. Retain logs
   for failed runs and exclude their timings from performance conclusions.
@@ -125,10 +125,9 @@ before collecting its held-out results.
   and pooled speculation-cache hit rate (hits divided by eligible request
   lookups). Include the raw token, elapsed time, hit, and lookup totals per
   repetition. Report paired throughput differences and cache-hit percentage
-  point differences against both static baselines. Also compare Flash-SSD on
-  versus off for per-request SpecSched++, and global auction versus
-  per-request allocation with Flash-SSD enabled in both arms.
-- For each of the three SpecSched++ arms, record the realized branch-count
+  point differences against both static baselines. Also compare the global
+  auction with per-request allocation under Flash-SSD.
+- For each of the two SpecSched++ arms, record the realized branch-count
   vector `[n_0, …, n_K]` per request and cache-build round. Count each real
   branch once at the outcome where it starts. Here `k` is the number of
   previously proposed tokens accepted in that outcome. Include zero-count bins

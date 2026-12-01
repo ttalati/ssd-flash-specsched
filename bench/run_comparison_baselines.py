@@ -1,4 +1,4 @@
-"""Run the five-arm comparison specified in EXPERIMENT_COMPARISON_AGAINST_BASELINES.md."""
+"""Run the four-arm comparison specified in EXPERIMENT_COMPARISON_AGAINST_BASELINES.md."""
 
 import argparse
 import hashlib
@@ -22,20 +22,22 @@ from theorem12_policy import fan_out, fit
 from theorem12_greedy import attach_trace, first_divergences, verified_tie
 
 BATCHES = (1, 2, 4, 8, 16)
-# Static baselines retain the original no-Flash matched-control operating
-# points. Each SpecSched scheduler uses its maximum fitting budget from the
-# three-category sweep in budget_test.md.
-STATIC_CELL = {1: (4, 6), 2: (3, 16), 4: (3, 12), 8: (3, 8), 16: (3, 4)}
+# Uniform and geometric budgets are set to the same maximum fitting budgets
+# as no-Flash SpecSched, based on the user's latest budget sweep. K is the
+# largest lookahead that fits for all four arms at each batch size.
+STATIC_CELL = {1: (4, 6), 2: (3, 16), 4: (3, 12), 8: (3, 8), 16: (2, 15)}
 ARM_CELLS = {
-    "specsched_no_flash": {1: (4, 6), 2: (3, 16), 4: (3, 12), 8: (3, 8), 16: (3, 4)},
-    "specsched_flash": {1: (4, 72), 2: (4, 40), 4: (5, 6), 8: (4, 15), 16: (2, 20)},
-    "global_auction_flash": {1: (4, 60), 2: (4, 35), 4: (4, 22), 8: (4, 14), 16: (2, 21)},
+    "specsched_flash": {1: (4, 72), 2: (3, 118), 4: (3, 64), 8: (3, 32), 16: (2, 20)},
+    "global_auction_flash": {1: (4, 60), 2: (3, 120), 4: (3, 60), 8: (3, 32), 16: (2, 21)},
 }
 CAL_WIDTHS = (2, 3, 4, 6, 8)
+HELDOUT_PROMPTS_PER_DATASET = 32
+HELDOUT_PROMPT_COUNT = 4 * HELDOUT_PROMPTS_PER_DATASET
+OUTPUT_TOKENS_PER_PROMPT = 256
+EVALUATION_REPETITIONS = 1
 ARMS = (
     ("uniform", False, "none"),
     ("geometric", False, "none"),
-    ("specsched_no_flash", False, "intra_seq"),
     ("specsched_flash", True, "intra_seq"),
     ("global_auction_flash", True, "batch_global"),
 )
@@ -222,13 +224,21 @@ def experiment(args):
                           "scheduler_cells": {arm: {str(b): {"K": cells[b][0], "MQ": cells[b][1]}
                                                      for b in BATCHES}
                                               for arm, cells in ARM_CELLS.items()},
-                          "arms": [name for name, _, _ in ARMS], "repetitions": 5,
+                          "arms": [name for name, _, _ in ARMS],
+                          "evaluation_repetitions": EVALUATION_REPETITIONS,
+                          "heldout_prompts": HELDOUT_PROMPT_COUNT,
+                          "output_tokens_per_prompt": OUTPUT_TOKENS_PER_PROMPT,
                           "calibration_widths": CAL_WIDTHS}, indent=2))
         return
 
     import torch
     require_five_gpus(torch)
     splits = prompt_splits(Path(os.environ["SSD_DATASET_DIR"]), False)
+    # The standard split interleaves datasets by row. Its first 128 prompts
+    # select rows 0–31 from each of the four datasets.
+    splits["evaluation"] = splits["evaluation"][:HELDOUT_PROMPT_COUNT]
+    if len(splits["evaluation"]) != HELDOUT_PROMPT_COUNT:
+        raise RuntimeError("Held-out comparison must contain exactly 128 prompts")
     snapshots, token_hashes = pinned_snapshots(splits)
 
     manifest_path = output / "manifest.json"
@@ -239,7 +249,9 @@ def experiment(args):
                                            for b in BATCHES}
                                     for arm, cells in ARM_CELLS.items()},
                 "arms": [name for name, _, _ in ARMS], "calibration_widths": list(CAL_WIDTHS),
-                "repetitions": 5, "output_tokens_per_prompt": 256,
+                "evaluation_repetitions": EVALUATION_REPETITIONS,
+                "heldout_prompts": HELDOUT_PROMPT_COUNT,
+                "output_tokens_per_prompt": OUTPUT_TOKENS_PER_PROMPT,
                 "batch_group_hashes": {str(b): fingerprint(grouped(splits["evaluation"], b)) for b in BATCHES},
                 "environment": {key: os.environ[key] for key in (
                     "SSD_HF_CACHE", "SSD_DATASET_DIR", "SSD_CUDA_ARCH", "TORCH_CUDA_ARCH_LIST",
@@ -303,7 +315,9 @@ def experiment(args):
         write_json(output / f"fanout-b{batch}.json", {"settings": settings, "vectors": vectors,
                                                           "fit": params})
         for phase, prompts, reps, out_len in (
-            ("gate", gates, 1, 256), ("evaluation", splits["evaluation"], 5, 256)
+            ("gate", gates, 1, OUTPUT_TOKENS_PER_PROMPT),
+            ("evaluation", splits["evaluation"], EVALUATION_REPETITIONS,
+             OUTPUT_TOKENS_PER_PROMPT)
         ):
             for rep in range(reps):
                 order = list(ARMS)
