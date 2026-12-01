@@ -1,7 +1,10 @@
 # Comparison against baselines
 
 Compare end-to-end decoding throughput and speculation-cache hit rate for five
-SSD configurations at matched lookahead and draft branch budgets.
+SSD configurations. Use each SpecSched scheduler's largest fitting budget from
+the three-category budget sweep. The fixed uniform and geometric controls
+retain the prior no-Flash operating point because no separate optimal-budget
+sweep was run for those static policies.
 
 ## Experiment arms
 
@@ -61,23 +64,28 @@ lists, using the existing runner's compact JSON serialization.
 | 8 | 64 | `e6cd1adc8dde9f55bf444f6ef2e920ba88135f66eddbb5336208531f99ba3d29` |
 | 16 | 32 | `0593821e57d5b673a55d9e3099f0613579bcf250bf61107982c49a93c5aa9d08` |
 
-## Match lookahead and budget
+## Scheduler budgets
 
-Use the largest lookahead with a fitting budget at each batch size
-from the [optimized-engine budget sweep](budget_test.md#optimized-engine-re-run-main-commit-d48dacb-2026-11-27).
+Use the largest fitting lookahead and its maximum fitting row count for each
+SpecSched scheduler from the [three-category budget sweep](budget_test.md#full-three-category-budget-comparison-main-2026-11-30).
+The scheduler arms therefore run at different `(K, MQ)` settings. Do not
+describe cross-scheduler throughput differences as a matched-budget effect.
 
-| Batch size | Lookahead `K` | Branch rows per request `MQ` |
-| ---: | ---: | ---: |
-| 1 | 4 | 6 |
-| 2 | 3 | 16 |
-| 4 | 3 | 12 |
-| 8 | 3 | 8 |
-| 16 | 3 | 4 |
+| Batch size | SpecSched no Flash `(K, MQ)` | SpecSched Flash `(K, MQ)` | Global auction + Flash `(K, MQ)` |
+| ---: | ---: | ---: | ---: |
+| 1 | (4, 6) | (4, 72) | (4, 60) |
+| 2 | (3, 16) | (4, 40) | (4, 35) |
+| 4 | (3, 12) | (5, 6) | (4, 22) |
+| 8 | (3, 8) | (4, 15) | (4, 14) |
+| 16 | (3, 4) | (2, 20) | (2, 21) |
 
-Use the exact same `K` and `MQ` in all five arms within each cell. Global
-auction may redistribute the round budget of `active_requests × MQ` across
-requests. Record actual branches and unused capacity. Exclude the shared
-prefix from the budget.
+Uniform and geometric controls use the previous shared settings
+`{1: (4,6), 2: (3,16), 4: (3,12), 8: (3,8), 16: (3,4)}`. Their comparisons
+with SpecSched no Flash are budget-matched; comparisons with the Flash and
+global-auction arms are end-to-end operating-point comparisons, not budget
+matched comparisons. Global auction may redistribute the round budget of
+`active_requests × MQ` across requests. Record actual branches and unused
+capacity. Exclude the shared prefix from the budget.
 
 - **Uniform fan-out.** Use equal widths wherever `MQ` divides by `K+1`.
   For indivisible budgets, use a fixed near-uniform integer allocation.
