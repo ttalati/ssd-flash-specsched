@@ -1,0 +1,17 @@
+{
+  "settings": {
+    "specsched_no_flash": [
+      3,
+      16
+    ]
+  },
+  "vectors": {
+    "specsched_no_flash": [
+      4,
+      4,
+      4,
+      4
+    ]
+  },
+  "fit": {}
+}

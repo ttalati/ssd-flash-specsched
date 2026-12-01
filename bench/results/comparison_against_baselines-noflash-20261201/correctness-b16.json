@@ -1,0 +1,13 @@
+{
+  "method": "exact comparison of timed held-out output tokens",
+  "does_not_use_replay": true,
+  "uniform_output_token_hash": "35f3e5a2201a7cdc5f624efc9029dac07dfbef6310bfc76cbd86fd9b1bb6dcf3",
+  "arms": {
+    "specsched_no_flash": {
+      "matches_uniform_exactly": false,
+      "mismatched_output_tokens": 258,
+      "mismatched_prompts": 17
+    }
+  },
+  "all_exact": false
+}

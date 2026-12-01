@@ -1,0 +1,153 @@
+{
+  "commit": "9ea24ef168a4bf8992fb6001fece2298181500a1",
+  "snapshots": [
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137",
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+  ],
+  "prompt_hashes": {
+    "evaluation": "04660a575fa516c462a5b9742b880b84e3017629641134779adb4eecc11cf067",
+    "profiling": "41fd3a4362974285df1e5b7a658817e34b3165f9f0c90b39b3eff7dd803f4838",
+    "calibration": "4735f5e6f22cc7dd1e7b3831b31650210a491e08e8d40cf01628674bd9fc2a6c",
+    "warmup": "c3e980bbc514e780782cd1333a978e6f71ddad60062fc874603746a2e36f6caf"
+  },
+  "static_control_cells": {
+    "1": {
+      "K": 4,
+      "MQ": 6
+    },
+    "2": {
+      "K": 3,
+      "MQ": 16
+    },
+    "4": {
+      "K": 3,
+      "MQ": 12
+    },
+    "8": {
+      "K": 3,
+      "MQ": 8
+    },
+    "16": {
+      "K": 2,
+      "MQ": 15
+    }
+  },
+  "scheduler_cells": {
+    "specsched_no_flash": {
+      "1": {
+        "K": 4,
+        "MQ": 6
+      },
+      "2": {
+        "K": 3,
+        "MQ": 16
+      },
+      "4": {
+        "K": 3,
+        "MQ": 12
+      },
+      "8": {
+        "K": 3,
+        "MQ": 8
+      },
+      "16": {
+        "K": 2,
+        "MQ": 15
+      }
+    },
+    "specsched_flash": {
+      "1": {
+        "K": 4,
+        "MQ": 72
+      },
+      "2": {
+        "K": 3,
+        "MQ": 118
+      },
+      "4": {
+        "K": 3,
+        "MQ": 64
+      },
+      "8": {
+        "K": 3,
+        "MQ": 32
+      },
+      "16": {
+        "K": 2,
+        "MQ": 20
+      }
+    },
+    "global_auction_flash": {
+      "1": {
+        "K": 4,
+        "MQ": 60
+      },
+      "2": {
+        "K": 3,
+        "MQ": 120
+      },
+      "4": {
+        "K": 3,
+        "MQ": 60
+      },
+      "8": {
+        "K": 3,
+        "MQ": 32
+      },
+      "16": {
+        "K": 2,
+        "MQ": 21
+      }
+    }
+  },
+  "arms": [
+    "specsched_no_flash"
+  ],
+  "calibration_widths": [
+    2,
+    3,
+    4,
+    6,
+    8
+  ],
+  "evaluation_repetitions": 1,
+  "heldout_prompts": 128,
+  "output_tokens_per_prompt": 256,
+  "batch_group_hashes": {
+    "1": "1ebb2811363cc5d55ebf9b64f6654a879d6494399561443caa91990a793fbc90",
+    "2": "8c7f59c1d375c4008d15728a70d9cc36a75428da7e277745d3fd6db87a1222b5",
+    "4": "c1bc22665d1f97326c4625e0bc48f487baf40138f145b4771fd7a9477de549c8",
+    "8": "4ae354059ab6e86b2d4ad4ef11230f9bbd9866c437ea6b584d4c687b5fab03a7",
+    "16": "107741c33babff43a78182b8fe9633742c7934b9bef59576f71792a957d98e2c"
+  },
+  "environment": {
+    "SSD_HF_CACHE": "/tmp/specsched-hf/hub",
+    "SSD_DATASET_DIR": "/tmp/specsched-datasets/processed_datasets",
+    "SSD_CUDA_ARCH": "8.0",
+    "TORCH_CUDA_ARCH_LIST": "8.0",
+    "CUDA_VISIBLE_DEVICES": "GPU-8a323204-698e-da19-e162-7701e514f801,GPU-876b152d-ecb4-cdb5-cc47-59e3630266b5,GPU-417b800f-693c-86d5-be62-2930ff0ab382,GPU-37e67f20-f356-53e1-01a6-cff650c1be28,GPU-170eb49b-3cae-b361-4d79-55b81db37d85",
+    "NCCL_NET_PLUGIN": "none",
+    "NCCL_IB_DISABLE": "1",
+    "NCCL_NET": "Socket",
+    "FLASHINFER_WORKSPACE_BASE": "/tmp/specsched-compile",
+    "CUDA_HOME": "/usr/local/cuda"
+  },
+  "source_hashes": {
+    "bench/run_comparison_baselines.py": "a2252d5bfade4cf70ee46f4335e410521511613346b169803fb519359b342616",
+    "bench/run_theorem12.py": "ee385fab32d7a289ef11b4469f974722c1699a886e84ab83a4e6158f3db7131a",
+    "bench/theorem12_policy.py": "f5882019c1e5b1188562684851db69408e3feafb50c098adb2d157de71c5d898",
+    "bench/theorem12_greedy.py": "84c99699b6166c7142e09daaac0e9c47e5704ee3f53de7f88f80c29bcdb990d2",
+    "ssd/engine/draft_runner.py": "a01d7ffe0b2d421129c645bd4941de6b37502317e0a01bb9e2beed34576edc7b",
+    "EXPERIMENT_COMPARISON_AGAINST_BASELINES.md": "cb1c19739aa296a3ebd1a9ade576c2c0f7db11893f9fa1373413be8a79e2dd9a"
+  },
+  "gpu_inventory": [
+    "0, GPU-459f5500-c0fd-a88b-8433-7e946adea4b9, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "1, GPU-7f481f2b-cd54-4876-76ea-96409bf2669e, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "2, GPU-00648942-39bd-836a-9764-6fc96eedae4e, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "3, GPU-8a323204-698e-da19-e162-7701e514f801, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "4, GPU-876b152d-ecb4-cdb5-cc47-59e3630266b5, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "5, GPU-417b800f-693c-86d5-be62-2930ff0ab382, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "6, GPU-37e67f20-f356-53e1-01a6-cff650c1be28, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
+    "7, GPU-170eb49b-3cae-b361-4d79-55b81db37d85, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04"
+  ]
+}

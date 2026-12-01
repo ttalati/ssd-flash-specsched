@@ -2,10 +2,17 @@
 
 Compare end-to-end decoding throughput and speculation-cache hit rate for four
 SSD configurations. Use one timed repetition per arm. For each batch size,
-choose the largest lookahead that fits for all four arms. At that common `K`,
+choose the largest lookahead that fits for the four primary arms. The
+supplementary no-Flash arm uses those same `K` values. At that common `K`,
 use each arm's maximum fitting branch-row budget. The uniform and geometric
 budgets use the no-Flash sweep values, which the user's latest sweep found to
 match exactly.
+
+The supplementary no-Flash SpecSched++ comparison uses the same held-out
+prompts and batch groups as the four-arm run. It uses the no-Flash
+`intra_seq` scheduler and its sweep budget at each batch size, then compares
+timed output tokens against the already-recorded uniform run. It does not
+rerun the other arms or add a correctness replay.
 
 ## Experiment arms
 
@@ -13,6 +20,7 @@ match exactly.
 | --- | --- | --- |
 | Uniform fan-out | Static equal fan-out at every outcome | Masked |
 | Geometric fan-out | Static Theorem 12 fan-out | Masked |
+| SpecSched++ without Flash-SSD | Per-request `intra_seq`, same prior | Masked |
 | SpecSched++ with Flash-SSD | Per-request `intra_seq`, same prior | Flash-SSD |
 | SpecSched++ with global auction and Flash-SSD | `batch_global`, shipped auction | Flash-SSD |
 
@@ -66,18 +74,18 @@ lists, using the existing runner's compact JSON serialization.
 
 ## Scheduler budgets
 
-Use the largest `K` that fits for all four arms, then use each arm's maximum
+Use the largest `K` that fits for all four primary arms, then use each arm's maximum
 fitting row count at that `K`, from the [three-category budget sweep](budget_test.md#full-three-category-budget-comparison-main-2026-11-30).
 `K` is shared within a batch size; `MQ` is arm-specific. These are optimal
 operating-point comparisons, not matched-budget comparisons.
 
-| Batch size | Common `K` | Uniform `MQ` | Geometric `MQ` | SpecSched Flash `MQ` | Global auction Flash `MQ` |
+| Batch size | Common `K` | Uniform `MQ` | Geometric `MQ` | SpecSched no-Flash `MQ` | SpecSched Flash `MQ` | Global auction Flash `MQ` |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 4 | 6 | 6 | 72 | 60 |
-| 2 | 3 | 16 | 16 | 118 | 120 |
-| 4 | 3 | 12 | 12 | 64 | 60 |
-| 8 | 3 | 8 | 8 | 32 | 32 |
-| 16 | 2 | 15 | 15 | 20 | 21 |
+| 1 | 4 | 6 | 6 | 6 | 72 | 60 |
+| 2 | 3 | 16 | 16 | 16 | 118 | 120 |
+| 4 | 3 | 12 | 12 | 12 | 64 | 60 |
+| 8 | 3 | 8 | 8 | 8 | 32 | 32 |
+| 16 | 2 | 15 | 15 | 15 | 20 | 21 |
 
 The static controls' budgets use the matching no-Flash sweep values at the
 shared `K`. Global auction may redistribute the round budget of

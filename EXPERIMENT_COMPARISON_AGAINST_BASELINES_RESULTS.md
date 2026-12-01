@@ -79,3 +79,6 @@ The manifest records model snapshot hashes, prompt hashes, batch group hashes,
 GPU inventory, environment, and source hashes. Each arm output includes
 throughput inputs, cache counts, branch allocation accounting, and generated
 token IDs.
+
+The supplemental no-Flash SpecSched++ results on the same prompt groups are in
+the [no-Flash results report](EXPERIMENT_COMPARISON_NO_FLASH_RESULTS.md).

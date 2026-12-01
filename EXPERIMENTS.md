@@ -60,7 +60,7 @@ setup.
    The experiment compared uniform and geometric fan-out,
    Flash-SSD SpecSched++, and Flash-SSD global auction. It uses 128 held-out
    prompts (32 per dataset), 256 generated tokens per prompt, one timed
-   repetition per arm, and the largest `K` that fits all four arms at each
+   repetition per arm, and the largest `K` that fits all four primary arms at each
    batch size. Each arm uses its own maximum fitting budget at that common `K`.
    There are no separate correctness-gate runs or replays; exact token
    equivalence is checked from the timed outputs.
@@ -69,7 +69,12 @@ setup.
    batches 8 and 16, all three speculative arms had token mismatches; because
    this protocol skips gate replays, those mismatches remain unadjudicated and
    their timings are exploratory. An earlier partial batch-1 run used a
-   superseded five-arm, 512-prompt, shared-budget plan and is excluded.
+   superseded five-arm, 512-prompt, shared-budget plan and is excluded. A
+   supplemental no-Flash SpecSched++ arm was then run once at every batch
+   size on the same prompts and budgets. It matched uniform at batches 1, 2,
+   and 4; it differed on 24 prompts at batch 8 and 17 prompts at batch 16,
+   so those latter timings are not correctness-qualified.
    [Comparison protocol](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md) ·
    [Results and branch-allocation data](EXPERIMENT_COMPARISON_AGAINST_BASELINES_RESULTS.md) ·
+   [No-Flash supplemental results](EXPERIMENT_COMPARISON_NO_FLASH_RESULTS.md) ·
    [Budget sweep](budget_test.md)

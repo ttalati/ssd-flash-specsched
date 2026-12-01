@@ -1,4 +1,4 @@
-"""Run the four-arm comparison specified in EXPERIMENT_COMPARISON_AGAINST_BASELINES.md."""
+"""Run the comparison specified in EXPERIMENT_COMPARISON_AGAINST_BASELINES.md."""
 
 import argparse
 import hashlib
@@ -26,6 +26,7 @@ BATCHES = (1, 2, 4, 8, 16)
 # largest lookahead that fits for all four arms at each batch size.
 STATIC_CELL = {1: (4, 6), 2: (3, 16), 4: (3, 12), 8: (3, 8), 16: (2, 15)}
 ARM_CELLS = {
+    "specsched_no_flash": {1: (4, 6), 2: (3, 16), 4: (3, 12), 8: (3, 8), 16: (2, 15)},
     "specsched_flash": {1: (4, 72), 2: (3, 118), 4: (3, 64), 8: (3, 32), 16: (2, 20)},
     "global_auction_flash": {1: (4, 60), 2: (3, 120), 4: (3, 60), 8: (3, 32), 16: (2, 21)},
 }
@@ -37,6 +38,7 @@ EVALUATION_REPETITIONS = 1
 ARMS = (
     ("uniform", False, "none"),
     ("geometric", False, "none"),
+    ("specsched_no_flash", False, "intra_seq"),
     ("specsched_flash", True, "intra_seq"),
     ("global_auction_flash", True, "batch_global"),
 )
@@ -73,7 +75,7 @@ def worker(manifest_path):
     require_five_gpus(torch)
     first = spec["jobs"][0]
     initial_k = first["k"]
-    initial_dyn = "intra_seq" if is_flash else "none"
+    initial_dyn = first["dynamic_mode"]
     llm = LLM(
         model_path, draft=draft_path, num_gpus=WORLD_SIZE, speculate=True,
         draft_async=True, speculate_k=initial_k,
@@ -217,6 +219,13 @@ def launch(output, batch, is_flash, jobs, snapshots, warmup, timeout):
 
 def experiment(args):
     output = args.output.resolve()
+    selected_arms = [entry for entry in ARMS if args.only_arm is None or entry[0] == args.only_arm]
+    if args.only_arm and len(selected_arms) != 1:
+        raise ValueError(f"Unknown arm: {args.only_arm}")
+    if args.baseline_dir is not None and args.only_arm is None:
+        raise ValueError("--baseline-dir is only used with --only-arm")
+    if args.only_arm and "uniform" not in [arm for arm, _, _ in selected_arms] and not args.baseline_dir:
+        raise ValueError("--only-arm requires --baseline-dir for exact comparison to uniform")
     output.mkdir(parents=True, exist_ok=True)
     if args.plan:
         print(json.dumps({"static_control_cells": {str(b): {"K": STATIC_CELL[b][0], "MQ": STATIC_CELL[b][1]} for b in BATCHES},
@@ -247,7 +256,7 @@ def experiment(args):
                 "scheduler_cells": {arm: {str(b): {"K": cells[b][0], "MQ": cells[b][1]}
                                            for b in BATCHES}
                                     for arm, cells in ARM_CELLS.items()},
-                "arms": [name for name, _, _ in ARMS], "calibration_widths": list(CAL_WIDTHS),
+                "arms": [name for name, _, _ in selected_arms], "calibration_widths": list(CAL_WIDTHS),
                 "evaluation_repetitions": EVALUATION_REPETITIONS,
                 "heldout_prompts": HELDOUT_PROMPT_COUNT,
                 "output_tokens_per_prompt": OUTPUT_TOKENS_PER_PROMPT,
@@ -275,9 +284,9 @@ def experiment(args):
             raise RuntimeError("Existing comparison manifest does not match current configuration")
     write_json(manifest_path, manifest)
 
-    # Calibrate the same miss curve used by the paper's geometric schedule.
+    # Calibrate only when this invocation includes the geometric arm.
     parameters = {}
-    for batch in (1, 2):
+    for batch in ((1, 2) if any(arm == "geometric" for arm, _, _ in selected_arms) else ()):
         calibration = []
         k = 4
         jobs = []
@@ -296,10 +305,12 @@ def experiment(args):
     write_json(output / "calibration-fit.json", parameters)
 
     for batch in BATCHES:
-        params = parameters[backup_for(batch)]
-        settings = {arm: ARM_CELLS[arm][batch] for arm in ARM_CELLS}
-        settings["uniform"] = STATIC_CELL[batch]
-        settings["geometric"] = STATIC_CELL[batch]
+        params = parameters.get(backup_for(batch), {})
+        settings = {arm: ARM_CELLS[arm][batch] for arm, _, _ in selected_arms if arm in ARM_CELLS}
+        if any(arm == "uniform" for arm, _, _ in selected_arms):
+            settings["uniform"] = STATIC_CELL[batch]
+        if any(arm == "geometric" for arm, _, _ in selected_arms):
+            settings["geometric"] = STATIC_CELL[batch]
         vectors = {}
         for arm, (arm_k, budget) in settings.items():
             if arm == "geometric":
@@ -313,7 +324,7 @@ def experiment(args):
         write_json(output / f"fanout-b{batch}.json", {"settings": settings, "vectors": vectors,
                                                           "fit": params})
         phase, prompts, rep = "evaluation", splits["evaluation"], 0
-        order = list(ARMS)
+        order = list(selected_arms)
         random.Random(f"{batch}-{phase}-{rep}").shuffle(order)
         for is_flash in (False, True):
             jobs = []
@@ -333,8 +344,14 @@ def experiment(args):
 
         # Compare all timed outputs directly; no separate gate workers or replays.
         results = [json.loads((output / f"evaluation-b{batch}-r{rep}-{arm}.json").read_text())
-                   for arm, _, _ in ARMS]
-        baseline = next(row for row in results if row["job"]["arm"] == "uniform")
+                   for arm, _, _ in selected_arms]
+        if any(arm == "uniform" for arm, _, _ in selected_arms):
+            baseline = next(row for row in results if row["job"]["arm"] == "uniform")
+        else:
+            baseline_path = args.baseline_dir.resolve() / f"evaluation-b{batch}-r{rep}-uniform.json"
+            baseline = json.loads(baseline_path.read_text())
+        if any(row["prompt_token_hash"] != baseline["prompt_token_hash"] for row in results):
+            raise RuntimeError(f"Prompt token hash differs from the uniform baseline at B={batch}")
         correctness = {}
         for row in results:
             arm = row["job"]["arm"]
@@ -372,6 +389,9 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "bench/results/comparison_against_baselines")
     parser.add_argument("--timeout", type=int, default=7200)
     parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--only-arm", choices=[name for name, _, _ in ARMS])
+    parser.add_argument("--baseline-dir", type=Path,
+                        help="Directory with matching uniform timed outputs for --only-arm")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
