@@ -721,3 +721,32 @@ ax.legend(handles=[
 ax.set_title("Kernel gain is set by the draft--verify overlap", fontsize=8.2)
 fig.tight_layout()
 save(fig, "fig14_draft_size_overlap")
+
+# ------------------------------------------------------------------ fig 15
+# Request lifecycle on the draft GPU (schematic; paper sec 2.2).
+fig, (at2, ab2) = plt.subplots(2, 1, figsize=(7.2, 2.7))
+for a in (at2, ab2):
+    a.set_xlim(0, 20); a.set_ylim(0, 3); a.axis("off")
+_box(at2, 0.2, 0.7, 4.2, 1.7, "prompt prefill\n(once, stock causal kernel)", "#f4f3ee", ec=INK2, fs=7.0)
+_arrow(at2, (4.5, 1.55), (5.1, 1.55))
+for i in range(3):
+    _box(at2, 5.2 + i * 3.1, 0.7, 2.8, 1.7, f"round {i+1}", BLUE_LIGHT, ec=BLUE_DARK, fs=7.2)
+at2.text(14.6, 1.55, "$\\cdots$ hundreds of rounds, until\nthe request finishes",
+         fontsize=6.8, color=INK2, va="center")
+ab2.text(0.2, 2.85, "inside one round", fontsize=7.2, color=INK, fontweight="bold", va="center")
+_steps15 = [("get\nverdict", 2.0),
+            ("assemble chain\ncached winner on a hit\nbackup on a miss", 4.0),
+            ("glue forward\nKV + fork logits\nnothing generated", 3.8),
+            ("allocate\nbranches", 2.4),
+            ("tree decode\nx K steps", 2.6),
+            ("cache and\nrespond", 2.4)]
+_x15 = 0.2
+for _j, (_name, _w) in enumerate(_steps15):
+    _box(ab2, _x15, 0.35, _w, 2.0, _name, "#f4f3ee" if _j != 2 else "#dce9f9",
+         ec=INK2 if _j != 2 else BLUE_DARK, fs=6.3)
+    _x15 += _w
+    if _j < len(_steps15) - 1:
+        _arrow(ab2, (_x15, 1.35), (_x15 + 0.45, 1.35))
+        _x15 += 0.45
+fig.tight_layout()
+save(fig, "fig15_request_lifecycle")
