@@ -195,7 +195,7 @@ available from reinvesting verified time savings into better proposals.
    masking. Replay first token divergences against a shared verifier prefix
    and use the established greedy adjudication rules before interpreting
    timings.
-   [Prior correctness evidence](EXPERIMENT_SPECSCHED_VS_THEOREM12.md#full-experiment-results)
+   [Prior correctness evidence](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md#full-experiment-results)
 5. **Prioritize the cheapest evidence.** Screen A and B with baseline
    traces and kernel timings. Evaluate C on the same allocation traces in
    parallel with those measurements. Implement D if the timeline shows

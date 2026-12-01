@@ -1,12 +1,17 @@
-# SpecSched++ vs. Theorem 12 at a shared budget
+# Comparison against baselines
 
-## Research question
+Compare end-to-end decoding throughput and speculation-cache hit rate for five
+SSD configurations at matched lookahead and draft branch budgets.
 
-At the same draft branch-row budget, does SpecSched++ `intra_seq` use the
-budget more effectively than Theorem 12's static allocation? The primary
-outcome is the paired difference in end-to-end generated tokens per second
-at one shared, profiled operating point per batch size. Cache hits and
-accepted draft tokens per request-round explain how each policy used its rows.
+## Experiment arms
+
+| Arm | Branch allocation | Draft attention |
+| --- | --- | --- |
+| Uniform fan-out | Static equal fan-out at every outcome | Masked |
+| Geometric fan-out | Static Theorem 12 fan-out | Masked |
+| SpecSched++ without Flash-SSD | Per-request `intra_seq`, `rawc` prior | Masked |
+| SpecSched++ with Flash-SSD | Per-request `intra_seq`, same prior | Flash-SSD |
+| SpecSched++ with global auction and Flash-SSD | `batch_global`, shipped auction | Flash-SSD |
 
 ## Fixed setup
 
@@ -18,9 +23,6 @@ accepted draft tokens per request-round explain how each policy used its rows.
 | Batch sizes | 1, 2, 4, 8, 16 |
 | Decoding | Greedy, temperature zero, 256 generated tokens per evaluation prompt, EOS ignored |
 | Backup | JIT at batch size 1, fast at batch sizes 2–16 |
-| Attention | Existing masked-attention path in both arms, Flash-SSD disabled |
-| SpecSched++ | Per-request `intra_seq` allocation with the `rawc` prior |
-| Static baseline | Fixed Theorem 12 fan-out with the same lookahead and row budget as SpecSched++ |
 
 Reserve all five GPUs on one node and use the same ordered device list for
 every run. Keep the model snapshots, tokenizer, runtime, and CUDA placement
@@ -40,79 +42,102 @@ zero-based row ranges.
 | Theorem 12 calibration | 144–159 | 64 |
 | Warmup | 160–163 | 16 |
 
-The evaluation workload generates 131,072 tokens per run. Use raw prompts
+Each arm and repetition uses the same 512 evaluation prompts, 128 per
+dataset, and generates 256 output tokens per prompt (131,072 tokens per run). Use raw prompts
 without a chat template. The runner checks for overlap across phases before
-and after tokenization and fails on missing input. The short pilot uses
-profiling rows 128–131, pilot evaluation rows 132–135, calibration rows
-144–147, and the same warmup set. It generates 64 tokens per prompt at batch
-sizes 1 and 16 to exercise both backup modes and the masked path.
+and after tokenization and fails on missing input.
 
-## Profile and freeze the shared budget
+Freeze each batch by taking consecutive groups of `B` prompts from that
+interleaved order. Submit one group at a time with no cross-group refill.
+Reuse the same groups across arms and repetitions. Verify the
+batch manifest against these SHA-256 fingerprints of the nested raw-prompt
+lists, using the existing runner's compact JSON serialization.
 
-1. For each batch size, profile SpecSched++ at `(K, F)` equal to `(2,3)`,
-   `(4,3)`, `(4,4)`, `(6,3)`, and `(6,4)`. Here `F` encodes the total
-   budget `MQ = (K+1) × F`, giving 9, 15, 20, 21, and 28 branch rows per
-   request, respectively. The shared prefix is outside this count. Both
-   arms used a cap of eight rows per outcome in the original experiment.
-2. Time the drafter with CUDA events from the end of sending its response to
-   completion of the next cache population. Time verifier rank 0 from the
-   start of target verification through the acceptance decision, including
-   the TP work on that path. Compare the medians from post-warmup rounds at
-   the configured full batch size. Record draft service and backup timings
-   separately.
-3. Select the draft-to-verifier median time ratio closest to 1 from strictly
-   below it. Break ties by choosing fewer rows, then smaller `K`. If no
-   candidate qualifies, record that batch size as unresolved and omit its
-   held-out comparison. Freeze all selections before generating on the
-   held-out prompts.
+| Batch size | Groups | Manifest SHA-256 |
+| ---: | ---: | --- |
+| 1 | 512 | `269d6c9199076b18b355107ca0bf71155d8f8010c2fdc07227e6a547e487ed0e` |
+| 2 | 256 | `35d39cf858c3b61b2046c75a75331d6c2b05d0f5b930b1e99c5101be4421523b` |
+| 4 | 128 | `cd07d237dd920fb6dc3d4a57157abaadec97a0edf1078a0cea1c5e03ea63f5b2` |
+| 8 | 64 | `e6cd1adc8dde9f55bf444f6ef2e920ba88135f66eddbb5336208531f99ba3d29` |
+| 16 | 32 | `0593821e57d5b673a55d9e3099f0613579bcf250bf61107982c49a93c5aa9d08` |
 
-## Construct the static baseline
+## Match lookahead and budget
 
-Fit separate calibration parameters for the JIT and fast backup regimes,
-using batch sizes 1 and 2 respectively. Use constant-fan-out probes at
-`K=4` and `F ∈ {2,3,4,6,8}`. On requests served by the primary draft
-cache, estimate the stationary token acceptance probability `a` as the
-fraction accepted among verified draft tokens up to and including the
-first rejection or lookahead limit. Estimate the miss exponent `r` from
-next-round cache lookups for those same requests. Regress the log miss
-rate against log fan-out with the intercept fixed at zero, weighting each
-probe by lookup count and smoothing each miss proportion with a
-half-count on both hits and misses.
+Use the largest lookahead with a fitting budget at each batch size
+from the [optimized-engine budget sweep](budget_test.md#optimized-engine-re-run-main-commit-d48dacb-2026-11-27).
 
-For outcomes `j < K`, Theorem 12 uses weights `(1-a) × a^j`; the final,
-all-accepted outcome has weight `a^K`. Start at one row per outcome and
-assign each remaining row where it most reduces the modeled miss
-objective `Σ w_j × f_j^(-r)`, breaking ties toward the earlier outcome.
-This gives the bounded integer optimum with the exact shared budget.
-Within each batch size, use the resulting fixed fan-out for both current
-cache hits and misses. Archive the calibration counts, fitted parameters,
-and final list. Earlier hand-selected geometric schedules are historical
-results. [Original SSD paper and Theorem 12](https://arxiv.org/html/2603.03251v2#S4.Thmtheorem12)
+| Batch size | Lookahead `K` | Branch rows per request `MQ` |
+| ---: | ---: | ---: |
+| 1 | 4 | 6 |
+| 2 | 3 | 16 |
+| 4 | 3 | 12 |
+| 8 | 3 | 8 |
+| 16 | 3 | 4 |
+
+Use the exact same `K` and `MQ` in all five arms within each cell. Global
+auction may redistribute the round budget of `active_requests × MQ` across
+requests. Record actual branches and unused capacity. Exclude the shared
+prefix from the budget.
+
+- **Uniform fan-out.** Use equal widths wherever `MQ` divides by `K+1`.
+  For indivisible budgets, use a fixed near-uniform integer allocation.
+  Assign `MQ // (K+1)` branches to every outcome and one extra branch to
+  each of the first `MQ % (K+1)` outcomes in increasing `k` order. Archive the
+  exact vector because the remainder favors earlier outcomes.
+- **Geometric fan-out.** Use the capped geometric allocation in Theorem 12 of
+  the original SSD paper, with a separate all-accepted weight. Fit acceptance
+  probability `a` and miss exponent `r` on the calibration split. Use weights
+  `w_k = (1-a) × a^k` for `k<K` and `w_K = a^K`, corresponding to continuous
+  fan-out proportional to `w_k^(1/(1+r))`. Use the existing bounded integer
+  allocation to minimize `Σ w_k × f_k^(-r)` at the exact shared budget. Record
+  calibration inputs, fitted parameters, and the frozen fan-out vector.
+
+Both policies come from Section 4.1 of the
+[original SSD paper](paper/Speculative%20Speculative%20Decoding.pdf).
+
+## Correctness gate
+
+Before timing the full workload, exercise all five arms in all five cells
+on the frozen groups formed from profiling rows 128–131 of each dataset,
+at the same greedy 256-token output length. Compare all arms against the
+uniform baseline using exact output tokens and the existing verifier
+replay and exact-tie adjudication procedure. Check group membership,
+lookup counts, requested versus realized branch budgets, and branch
+counts by starting outcome. Require all five arms to pass in a cell
+before collecting its held-out results.
 
 ## Evaluate and report
 
-- Run five paired repetitions per resolved batch size. Alternate which
-  arm runs first, and use the same warmup, ordered prompts, output length,
-  and seed within each pair.
-- Require each arm to finish the complete workload with identical prompt
-  tokens and verified runtime branch-row accounting. Compare greedy output
-  tokens exactly first. If they differ, replay both arms and require each
-  to reproduce its measured stream. At the first divergence of every
-  affected prompt, require both choices to be among the two highest target
-  logits in both replays and an exact tie between those choices in at least
-  one replay. Archive the verifier evidence. Exclude replay timings from
-  the throughput comparison. Keep failed attempts' logs and rerun the
-  whole pair when resuming.
-- Report per-arm throughput and the paired absolute and relative throughput
-  differences. Include individual repetitions, the standard deviation of
-  paired differences, and a 95% percentile bootstrap interval over paired
-  run-level differences. Report request-weighted cache hit rate, accepted
-  draft tokens per request-round, draft overlap, verifier time, draft service
-  and backup timing, and time the verifier waits for the draft.
-- Treat the pilot as a validation run. A pilot with a qualifying budget
-  must pass both arms at that budget before the full evaluation. If the
-  pilot finds no qualifying budget, inspect its timing and correctness
-  evidence before collecting held-out measurements.
+- Run five matched repetitions per batch size using the same prompts, warmup,
+  generation settings, and seed within each repetition. Rotate arm order.
+  Require complete runs, verified branch accounting, and greedy equivalence
+  under the existing replay and exact-tie adjudication procedure. Retain logs
+  for failed runs and exclude their timings from performance conclusions.
+- Report end-to-end generated tokens per second over the timed decoding window
+  and pooled speculation-cache hit rate (hits divided by eligible request
+  lookups). Include the raw token, elapsed time, hit, and lookup totals per
+  repetition. Report paired throughput differences and cache-hit percentage
+  point differences against both static baselines. Also compare Flash-SSD on
+  versus off for per-request SpecSched++, and global auction versus
+  per-request allocation with Flash-SSD enabled in both arms.
+- For each of the three SpecSched++ arms, record the realized branch-count
+  vector `[n_0, …, n_K]` per request and cache-build round. Count each real
+  branch once at the outcome where it starts. Here `k` is the number of
+  previously proposed tokens accepted in that outcome. Include zero-count bins
+  and exclude padding. For example, with `K=3` and a 20-branch allocation,
+  `[8, 6, 4, 2]` means 8 branches start at `k=0`, 6 at `k=1`, 4 at `k=2`,
+  and 2 at `k=3`.
+- Check that each vector sums to the actual branch count for that request
+  and that batch totals respect the shared budget. Report per-depth totals
+  and shares of all realized branches by arm, batch size, lookahead, budget,
+  and repetition. Archive the per-request vectors so auction redistribution
+  can be inspected. Collect the detailed trace in a matched replay if logging
+  changes timed throughput and verify its aggregate counts against the timed run.
+
+## Prior two-arm experiment
+
+The sections below record the earlier masked comparison of per-request
+SpecSched++ and Theorem 12. The five-arm comparison is planned.
 
 ## Pilot budgets
 

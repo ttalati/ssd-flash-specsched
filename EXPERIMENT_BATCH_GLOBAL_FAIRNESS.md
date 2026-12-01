@@ -169,7 +169,7 @@ substitute random prompts.
    tokens and logit margins. Use the existing greedy adjudication procedure
    and retain the evidence. Resolve unexplained divergences before accepting
    the corresponding throughput measurements.
-   [Prior greedy correctness results](EXPERIMENT_SPECSCHED_VS_THEOREM12.md#full-experiment-results)
+   [Prior greedy correctness results](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md#full-experiment-results)
 5. **Confirm on multiple held-out prompt blocks.** Randomize or balance arm
    order within each paired timing block. Use pilot timing variance to choose
    repetitions and use multiple distinct held-out prompt blocks for workload
