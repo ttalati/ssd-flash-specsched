@@ -815,7 +815,13 @@ after the accepted point and the stale speculative KV beyond it is
 overwritten in place. A paged slot is just an address, so this rewind
 costs nothing. The write count per round is therefore constant while
 the net advance of the committed prefix varies, a full hit grows it by
-$K{+}1$ positions and a full miss by only the recovery token. Scratch
+$K{+}1$ positions and a full miss by only the recovery token. The
+optimistic writes also cost almost nothing in capacity. At most $K{+}1$
+unratified positions per request sit in the pages at any moment, the
+branches' KV never touches the pages at all, and both speculative
+regions are bounded by the knobs rather than by context length, so
+speculation adds a fixed, small slice of draft-side KV on top of the
+prefix. Scratch
 KV is never promoted anywhere. During the round it holds the KV of
 every branch, all $R$ strips, since each branch must attend its own
 earlier tokens to keep drafting, so a round keeps everything
