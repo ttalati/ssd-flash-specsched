@@ -1106,6 +1106,19 @@ $T{=}0.7$, $B{=}8$, the full stack reaches \tps{798.7} (.869) vs.\
 kernels-only 788.7 (.809), autoregressive 491.8, the authors' default
 466.6 (.791), and the best static 648.4 (.811)---i.e.\ $1.62\times$
 autoregressive, $+71\%$ over the default, $+23\%$ over best static.
+Absolute throughput at temperature is lower for every speculative
+system while autoregressive is essentially unchanged (491.8 vs.\
+493.0), and the reason is acceptance rather than the engine. At
+$T{=}0.7$ the target samples instead of taking its argmax, so
+agreement with the draft becomes probabilistic even where the two
+distributions are close, and fewer draft tokens survive each verify
+pass. The bonus token is likewise sampled from a spread distribution
+rather than pinned to the most likely token, so the cached candidates
+cover it less often (our hit rate eases from .884 to .869).
+Speculative throughput is tokens committed per verify pass times
+passes per second, and temperature cuts the first factor for every
+system that speculates. Autoregressive commits exactly one token per
+pass either way, which is why it alone does not move.
 Per-dataset wins at $B{=}8$, $T{=}0$ (ours vs.\ the authors' default)
 are $+22.8\%$ (GSM8K), $+19.7\%$ (HumanEval), $+40.6\%$ (Alpaca), and
 $+45.5\%$ (UltraFeedback). The split is systematic. The two structured
