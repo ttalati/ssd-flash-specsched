@@ -47,11 +47,10 @@ setup.
    fixed batch budgets. There are no experiment results or speedup claims
    yet.
    [Auction protocol](EXPERIMENT_BATCH_GLOBAL_FAIRNESS.md)
-6. **SpecSched++ vs. Theorem 12 fan-out — profiling completed; held-out
-   comparison stopped at the correctness gate.** Refined profiling favored
-   Theorem 12 by 2.62%, 3.05%, and 2.92% at B=2, 4, and 16, while SpecSched++
-   was 5.57% faster at B=8; these were separate profiling runs, not held-out
-   pairs. The first B=1 held-out pair showed Theorem 12 1.88% faster, but
-   failed D10 tie adjudication, so no correctness-qualified throughput
-   conclusion is available.
-   [Protocol and results to date](EXPERIMENT_SPECSCHED_VS_THEOREM12.md)
+6. **Comparison against baselines — planned.** Compare throughput and
+   speculation-cache hit rate across uniform fan-out, Theorem 12 geometric
+   fan-out, per-request SpecSched++ with Flash-SSD off and on, and
+   global-auction SpecSched++ with Flash-SSD on. Each run uses 512 prompts
+   with 256 output tokens per prompt. Record branch counts by starting
+   outcome `k=0…K` for all three SpecSched++ arms.
+   [Comparison protocol and prior results](EXPERIMENT_COMPARISON_AGAINST_BASELINES.md)
