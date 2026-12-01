@@ -259,12 +259,24 @@ outcome is a hit (free drafting) whereas a miss falls back to a \emph{backup} th
 It helps to keep a request's lifecycle on the draft GPU in view. A new
 request is ingested exactly once by an ordinary causal prefill, a stock
 kernel with no branch structure and nothing to mask, which writes the
-prompt's KV. Everything after that is rounds, each one a glue forward
-plus $K$ tree-decode steps, repeated for the request's whole life.
-Branches only exist inside rounds, so the masked attention above, the
-budget allocation question, and every cost and change discussed in this
-paper live there. Both engines share the identical stock prompt
-prefill, and its one-time cost is amortized over hundreds of rounds.
+prompt's KV. The draft never prefills again. Every later round extends
+its cache incrementally, and a round has a fixed anatomy. The draft
+receives the verifier's verdict and recovery token, assembles the
+round's chain (on a hit the winning branch's cached tokens, on a miss
+a jit-drafted or filler chain, \S\ref{sec:backup}), and runs a
+\emph{glue forward} over those $K{+}1$ tokens. The glue forward
+generates nothing. Its tokens already exist as integers, and the pass
+produces exactly two things, their KV (written to the paged cache at
+their true positions and into a buffer the branches read) and the
+logits at each chain position, which are the stop-position confidences
+and bonus candidates the allocator consumes. The allocator then places
+the branch budget, $K$ tree-decode steps grow every branch by one
+token, and the finished speculations are cached under their outcome
+keys for the next verdict. Branches only exist inside rounds, so the
+masked attention above, the budget allocation question, and every cost
+and change discussed in this paper live there. Both engines share the
+identical stock prompt prefill, and its one-time cost is amortized
+over hundreds of rounds.
 
 \begin{figure*}[t]
 \centering
