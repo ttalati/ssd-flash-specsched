@@ -256,6 +256,16 @@ diagonals. Figure~\ref{fig:masks} (left) shows its shape, and what
 materializing it costs is the subject of \S\ref{sec:flash}. A covered
 outcome is a hit (free drafting) whereas a miss falls back to a \emph{backup} that we talk about next.
 
+It helps to keep a request's lifecycle on the draft GPU in view. A new
+request is ingested exactly once by an ordinary causal prefill, a stock
+kernel with no branch structure and nothing to mask, which writes the
+prompt's KV. Everything after that is rounds, each one a glue forward
+plus $K$ tree-decode steps, repeated for the request's whole life.
+Branches only exist inside rounds, so the masked attention above, the
+budget allocation question, and every cost and change discussed in this
+paper live there. Both engines share the identical stock prompt
+prefill, and its one-time cost is amortized over hundreds of rounds.
+
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.86\textwidth]{fig8_ssd_flow.pdf}
