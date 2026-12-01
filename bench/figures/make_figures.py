@@ -543,7 +543,11 @@ fig.tight_layout()
 save(fig, "fig10_prob_model")
 
 # ------------------------------------------------------------------ fig 11
+# Redesigned 2026-12-01 to match the talk's telling: one hue family, the
+# wasted (masked-out but still paid-for) area drawn explicitly, and the
+# stage boxes recolored to mirror the mask's three regions one-to-one.
 fig, (al, ar) = plt.subplots(1, 2, figsize=(7.2, 3.4), width_ratios=[1.15, 1])
+C_WASTE, C_PREFIX, C_GLUE, C_OWN = "#efede6", BLUE_LIGHT, BLUE_DARK, INK
 # left: the vanilla mask (schematic: 6 branch rows; prefix 7 | glue 6 | scratch 6)
 Lp, Wg, Ws, Rr = 7, 6, 6, 6
 M = np.zeros((Rr, Lp + Wg + Ws))
@@ -553,37 +557,39 @@ for i, f in enumerate(forks):
     M[i, Lp:Lp + f] = 2
 for i in range(Rr):                            # per-step diagonal (own slot)
     M[i, Lp + Wg + i] = 3
-cmap = ListedColormap(["#ffffff", BLUE_LIGHT, "#c9b8e8", AQUA])
+cmap = ListedColormap([C_WASTE, C_PREFIX, C_GLUE, C_OWN])
 al.imshow(M, cmap=cmap, aspect="auto", vmin=0, vmax=3)
 al.set_xticks([]); al.set_yticks([])
 for spine in al.spines.values(): spine.set_color(AXIS)
-al.axvline(Lp - 0.5, color=INK2, lw=0.8); al.axvline(Lp + Wg - 0.5, color=INK2, lw=0.8)
+al.axvline(Lp - 0.5, color="white", lw=1.2); al.axvline(Lp + Wg - 0.5, color="white", lw=1.2)
 al.text(Lp/2 - .5, -0.9, "prefix block\n(all ones)", ha="center", fontsize=6.6, color=BLUE_DARK)
-al.text(Lp + Wg/2 - .5, -0.9, "glue staircase\n(col $\\leqq$ fork)", ha="center", fontsize=6.6, color="#6a4fa3")
-al.text(Lp + Wg + Ws/2 - .5, -0.9, "per-step diagonals\n(own slots)", ha="center", fontsize=6.6, color=AQUA)
+al.text(Lp + Wg/2 - .5, -0.9, "glue staircase\n(col $\\leqq$ fork)", ha="center", fontsize=6.6, color=BLUE_DARK)
+al.text(Lp + Wg + Ws/2 - .5, -0.9, "per-step diagonals\n(own slots)", ha="center", fontsize=6.6, color=INK)
+al.text(Lp + Wg + 1.4, 4.1, "masked out,\nstill built, moved\nand read", ha="center",
+        fontsize=6.3, color=INK2, style="italic")
 al.set_ylabel("branch rows ($R$)", fontsize=7)
-al.set_xlabel("keys: prefix $L$  |  scratch (up to $RK$) --- rebuilt and read EVERY step",
+al.set_xlabel("keys: prefix $L$  |  glue $K{+}1$  |  scratch (up to $RK$)",
               fontsize=6.8)
-al.set_title("Vanilla: one dense masked attention\n$\\Theta(KR(L{+}RK))$ mask bytes per round (grows with $K$)",
+al.set_title("Vanilla: one dense masked attention, rebuilt every step\n$\\Theta(KR(L{+}RK))$ mask bytes per round (grows with $K$)",
              fontsize=7.8, pad=30)
-# right: the three stages
+# right: the three stages, colored to match the mask regions one-to-one
 ar.set_xlim(0, 10); ar.set_ylim(0, 10); ar.axis("off")
 _box(ar, 0.4, 7.1, 9.2, 2.3,
      "Stage 1 --- shared prefix (frozen this round)\nALL branch queries, dense, NO mask\nplanned once per ROUND, reused by all $K$ steps",
-     "#dce9f9", ec=BLUE, fs=6.9)
+     C_PREFIX, ec=BLUE_DARK, fs=6.9)
 _box(ar, 0.4, 4.4, 4.4, 2.1,
-     "Stage 2 --- glue\nloop bound:\ncol $\\leqq$ parent fork", "#e9e2f6", ec="#6a4fa3", fs=6.9)
+     "Stage 2 --- glue\nloop bound:\ncol $\\leqq$ parent fork", C_GLUE, ec=BLUE_DARK, fs=6.9, tc="white")
 _box(ar, 5.2, 4.4, 4.4, 2.1,
-     "Stage 3 --- tree decode\n($\\times K$ steps)\nown slots $0..t$", "#d9f2e8", ec=AQUA, fs=6.9)
-_box(ar, 2.0, 1.1, 6.0, 1.9,
-     "exact log-sum-exp merge of partials\n$(O, L)$ --- same algebra as FlashAttention",
+     "Stage 3 --- tree decode\n($\\times K$ steps)\nown slots $0..t$", C_OWN, ec=INK, fs=6.9, tc="white")
+_box(ar, 1.4, 1.1, 7.2, 1.9,
+     "exact FlashAttention merge of each row's partials\n$O = (2^{L_1}O_1 + 2^{L_2}O_2)\\,/\\,(2^{L_1} + 2^{L_2})$",
      "#f4f3ee", ec=INK2, fs=6.9)
 _arrow(ar, (5.0, 7.1), (5.0, 6.6), color=INK2)
 _arrow(ar, (2.6, 4.4), (4.0, 3.0), color=INK2)
 _arrow(ar, (7.4, 4.4), (6.0, 3.0), color=INK2)
 ar.text(5.0, 0.35, "mask bytes: ZERO --- invalid pairs are never computed",
         ha="center", fontsize=7.0, color=INK, fontweight="bold")
-ar.set_title("Flash-SSD: the mask's structure\nbecomes loop bounds + merges", fontsize=7.8, pad=30)
+ar.set_title("Flash-SSD: the same three regions\nas three kernels + exact merges", fontsize=7.8, pad=30)
 fig.tight_layout()
 save(fig, "fig11_mask_vs_stages")
 
@@ -673,3 +679,74 @@ fig.suptitle("Measured allocation at the headline cell ($K{=}4$, $F{=}3$, $B{=}8
              fontsize=8.8, fontweight="bold", y=1.08)
 fig.tight_layout()
 save(fig, "fig13_alloc_distribution")
+
+# ------------------------------------------------------------------ fig 14
+# Draft-size ablation: kernel gain vs how far the vanilla draft step
+# overshoots the verify pass. Numbers hand-copied from paper tab:draftdepth
+# (Qwen3-32B, F=3, scheduler off; draft_ms, verify_ms, gain %).
+OVERLAP_ROWS = [
+    # draft, B, K, draft_ms, verify_ms, gain_pct
+    ("0.6B", 1, 3, 16.1, 21.3, -0.2), ("0.6B", 1, 4, 20.2, 21.4, -0.2),
+    ("0.6B", 8, 3, 19.9, 22.4,  0.9), ("0.6B", 8, 4, 25.3, 22.6,  7.3),
+    ("1.7B", 1, 3, 20.8, 21.3,  5.8), ("1.7B", 1, 4, 26.5, 21.4, 11.6),
+    ("1.7B", 8, 2, 17.9, 22.0, -0.6), ("1.7B", 8, 3, 25.0, 22.3, 13.1),
+    ("1.7B", 8, 4, 32.9, 22.5, 18.2),
+]
+fig, ax = plt.subplots(figsize=(3.5, 2.7))
+ax.axvspan(-7, 0, color="#f4f3ee", zorder=0)
+ax.text(-3.6, 7.5, "draft hides under\nverify: no gain", ha="center",
+        fontsize=6.4, color=INK2, style="italic")
+ax.text(5.4, 2.2, "gain grows with\nthe overshoot", ha="center",
+        fontsize=6.4, color=INK2, style="italic")
+ax.axvline(0, color=AXIS, lw=0.9, ls="--", zorder=1)
+ax.axhline(0, color=AXIS, lw=0.9, zorder=1)
+for d, B, K, dm, vm, g in OVERLAP_ROWS:
+    ax.scatter(dm - vm, g, s=34, zorder=3,
+               c=GRAY if d == "0.6B" else BLUE,
+               marker="o" if B == 1 else "s",
+               edgecolors="white", linewidths=0.5)
+    ax.annotate(f"K={K}", (dm - vm, g), textcoords="offset points",
+                xytext=(5, -2.5), fontsize=5.6, color=INK2)
+ax.set_xlim(-7, 11.5)
+ax.set_xlabel("vanilla draft step $-$ verify pass (ms)", fontsize=7)
+ax.set_ylabel("kernel gain over vanilla (%)", fontsize=7)
+ax.tick_params(labelsize=6.5)
+from matplotlib.lines import Line2D
+ax.legend(handles=[
+    Line2D([], [], color=GRAY, marker="o", ls="", ms=4.5, label="0.6B draft, $B{=}1$"),
+    Line2D([], [], color=GRAY, marker="s", ls="", ms=4.5, label="0.6B draft, $B{=}8$"),
+    Line2D([], [], color=BLUE, marker="o", ls="", ms=4.5, label="1.7B draft, $B{=}1$"),
+    Line2D([], [], color=BLUE, marker="s", ls="", ms=4.5, label="1.7B draft, $B{=}8$"),
+], fontsize=5.8, loc="upper left", handletextpad=0.2)
+ax.set_title("Kernel gain is set by the draft--verify overlap", fontsize=8.2)
+fig.tight_layout()
+save(fig, "fig14_draft_size_overlap")
+
+# ------------------------------------------------------------------ fig 15
+# Request lifecycle on the draft GPU (schematic; paper sec 2.2).
+fig, (at2, ab2) = plt.subplots(2, 1, figsize=(7.2, 2.7))
+for a in (at2, ab2):
+    a.set_xlim(0, 20); a.set_ylim(0, 3); a.axis("off")
+_box(at2, 0.2, 0.7, 4.2, 1.7, "prompt prefill\n(once, stock causal kernel)", "#f4f3ee", ec=INK2, fs=7.0)
+_arrow(at2, (4.5, 1.55), (5.1, 1.55))
+for i in range(3):
+    _box(at2, 5.2 + i * 3.1, 0.7, 2.8, 1.7, f"round {i+1}", BLUE_LIGHT, ec=BLUE_DARK, fs=7.2)
+at2.text(14.6, 1.55, "$\\cdots$ hundreds of rounds, until\nthe request finishes",
+         fontsize=6.8, color=INK2, va="center")
+ab2.text(0.2, 2.85, "inside one round", fontsize=7.2, color=INK, fontweight="bold", va="center")
+_steps15 = [("get\nverdict", 2.0),
+            ("assemble chain\ncached winner on a hit\nbackup on a miss", 4.0),
+            ("glue forward\nKV + fork logits\nnothing generated", 3.8),
+            ("allocate\nbranches", 2.4),
+            ("tree decode\nx K steps", 2.6),
+            ("cache and\nrespond", 2.4)]
+_x15 = 0.2
+for _j, (_name, _w) in enumerate(_steps15):
+    _box(ab2, _x15, 0.35, _w, 2.0, _name, "#f4f3ee" if _j != 2 else "#dce9f9",
+         ec=INK2 if _j != 2 else BLUE_DARK, fs=6.3)
+    _x15 += _w
+    if _j < len(_steps15) - 1:
+        _arrow(ab2, (_x15, 1.35), (_x15 + 0.45, 1.35))
+        _x15 += 0.45
+fig.tight_layout()
+save(fig, "fig15_request_lifecycle")
