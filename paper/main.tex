@@ -6,6 +6,7 @@
 \usepackage{microtype}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
+\usepackage{flafter}
 \usepackage{titlesec}
 \titlespacing*{\section}{0pt}{1.1em}{0.5em}
 \titlespacing*{\subsection}{0pt}{0.9em}{0.4em}
@@ -180,11 +181,17 @@ $2.01\times$ autoregressive and $+47\%$ over the authors' default
 configuration. The scheduler is also a win entirely on its own, with no
 kernel changes at all: run on the authors' completely unmodified engine
 it adds $+7.8\%$.
-All results are from one model family (Qwen3, with a 0.6B draft) and one
-GPU type (A100-40GB). The kernels contribute nothing at 32B batch
+All results are from one model family (Qwen3) and one GPU type
+(A100-40GB), and all headline results use a 0.6B draft; a draft-size
+ablation (\S\ref{sec:draftsize}) repeats the 32B experiments with a
+1.7B draft. The kernels contribute nothing at 32B batch
 size~1, because at that scale verification takes so long that the
 draft's work is hidden behind it entirely. Making drafting faster
-cannot show up when drafting was never on the critical path. The 32B
+cannot show up when drafting was never on the critical path. The
+ablation tests that explanation as a prediction: a slower 1.7B draft
+puts drafting back on the critical path, and the same kernels are then
+worth $+11.6\%$ at that cell ($+5.8\%$ once the speculation depth is
+retuned for the larger draft). The 32B
 gains live at batch instead: by $B{=}8$ verification is amortized across
 requests and drafting re-approaches the critical path, where the full
 stack is $+47\%$ over the authors' default. And the scheduler's
@@ -214,9 +221,10 @@ log-sum-exp merges and shape-based dispatch; this makes draft rounds flat in $K$
 \item A measurement methodology and results: a 12-cell matched-budget
 matrix, an isolation grid (scheduler on/off $\times$ kernels on/off)
 proving the two contributions independent and additive,
-cross-batch and cross-scale grids with dual static baselines, and a
-replication of the original paper's headline before beating it
-(\S\ref{sec:eval}).
+cross-batch and cross-scale grids with dual static baselines, a
+draft-size ablation that tests the overlap account on a second draft
+model, and a replication of the original paper's headline before
+beating it (\S\ref{sec:eval}).
 \item Some negative results: tree-of-trees speculation, the paper's
 Saguaro-C sampling knob, calibrated estimators, an offline acceptance
 oracle, and an unfloored cross-request objective (\S\ref{sec:negative}).
@@ -236,7 +244,7 @@ decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
 
 \subsection{The SSD system}
 
-As stated SSD is an improvement over regular speculative decode, which introduces a sequential dependency: the verifier in a round must wait on the draft tokens. SSD attempts to remove this dependency by parallelizing drafting and verifying through essentially speculatively drafting for the next round. The main cost are having to explicitly have separate hardware which drafts and speculates (hence also communication cost) as well as making sure speculation misses are not too high, otherwise most of the drafted tokens are either useless or it will introduce stalls again. A round proceeds in steady state as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
+As stated SSD is an improvement over regular speculative decode, which introduces a sequential dependency: the verifier in a round must wait on the draft tokens. SSD attempts to remove this dependency by parallelizing drafting and verifying through essentially speculatively drafting for the next round. The main costs are having to explicitly have separate hardware which drafts and speculates (hence also communication cost) as well as making sure speculation misses are not too high, otherwise most of the drafted tokens are either useless or it will introduce stalls again. A round proceeds in steady state as follows (Figure~\ref{fig:flow}). The target verifies the draft's $K$
 speculated tokens for each request in one batched forward pass.
 Verification is prefix-structured: it stops at the first rejected token,
 having accepted $k \in \{0..K\}$ tokens, and emits one \emph{bonus} token
@@ -310,7 +318,7 @@ output tokens each (131{,}072 tokens total), prompts interleaved across
 datasets, greedy decoding unless a temperature is stated, on
 A100-SXM4-40GB GPUs. Qwen3-14B runs TP=2 plus a dedicated draft GPU;
 Qwen3-32B runs TP=4 plus a draft GPU---the paper's own topology, with the
-paper's 0.6B draft. Run-to-run variance on identical configurations is
+paper's 0.6B draft (\S\ref{sec:draftsize} repeats the 32B cells with a 1.7B draft). Run-to-run variance on identical configurations is
 ${\sim}1\%$ (three healthy runs of the same $B{=}8$ cell measure
 929.6/930.6/\tps{939.0}).
 
@@ -552,24 +560,6 @@ request's measured acceptance EMA falls below $0.25$. We used this as potentiall
 \subsection{Which probability model? The estimator ablation}
 \label{sec:estimator}
 
-\begin{table}[t]
-\centering\small
-\begin{tabular}{@{}lcc@{}}
-\toprule
-acceptance model & $T{=}0$ (hit) & $T{=}0.7$ (hit) \\
-\midrule
-raw confidence $c(j)$ (ships) & \textbf{752.7} (.878) & \textbf{607.6} (.868) \\
-$\gamma \cdot c$, $\gamma = \bar\alpha/\bar c$ & 741.3 (.856) & 586.7 (.843) \\
-$\gamma$-EMA $\cdot\, c$ & 736.2 (.858) & 590.9 (.845) \\
-offline rank-CDF table & 729.5 (.856) & 583.3 (.837) \\
-flat per-request $\bar\alpha$ & 728.2 (.839) & --- \\
-\bottomrule
-\end{tabular}
-\caption{Five acceptance models, end-to-end tok/s (cache-hit rate) at the
-scheduler showcase cell (flash+scheduler, $K{=}6$, $B{=}8$, Qwen3-14B).}
-\label{tab:estimator}
-\end{table}
-
 The previous section's model is the one that we ended up finding best success in increasing throughput and hit rate in. Before settling
 on it we tried hard to beat it, ablating five versions of $\hat\alpha$
 end-to-end (Table~\ref{tab:estimator},
@@ -591,10 +581,29 @@ difficulty since all the probabilities will be inflated. Calibrating against a s
 EMA of \emph{past} confidence instead keeps a hard round looking hard.
 The third is a control: throw the per-token signal away
 entirely and give every position the request's flat average
-$\bar\alpha$. The last method is motivated by stopping estimating and rathering measuring. Specifically we log
+$\bar\alpha$. The last method is motivated by not estimating at all and
+measuring instead. Specifically we log
 real (draft entropy, target outcome) pairs offline, bin them by
 entropy, and read acceptance probabilities off the fitted table. All
 four methods seemed reasonable but none of them beat the model we introduced earlier.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+acceptance model & $T{=}0$ (hit) & $T{=}0.7$ (hit) \\
+\midrule
+raw confidence $c(j)$ (ships) & \textbf{752.7} (.878) & \textbf{607.6} (.868) \\
+$\gamma \cdot c$, $\gamma = \bar\alpha/\bar c$ & 741.3 (.856) & 586.7 (.843) \\
+$\gamma$-EMA $\cdot\, c$ & 736.2 (.858) & 590.9 (.845) \\
+offline rank-CDF table & 729.5 (.856) & 583.3 (.837) \\
+flat per-request $\bar\alpha$ & 728.2 (.839) & --- \\
+\bottomrule
+\end{tabular}
+\caption{Five acceptance models, end-to-end tok/s (cache-hit rate) at the
+scheduler showcase cell (flash+scheduler, $K{=}6$, $B{=}8$, Qwen3-14B).}
+\label{tab:estimator}
+\end{table}
 
 We try to answer why in these three findings.
 \begin{enumerate}\itemsep1pt
@@ -974,7 +983,7 @@ the scheduler off in both arms, and they are the cleanest confirmation
 of the system's economics (the paper's Theorem~7 speedup model, with
 drafting hidden behind verification on hits): the same code is worth a
 quarter more throughput or nothing at all, depending only on which side
-of the overlap is critical.
+of the overlap is critical. \S\ref{sec:draftsize} turns this account into a prediction, by swapping in a slower draft, and tests it.
 
 A tempting corollary is that a verify-bound system has \emph{free}
 draft capacity: once rounds are cheap, the draft finishes early and
@@ -1000,6 +1009,16 @@ round, is the open lever we leave to future work (\S\ref{sec:future}).
 
 \subsection{Isolating the two contributions}
 \label{sec:factorial}
+
+Table~\ref{tab:factorial} and Figure~\ref{fig:factorial}: the kernels
+add ${\sim}{+}25\%$ with or
+without the scheduler; the scheduler adds $+6$--$8$ hit points with or
+without the kernels. Neither contribution is an artifact of the other,
+and the scheduler's throughput conversion is \emph{larger} on the slower
+engine ($+7.8\%$ vs.\ $+4.6\%$ at $K{=}6$): vanilla's mask-bound rounds
+keep drafting nearer the critical path, so hits are worth more there. Our
+kernels partially obsolete our scheduler's time savings, and both
+effects are measured.
 
 \begin{table}[t]
 \centering\small
@@ -1031,18 +1050,20 @@ time).}
 \label{fig:factorial}
 \end{figure}
 
-Table~\ref{tab:factorial} and Figure~\ref{fig:factorial}: the kernels
-add ${\sim}{+}25\%$ with or
-without the scheduler; the scheduler adds $+6$--$8$ hit points with or
-without the kernels. Neither contribution is an artifact of the other,
-and the scheduler's throughput conversion is \emph{larger} on the slower
-engine ($+7.8\%$ vs.\ $+4.6\%$ at $K{=}6$): vanilla's mask-bound rounds
-keep drafting nearer the critical path, so hits are worth more there. Our
-kernels partially obsolete our scheduler's time savings, and both
-effects are measured.
-
 \subsection{The matched-budget matrix and hillclimb}
 \label{sec:matrix}
+
+Across four budgets $\times$ three systems (Table~\ref{tab:matrix}),
+every system peaks at the same budget ($K{=}4$, $F{=}3$): the optimal
+budget is a property of the model pair, not of the system. A hillclimb
+with the scheduler active confirms a local optimum: $F{=}4$ loses
+$-5.1\%$ despite reaching the best hit rate recorded (.900), because the
+fourth branch per position buys $+1.6$ hit points that do not repay
+their draft compute, and $K{=}5$ loses $-13.5\%$ to acceptance decay.
+The $F$ cost
+is system-independent ($-2.2\%$ in vanilla, $-2.3\%$ with kernels,
+$+3.2$ hit points in both). In the (hit rate, throughput) plane, the full
+stack owns the entire Pareto frontier (Figure~\ref{fig:pareto}).
 
 \begin{table}[t]
 \centering\small
@@ -1063,18 +1084,6 @@ beats: autoregressive 493.0, synchronous SD 457.8.}
 \label{tab:matrix}
 \end{table}
 
-Across four budgets $\times$ three systems (Table~\ref{tab:matrix}),
-every system peaks at the same budget ($K{=}4$, $F{=}3$): the optimal
-budget is a property of the model pair, not of the system. A hillclimb
-with the scheduler active confirms a local optimum: $F{=}4$ loses
-$-5.1\%$ despite reaching the best hit rate recorded (.900), because the
-fourth branch per position buys $+1.6$ hit points that do not repay
-their draft compute, and $K{=}5$ loses $-13.5\%$ to acceptance decay.
-The $F$ cost
-is system-independent ($-2.2\%$ in vanilla, $-2.3\%$ with kernels,
-$+3.2$ hit points in both). In the (hit rate, throughput) plane, the full
-stack owns the entire Pareto frontier (Figure~\ref{fig:pareto}).
-
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.92\textwidth]{fig6_matched_budget_pareto.pdf}
@@ -1086,49 +1095,6 @@ the Pareto frontier is entirely full-stack.}
 
 \subsection{Headline grids}
 \label{sec:grids}
-
-\begin{table}[t]
-\centering\small
-\setlength{\tabcolsep}{3.4pt}
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-tok/s & $B{=}1$ & $B{=}2$ & $B{=}4$ & $B{=}8$ & $B{=}16$ \\
-\midrule
-autoregressive (TP=2) & 67.0 & 131.2 & 258.9 & 493.0 & 926.6 \\
-sync-SD ($K{=}5$) & 92.1 & 163.7 & 278.4 & 457.8 & 724.6 \\
-authors' default ($K{=}6$) & --- & 182.7 & 303.5 & 550.9 & 885.8 \\
-best static baseline & 125.7 & 245.9 & 418.6 & 746.1 & 1240.7 \\
-\textbf{ours (full stack)} & \textbf{144.6} & \textbf{284.7} & \textbf{531.1} & \textbf{941.1} & \textbf{1486.2} \\
-\bottomrule
-\end{tabular}
-\caption{Qwen3-14B across batch sizes (131k instrument, greedy). Ours
-$= 2.16/2.17/2.05/1.91/1.60\times$ autoregressive, $+15$--$27\%$ over the
-best tuned static baseline, hit .883--.884 at every batch size.}
-\label{tab:grid}
-\end{table}
-
-\begin{table}[t]
-\centering\small
-\begin{tabular}{@{}lcc@{}}
-\toprule
-Qwen3-32B, $B{=}8$ & tok/s & hit \\
-\midrule
-autoregressive (TP=4) & 394.2 & --- \\
-authors' default ($K{=}6$, $F{=}3$) & 539.6 & .772 \\
-Flash kernels only ($K{=}6$) & 705.0 & .771 \\
-best geometric (Thm.~12) & 725.7 & .799 \\
-best constant ($K{=}4$) & 726.3 & .794 \\
-kernels + scheduler ($K{=}6$) & 736.8 & .853 \\
-Flash kernels ($K{=}4$) & 778.4 & .795 \\
-\textbf{ours: full stack ($K{=}4$)} & \textbf{793.1} & \textbf{.861} \\
-\bottomrule
-\end{tabular}
-\caption{The paper's own target model (Qwen3-32B, TP=4 + draft GPU). Ours
-$= 2.01\times$ autoregressive, $+47.0\%$ over the authors' default. At
-$B{=}1$: autoregressive 50.4, vanilla SSD 114.9 ($2.28\times$, matching
-the paper's published $2.29\times$), ours 115.0.}
-\label{tab:32b}
-\end{table}
 
 \textbf{Qwen3-14B, across batch} (Table~\ref{tab:grid},
 Figure~\ref{fig:scaling}): $2.16/2.17/2.05/1.91/1.60\times$
@@ -1155,6 +1121,26 @@ scheduler fixes, since its signal is exactly the spread in the draft's
 confidence. The implication is that the gains are largest on open-ended,
 high-entropy text, the traffic a general serving system mostly
 sees, and smallest where speculation was already easy.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+tok/s & $B{=}1$ & $B{=}2$ & $B{=}4$ & $B{=}8$ & $B{=}16$ \\
+\midrule
+autoregressive (TP=2) & 67.0 & 131.2 & 258.9 & 493.0 & 926.6 \\
+sync-SD ($K{=}5$) & 92.1 & 163.7 & 278.4 & 457.8 & 724.6 \\
+authors' default ($K{=}6$) & --- & 182.7 & 303.5 & 550.9 & 885.8 \\
+best static baseline & 125.7 & 245.9 & 418.6 & 746.1 & 1240.7 \\
+\textbf{ours (full stack)} & \textbf{144.6} & \textbf{284.7} & \textbf{531.1} & \textbf{941.1} & \textbf{1486.2} \\
+\bottomrule
+\end{tabular}
+\caption{Qwen3-14B across batch sizes (131k instrument, greedy). Ours
+$= 2.16/2.17/2.05/1.91/1.60\times$ autoregressive, $+15$--$27\%$ over the
+best tuned static baseline, hit .883--.884 at every batch size.}
+\label{tab:grid}
+\end{table}
 
 \textbf{Anatomy of the batch axis.} Three forces move as $B$ grows, and
 together they explain why absolute throughput rises while the multiplier
@@ -1185,6 +1171,29 @@ visible down the table: the kernel edge shrinks as the target grows while
 the scheduler's hit edge grows ($+6.2$ points at 14B, $+6.6$ at 32B at
 the headline budget; $+8.2$ at matched $K{=}6$).
 
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Qwen3-32B, $B{=}8$ & tok/s & hit \\
+\midrule
+autoregressive (TP=4) & 394.2 & --- \\
+authors' default ($K{=}6$, $F{=}3$) & 539.6 & .772 \\
+Flash kernels only ($K{=}6$) & 705.0 & .771 \\
+best geometric (Thm.~12) & 725.7 & .799 \\
+best constant ($K{=}4$) & 726.3 & .794 \\
+kernels + scheduler ($K{=}6$) & 736.8 & .853 \\
+Flash kernels ($K{=}4$) & 778.4 & .795 \\
+\textbf{ours: full stack ($K{=}4$)} & \textbf{793.1} & \textbf{.861} \\
+\bottomrule
+\end{tabular}
+\caption{The paper's own target model (Qwen3-32B, TP=4 + draft GPU). Ours
+$= 2.01\times$ autoregressive, $+47.0\%$ over the authors' default. At
+$B{=}1$: autoregressive 50.4, vanilla SSD 114.9 ($2.28\times$, matching
+the paper's published $2.29\times$), ours 115.0.}
+\label{tab:32b}
+\end{table}
+
 \subsection{The proxy-objective finding}
 \label{sec:proxy}
 
@@ -1198,7 +1207,160 @@ on diffuse positions whose speculation chains accept fewer tokens, and
 because at batch the system is verify-bound, so the draft time a hit
 saves is mostly hidden. Hit rate is the scheduler's instrument, not its
 goal, a distinction the future-work section acts on.
+\subsection{A different draft: the draft-size ablation}
+\label{sec:draftsize}
 
+Every result so far uses one draft, Qwen3-0.6B, and two of our claims
+are really claims about the draft: that kernels pay only where drafting
+is on the critical path (\S\ref{sec:overlap}), and that the draft's raw
+confidence is the right acceptance signal (\S\ref{sec:estimator}). We
+therefore reran the 32B configuration with a larger draft, Qwen3-1.7B,
+which is slower per round and whose speculations hit more often ($+4$--$6$
+points of cache-hit rate at the same budget). Both drafts were rerun on
+one commit and one host, with fast backup at both batch sizes, so the
+numbers in this subsection are comparable with each other. In absolute
+terms they sit $2$--$3\%$ below Table~\ref{tab:32b} (a different host
+configuration), and they reproduce its ratios: kernels are $+7.3\%$ over
+vanilla here at $K{=}4$, $B{=}8$, against $+7.2\%$ there. Cells at
+$K{=}4$ are means of two runs, except the 0.6B batch-1 pair; cells at
+other depths are single runs. Hit rates repeat exactly under greedy
+decoding, and throughput repeats within $1.5\%$ in all but two cells
+($3.8\%$ and $2.8\%$).
+
+\textbf{The overlap account as a prediction.} \S\ref{sec:overlap}
+explained, after the fact, why the kernels are worth nothing at 32B
+batch~1: the draft round hides under verification. If that is the right
+explanation, a slower draft should undo it, and it does
+(Table~\ref{tab:draftsize}). At $B{=}1$ the kernels' effect goes from
+$-0.2\%$ with the 0.6B draft to $+11.6\%$ with the 1.7B draft ($+13.1\%$
+and $+10.2\%$ in the two run pairs), with hit rate unchanged in both
+columns. The timings show the threshold directly. One verify pass takes
+21.4\,ms; the 0.6B draft's vanilla step is 20.2\,ms and fits beneath it,
+the 1.7B draft's is 26.5\,ms and does not, and the kernels bring it back
+to 11.6\,ms. At $B{=}8$ both drafts' vanilla steps already exceed the
+22.6\,ms verify pass (25.3 and 32.9\,ms), so the kernels pay for both and
+pay more for the slower one: $+7.3\%$ against $+18.2\%$.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+tok/s (hit) & 0.6B draft & 1.7B draft \\
+\midrule
+\multicolumn{3}{@{}l}{$B{=}8$} \\
+\quad vanilla SSD & 702.8 (.796) & 607.5 (.853) \\
+\quad + scheduler & 715.4 (.860) & 598.1 (.902) \\
+\quad + kernels & 754.2 (.794) & 718.3 (.852) \\
+\quad full stack & \textbf{776.0 (.859)} & \textbf{724.5 (.903)} \\
+\midrule
+\multicolumn{3}{@{}l}{$B{=}1$} \\
+\quad vanilla SSD & 111.7 (.796) & 98.1 (.851) \\
+\quad + kernels & 111.5 (.796) & 109.4 (.852) \\
+\bottomrule
+\end{tabular}
+\caption{Draft-size ablation at the headline budget ($K{=}4$, $F{=}3$):
+Qwen3-32B target, both drafts rerun on one commit and host. The kernel
+gain grows from $+7.3\%$ to $+18.2\%$ at $B{=}8$ and from $-0.2\%$ to
+$+11.6\%$ at $B{=}1$.}
+\label{tab:draftsize}
+\end{table}
+
+\textbf{Retuning the budget for the larger draft.} That comparison
+flatters the kernels in one respect. $K{=}4$ was tuned for the 0.6B
+draft, and with the 1.7B draft it puts the vanilla draft round past the
+verify pass, outside the regime SSD's own analysis assumes (drafting
+hidden behind verification) and not where one would deploy it. We
+therefore swept the budget for the larger draft. Draft-step time turns
+out to be set by depth and not by fan-out (lowering $F$ from 3 to 2
+changes it by under 3\,ms and costs $4$--$6$ hit points), so we varied
+$K$ at $F{=}3$ (Table~\ref{tab:draftdepth}). Three things follow. First,
+in the regime the theory assumes, the kernels buy nothing: at $B{=}8$,
+$K{=}2$ the vanilla step (17.9\,ms) fits under verification and the gain
+is $-0.6\%$. Second, that regime is not the fastest one. Every system
+peaks at $K{=}3$, where vanilla overshoots slightly, and comparing each
+system at its own best depth the kernels are worth $+13.1\%$ at $B{=}8$
+(771.3 vs.\ \tps{682.1}) and $+5.8\%$ at $B{=}1$ (114.0 vs.\
+\tps{107.8}). That is below the $+18.2\%$ and $+11.6\%$ measured at
+$K{=}4$, so the untuned comparison overstated the gain, but most of it
+survives tuning. Third, what the kernels change is the price of depth:
+going from $K{=}2$ to $K{=}3$ is worth $+15.5\%$ with kernels and only
+$+1.6\%$ without, because vanilla pays for the extra depth in draft
+time.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llcrrr@{}}
+\toprule
+draft & $B$, $K$ & draft\,/\,verify & vanilla & + kernels & gain \\
+\midrule
+0.6B & 1, 3 & 16.1\,/\,21.3 & 102.1 & 102.0 & $-0.2\%$ \\
+0.6B & 1, 4 & 20.2\,/\,21.4 & 111.7 & 111.5 & $-0.2\%$ \\
+0.6B & 8, 3 & 19.9\,/\,22.4 & 696.0 & 702.4 & $+0.9\%$ \\
+0.6B & 8, 4 & 25.3\,/\,22.6 & 702.8 & 754.2 & $+7.3\%$ \\
+\midrule
+1.7B & 1, 3 & 20.8\,/\,21.3 & 107.8 & 114.0 & $+5.8\%$ \\
+1.7B & 1, 4 & 26.5\,/\,21.4 & 98.1 & 109.4 & $+11.6\%$ \\
+1.7B & 8, 2 & 17.9\,/\,22.0 & 671.6 & 667.6 & $-0.6\%$ \\
+1.7B & 8, 3 & 25.0\,/\,22.3 & 682.1 & 771.3 & $+13.1\%$ \\
+1.7B & 8, 4 & 32.9\,/\,22.5 & 607.5 & 718.3 & $+18.2\%$ \\
+\bottomrule
+\end{tabular}
+\caption{Kernels vs.\ vanilla across speculation depth (Qwen3-32B,
+$F{=}3$, scheduler off). ``draft\,/\,verify'' is the vanilla engine's
+average draft step and the target's verify pass, in ms; throughput in
+tok/s. The gain is near zero whenever the draft step fits inside the
+verify pass.}
+\label{tab:draftdepth}
+\end{table}
+
+\textbf{One relationship.} Figure~\ref{fig:draftoverlap} plots all nine
+kernel-vs-vanilla comparisons against the vanilla draft step minus the
+verify pass. Wherever the draft has a millisecond or more of slack the
+gain is within $\pm1\%$ of zero; it switches on near zero slack and
+grows with the overshoot, across both drafts, both batch sizes, and
+three depths. The boundary is soft, not sharp: the 1.7B draft at
+$B{=}1$, $K{=}3$ has $0.5$\,ms of slack on average and still gains
+$5.8\%$, presumably because some rounds overshoot even when the average
+does not (a single run, so we do not lean on it).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig14_draft_size_overlap.pdf}
+\caption{The nine kernel-vs-vanilla comparisons of
+Table~\ref{tab:draftdepth}, plotted against how far the vanilla draft
+step overshoots the verify pass. Two drafts, two batch sizes, and three
+depths fall on one relationship: no gain while the draft hides under
+verification, and a gain that grows with the overshoot.}
+\label{fig:draftoverlap}
+\end{figure}
+
+\textbf{The scheduler with a different draft.} The scheduler's hit-rate
+edge carries over with the raw confidence used unchanged: $+6.3$ points
+with the 0.6B draft (.796 to .860) and $+4.9$ with the 1.7B draft (.853
+to .902) at $K{=}4$, $B{=}8$. (We did not rerun the estimator ablation
+of \S\ref{sec:estimator} for the new draft.) Its throughput conversion
+does not carry over. With the 0.6B draft the scheduler is worth $+1.8\%$
+alone and $+2.9\%$ on top of the kernels; with the 1.7B draft it is
+$-1.5\%$ alone ($+0.2\%$ and $-3.3\%$ in the two runs, the noisiest cell
+we have) and $+0.9\%$ on top of the kernels, which is within noise. This
+is the proxy gap of \S\ref{sec:proxy} again: the larger draft starts
+from a higher hit rate, so the hits the scheduler adds are the ones that
+convert least.
+
+\textbf{Which draft?} Taking each draft at its best depth among those
+we ran ($K{=}4$ for 0.6B in every system, so the choice made throughout
+this paper holds for it; $K{=}3$ for 1.7B), the smaller draft is faster
+on the vanilla engine by about $3\%$ (702.8 vs.\ \tps{682.1} at $B{=}8$,
+111.7 vs.\ \tps{107.8} at $B{=}1$), while with kernels the larger draft
+ties or leads by about $2\%$ (771.3 vs.\ \tps{754.2}, full stack 779.3
+vs.\ \tps{776.0}, and 114.0 vs.\ \tps{111.5} at $B{=}1$). These gaps are
+small and several cells are single runs, so we read them as the kernels
+removing the penalty for a larger draft, not as evidence that the larger
+draft is better. The ablation covers one target and one alternative
+draft, and the stage-1 dispatch thresholds of \S\ref{sec:dispatch} were
+tuned on the 0.6B draft and not retuned.
 \section{What did not work}
 \label{sec:negative}
 
@@ -1303,7 +1465,9 @@ wrong the static configuration is, and costs one line of arithmetic per
 token with zero knobs. The two compose additively to
 $2.16$--$1.60\times$ autoregressive across batch sizes and
 $2.01\times/{+}47\%$ at the original paper's own 32B
-configuration, after reproducing that paper's headline to within 1\%.
+configuration, after reproducing that paper's headline to within 1\%. A draft-size ablation shows the kernel result is a property of the
+overlap, not of one draft: with a 1.7B draft the kernel gain at 32B goes from nothing to $+6$--$12\%$ at batch~1 and from $+7\%$ to $+13$--$18\%$ at batch~8, and across every configuration we ran it
+tracks how far the baseline's draft round overshoots the verify pass.
 The most consequential single finding is negative: every attempt to be
 more sophisticated about the acceptance model, through calibration,
 moving averages, and offline fitting, lost to the rawest possible
