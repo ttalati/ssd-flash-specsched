@@ -18,7 +18,11 @@ from dataclasses import fields
 from time import perf_counter
 from tqdm.auto import tqdm
 from transformers import AutoTokenizer
+import torch
 import torch.multiprocessing as mp
+
+
+_UNSET = object()
 
 
 
@@ -183,6 +187,139 @@ class LLMEngine:
         # 6) Force-exit current process if requested
         if hard:
             os._exit(0)
+
+    def reconfigure(
+        self,
+        *,
+        speculate_k: int | None = None,
+        async_fan_out: int | None = None,
+        fan_out_list: list[int] | None = None,
+        fan_out_list_miss: list[int] | None = None,
+        f_max=_UNSET,
+        dynamic_mode: str | None = None,
+        jit_speculate: bool | None = None,
+        warmup_requests: int | None = None,
+        seed: int | None = None,
+    ):
+        """Hot-reconfigure speculation budget/mode without reloading model weights."""
+        assert self.is_finished(), "Cannot reconfigure LLMEngine while requests are active"
+        config = self.config
+        assert config.speculate, "reconfigure() is only supported in speculate=True mode"
+
+        new_k = speculate_k if speculate_k is not None else config.speculate_k
+        assert config.kvcache_block_size >= (2 * new_k + 2), (
+            "ERROR: support for block size < 2*k+2 is not implemented"
+        )
+        new_async_fan_out = async_fan_out if async_fan_out is not None else config.async_fan_out
+        if fan_out_list is not None:
+            new_fan_out_list = list(fan_out_list)
+        elif speculate_k is not None or async_fan_out is not None:
+            new_fan_out_list = [new_async_fan_out] * (new_k + 1)
+        else:
+            new_fan_out_list = list(config.fan_out_list)
+        new_fan_out_list_miss = (
+            list(fan_out_list_miss) if fan_out_list_miss is not None else list(new_fan_out_list)
+        )
+
+        assert len(new_fan_out_list) == new_k + 1, "fan_out_list must have length speculate_k + 1"
+        assert any(f > 0 for f in new_fan_out_list), "fan_out_list must have > 0"
+        assert len(new_fan_out_list_miss) == new_k + 1, "fan_out_list_miss must have length speculate_k + 1"
+        assert sum(new_fan_out_list_miss) == sum(new_fan_out_list), (
+            "fan_out_list_miss must have the same sum as fan_out_list"
+        )
+
+        new_mq_len = sum(new_fan_out_list)
+        new_f_max = config.f_max if f_max is _UNSET else f_max
+        if new_f_max is not None and new_f_max < 1:
+            raise ValueError("f_max must be positive when supplied")
+
+        new_dyn = dynamic_mode if dynamic_mode is not None else config.dynamic_mode
+        assert new_dyn in ("none", "intra_seq", "batch_global", "tree_beam", "tree_reject"), (
+            f"ERROR in Config: unknown dynamic_mode {new_dyn}"
+        )
+        if new_dyn == "batch_global":
+            assert config.flash_ssd and not config.use_eagle, (
+                "dynamic_mode=batch_global requires flash_ssd and non-EAGLE"
+            )
+        if new_dyn == "tree_reject":
+            assert not config.use_eagle and config.tree_w >= 2
+
+        new_jit = jit_speculate if jit_speculate is not None else config.jit_speculate
+        if config.sampler_x is not None:
+            assert new_mq_len == new_async_fan_out * (new_k + 1), (
+                "sampler_x only supported for constant fan out"
+            )
+
+        config.speculate_k = new_k
+        config.async_fan_out = new_async_fan_out
+        config.fan_out_list = new_fan_out_list
+        config.fan_out_list_miss = new_fan_out_list_miss
+        config.MQ_LEN = new_mq_len
+        config.f_max = new_f_max
+        config.dynamic_mode = new_dyn
+        config.jit_speculate = new_jit
+        if config.draft_async:
+            config.fan_out_t = torch.tensor(new_fan_out_list, device=config.device)
+            config.fan_out_t_miss = torch.tensor(new_fan_out_list_miss, device=config.device)
+
+        self.scheduler.reconfigure(config)
+
+        # Target rank 0 + TP followers
+        self.model_runner.call(
+            "reconfigure",
+            new_k,
+            new_async_fan_out,
+            new_fan_out_list,
+            new_fan_out_list_miss,
+            new_f_max,
+            new_dyn,
+            new_jit,
+        )
+
+        # Draft runner
+        if config.draft_async:
+            self.model_runner.send_draft_reconfigure({
+                "speculate_k": new_k,
+                "async_fan_out": new_async_fan_out,
+                "fan_out_list": new_fan_out_list,
+                "fan_out_list_miss": new_fan_out_list_miss,
+                "f_max": new_f_max,
+                "dynamic_mode": new_dyn,
+                "jit_speculate": new_jit,
+                "warmup_requests": warmup_requests,
+                "seed": seed,
+            })
+            self.draft_cfg.speculate_k = new_k
+            self.draft_cfg.async_fan_out = new_async_fan_out
+            self.draft_cfg.fan_out_list = list(new_fan_out_list)
+            self.draft_cfg.fan_out_list_miss = list(new_fan_out_list_miss)
+            self.draft_cfg.MQ_LEN = new_mq_len
+            self.draft_cfg.f_max = new_f_max
+            self.draft_cfg.dynamic_mode = new_dyn
+            self.draft_cfg.jit_speculate = new_jit
+            self.prev_allocated_blocks = None
+            self.prev_blocks_per_fork = None
+        else:
+            self.draft_runner.reconfigure(
+                new_k,
+                new_async_fan_out,
+                new_fan_out_list,
+                new_fan_out_list_miss,
+                new_f_max,
+                new_dyn,
+                new_jit,
+            )
+            self.draft_cfg = self.draft_runner.draft_cfg
+
+    def collect_draft_metrics(self, warmup_requests: int | None = None, seed: int | None = None) -> dict:
+        """Collect draft timing/row-budget metrics from the async draft runner and reset its window."""
+        assert self.config.speculate and self.config.draft_async, (
+            "collect_draft_metrics() requires speculate=True and draft_async=True"
+        )
+        return self.model_runner.send_draft_collect_metrics({
+            "warmup_requests": warmup_requests,
+            "seed": seed,
+        })
 
     def add_request(self, prompt: str | list[int], sampling_params: SamplingParams):
         if isinstance(prompt, str):

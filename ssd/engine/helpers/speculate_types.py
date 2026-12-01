@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 
 # Async draft request with the standard token reply and no logits payload.
 TOKEN_ONLY_SPEC_REQUEST = 3
+COLLECT_METRICS_DRAFT_REQUEST = 4
+RECONFIGURE_DRAFT_REQUEST = 5
 
 
 @dataclass

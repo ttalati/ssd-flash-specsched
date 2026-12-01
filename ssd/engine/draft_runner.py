@@ -1,3 +1,4 @@
+import gc
 import os
 import time
 import torch
@@ -5,7 +6,19 @@ import torch.distributed as dist
 import dataclasses
 from statistics import median
 
-from ssd.engine.helpers.speculate_types import TOKEN_ONLY_SPEC_REQUEST
+from ssd.engine.helpers.cudagraph_helpers import (
+    capture_cudagraph,
+    capture_fi_tree_decode_cudagraph,
+    capture_glue_decode_cudagraph,
+    capture_verify_cudagraph,
+    flush_draft_profile,
+)
+
+from ssd.engine.helpers.speculate_types import (
+    COLLECT_METRICS_DRAFT_REQUEST,
+    RECONFIGURE_DRAFT_REQUEST,
+    TOKEN_ONLY_SPEC_REQUEST,
+)
 from ssd.engine.model_runner import ModelRunner
 from ssd.config import Config
 from ssd.utils.context import set_context, reset_context
@@ -16,7 +29,6 @@ from ssd.engine.spec_sched import (
 )
 from ssd.engine.flash_ssd_attn import FlashSSDPayload, FlashSSDScratchpad
 from ssd.layers.attention import Attention
-from ssd.engine.helpers.cudagraph_helpers import flush_draft_profile
 
 PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
 
@@ -57,135 +69,184 @@ class DraftRunner(ModelRunner):
                 "EAGLE requires jit_speculate=True (cache misses need draft activations)"
 
         if self.is_draft and self.draft_async:
-            self._reset_tree_cache_tensors()
-            self._init_prealloc_buffers()
             self._draft_step_times = []
             self.flash_graphs = None
-            # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
+            self.flash_ssd_pad = None
             self.spec_sched = None
-            _dyn = getattr(self.config, 'dynamic_mode', 'none')
-            if _dyn == 'batch_global':
-                # Ledger #10: ragged rows ride the flash path only; the stage-1
-                # plan needs host-side row totals, staged via pinned D2H.
-                assert getattr(self.config, 'flash_ssd', False), \
-                    "batch_global requires --flash-ssd (ragged tree rows)"
+            self._jit_graph = None
+            self._fx_graph = None
+            self._setup_draft_spec_state()
+            print(f'DraftRunner set up, starting draft_loop', flush=True)
+            self.draft_loop()
+
+    def _setup_draft_spec_state(self):
+        """Initialize (or re-initialize after reconfigure) draft speculator state, scratchpads, and graphs."""
+        self._reset_tree_cache_tensors()
+        self._init_prealloc_buffers()
+        self.flash_graphs = None
+        # SpecSched++: per-round dynamic fan-out allocator (runs on this GPU)
+        self.spec_sched = None
+        _dyn = getattr(self.config, 'dynamic_mode', 'none')
+        if _dyn == 'batch_global':
+            # Ledger #10: ragged rows ride the flash path only; the stage-1
+            # plan needs host-side row totals, staged via pinned D2H.
+            assert getattr(self.config, 'flash_ssd', False), \
+                "batch_global requires --flash-ssd (ragged tree rows)"
+            if not hasattr(self, '_bg_row_totals_pin'):
                 self._bg_row_totals_pin = torch.empty(
                     self.config.max_num_seqs, dtype=torch.int64, pin_memory=True)
                 self._bg_row_totals_ev = torch.cuda.Event()
-            if _dyn in ('intra_seq', 'tree_beam', 'tree_reject', 'batch_global'):
-                self.spec_sched = SpecSchedAllocator(
-                    max_seqs=4096,
-                    K=self.config.speculate_k,
-                    mq_len=self.config.MQ_LEN,
-                    device=self.device,
-                    mode=_dyn,
-                    f_max=self.config.f_max,
-                    beam_tau=getattr(self.config, 'beam_tau', 0.5),
-                    max_batch_size=self.config.max_num_seqs,
-                    vocab_size=self.hf_config.vocab_size,
-                )
-                print(f'[SpecSched++] {_dyn} allocator on, MQ_LEN={self.config.MQ_LEN}, '
-                      f'f_max={self.spec_sched.f_max}', flush=True)
-                if self.spec_sched.cdf_table is not None:
-                    print(f'[SpecSched++] rank-CDF blend={self.spec_sched.cdf_blend}', flush=True)
+        if _dyn in ('intra_seq', 'tree_beam', 'tree_reject', 'batch_global'):
+            self.spec_sched = SpecSchedAllocator(
+                max_seqs=4096,
+                K=self.config.speculate_k,
+                mq_len=self.config.MQ_LEN,
+                device=self.device,
+                mode=_dyn,
+                f_max=self.config.f_max,
+                beam_tau=getattr(self.config, 'beam_tau', 0.5),
+                max_batch_size=self.config.max_num_seqs,
+                vocab_size=self.hf_config.vocab_size,
+            )
+            print(f'[SpecSched++] {_dyn} allocator on, MQ_LEN={self.config.MQ_LEN}, '
+                  f'f_max={self.spec_sched.f_max}', flush=True)
+            if self.spec_sched.cdf_table is not None:
+                print(f'[SpecSched++] rank-CDF blend={self.spec_sched.cdf_blend}', flush=True)
 
-            # Mode B v2 (#24): second tree rooted on the top beam path, decoded
-            # in the draft's idle window; fork-win requests (k = 1000 + m) hit
-            # its entries instead of forcing a miss. Needs glue REGION 2
-            # (seq slot + max_num_seqs) and the flash graphs path.
-            self._t2_flag = (getattr(self.config, 'tree2_k', 0) > 0
-                             and self.config.dynamic_mode == "tree_reject"
-                             and not self.config.use_eagle)
-            if self._t2_flag:
-                assert self.config.tree2_k <= self.config.speculate_k
-                assert (self.config.speculate_k * self.config.tree2_f
-                        <= self.config.MQ_LEN), \
-                    "tree2 rows (K*tree2_f) must fit the per-seq MQ budget"
-            self._t2_ctx = None
+        # Mode B v2 (#24): second tree rooted on the top beam path, decoded
+        # in the draft's idle window; fork-win requests (k = 1000 + m) hit
+        # its entries instead of forcing a miss. Needs glue REGION 2
+        # (seq slot + max_num_seqs) and the flash graphs path.
+        self._t2_flag = (getattr(self.config, 'tree2_k', 0) > 0
+                         and self.config.dynamic_mode == "tree_reject"
+                         and not self.config.use_eagle)
+        if self._t2_flag:
+            assert self.config.tree2_k <= self.config.speculate_k
+            assert (self.config.speculate_k * self.config.tree2_f
+                    <= self.config.MQ_LEN), \
+                "tree2 rows (K*tree2_f) must fit the per-seq MQ budget"
+        self._t2_ctx = None
 
-            # Flash-SSD: branch-major scratchpad + mask-free 3-stage tree decode
-            self.flash_ssd_pad = None
-            if getattr(self.config, 'flash_ssd', False):
-                assert not self.config.use_eagle, "flash_ssd v1 is non-EAGLE only (AUDIT D2)"
-                assert self.enforce_eager, "flash_ssd v1 requires the draft in eager mode"
-                attn_layers = [m for m in self.model.modules() if isinstance(m, Attention)]
-                for i, a in enumerate(attn_layers):
-                    a.layer_idx = i
-                self.flash_ssd_pad = FlashSSDScratchpad(
-                    num_layers=len(attn_layers),
-                    max_seqs=self.config.max_num_seqs * (2 if self._t2_flag else 1),
-                    K=self.config.speculate_k,
-                    m_total=self.config.max_num_seqs * self.config.MQ_LEN,
-                    num_kv_heads=self.hf_config.num_key_value_heads,
-                    head_dim=self.hf_config.head_dim,
-                    dtype=self.hf_config.torch_dtype,
-                    device=self.device,
-                )
-                print(f'[Flash-SSD] scratchpad on: {len(attn_layers)} layers, '
-                      f'm_total={self.config.max_num_seqs * self.config.MQ_LEN}, '
-                      f'K={self.config.speculate_k}', flush=True)
-                if not self._orig_enforce_eager:
-                    from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
-                    self.flash_graphs = FlashSSDGraphs(self)
-            # Mode B v2 arms only with the graphs path (glue2 is graphed)
-            self._tree2_on = self._t2_flag and self.flash_graphs is not None
-            if self._tree2_on:
-                print(f'[Mode B v2] second tree ON: K2={self.config.tree2_k}, '
-                      f'F2={self.config.tree2_f}', flush=True)
+        # Flash-SSD: branch-major scratchpad + mask-free 3-stage tree decode
+        self.flash_ssd_pad = None
+        if getattr(self.config, 'flash_ssd', False):
+            assert not self.config.use_eagle, "flash_ssd v1 is non-EAGLE only (AUDIT D2)"
+            assert self.enforce_eager, "flash_ssd v1 requires the draft in eager mode"
+            attn_layers = [m for m in self.model.modules() if isinstance(m, Attention)]
+            for i, a in enumerate(attn_layers):
+                a.layer_idx = i
+            self.flash_ssd_pad = FlashSSDScratchpad(
+                num_layers=len(attn_layers),
+                max_seqs=self.config.max_num_seqs * (2 if self._t2_flag else 1),
+                K=self.config.speculate_k,
+                m_total=self.config.max_num_seqs * self.config.MQ_LEN,
+                num_kv_heads=self.hf_config.num_key_value_heads,
+                head_dim=self.hf_config.head_dim,
+                dtype=self.hf_config.torch_dtype,
+                device=self.device,
+            )
+            print(f'[Flash-SSD] scratchpad on: {len(attn_layers)} layers, '
+                  f'm_total={self.config.max_num_seqs * self.config.MQ_LEN}, '
+                  f'K={self.config.speculate_k}', flush=True)
+            if not self._orig_enforce_eager:
+                from ssd.engine.flash_ssd_graphs import FlashSSDGraphs
+                self.flash_graphs = FlashSSDGraphs(self)
+        # Mode B v2 arms only with the graphs path (glue2 is graphed)
+        self._tree2_on = self._t2_flag and self.flash_graphs is not None
+        if self._tree2_on:
+            print(f'[Mode B v2] second tree ON: K2={self.config.tree2_k}, '
+                  f'F2={self.config.tree2_f}', flush=True)
 
-            # D2 (#8) glue shrink: on all-hit rounds the winning tree row's
-            # scratch strip replaces K of the K+1 glue-forward rows. Measured
-            # (2026-11-02, A100): WINS at B=1 (glue 3.40->3.16 ms, +0.8% e2e,
-            # byte-identical) and LOSES at B=8 (3.76->4.05 ms: the forward is
-            # kernel-fixed-cost-bound, so dropping rows saves ~nothing while
-            # the strip copies + logits cat are per-request). Win-or-dispatch:
-            # "auto" (default) applies D2 only on B==1 rounds; SSD_D2=1 forces
-            # all batch sizes, SSD_D2=0 kills.
-            self._d2_mode = os.environ.get("SSD_D2", "auto")
-            if self._d2_mode != "0" and self.flash_graphs is not None:
-                print(f'[Flash-SSD] D2 glue shrink ON (mode={self._d2_mode}; '
-                      f'SSD_D2=0 to disable)', flush=True)
-            self._jit_graph = None
-            if (getattr(self.config, 'flash_ssd', False)
-                    and not self._orig_enforce_eager
-                    and self.config.jit_speculate):
-                # Captured ONLY under --backup jit: even one capture (~1-2 s)
-                # lands inside the timed window (draft init is concurrent with
-                # generation) — the flags-off gate caught it as a fake -5..-10%
-                # flash regression on short workloads.
-                # Ledger #9: the flash draft runs with enforce_eager, so the
-                # jit fallback had no decode graphs and paid the ~46 ms eager
-                # dispatch tax PER STEP. jit only ever runs at bs <= max_num_seqs,
-                # so ONE fixed-shape graph suffices — the full 13-bucket
-                # capture_cudagraph took seconds INSIDE the timed window (the
-                # draft initializes concurrently with generation start) and
-                # showed up as a fake -8..-43% regression.
-                self._capture_jit_decode_graph()
-                print(f'[draft] jit decode graph captured '
-                      f'(bs={self.config.max_num_seqs}, flash mode)', flush=True)
-            self._fx_graph = None
-            if self.config.dynamic_mode == "tree_reject":
-                if not self._orig_enforce_eager:
-                    # The draft's eager forward costs ~46 ms of pure dispatch
-                    # (the measured constant that motivated every other graph
-                    # here), so the fixed-shape fixup forward is captured too.
+        # D2 (#8) glue shrink: on all-hit rounds the winning tree row's
+        # scratch strip replaces K of the K+1 glue-forward rows.
+        self._d2_mode = os.environ.get("SSD_D2", "auto")
+        if self._d2_mode != "0" and self.flash_graphs is not None:
+            print(f'[Flash-SSD] D2 glue shrink ON (mode={self._d2_mode}; '
+                  f'SSD_D2=0 to disable)', flush=True)
+        if (getattr(self.config, 'flash_ssd', False)
+                and not self._orig_enforce_eager
+                and self.config.jit_speculate
+                and self._jit_graph is None):
+            self._capture_jit_decode_graph()
+            print(f'[draft] jit decode graph captured '
+                  f'(bs={self.config.max_num_seqs}, flash mode)', flush=True)
+        if self.config.dynamic_mode == "tree_reject":
+            if not self._orig_enforce_eager:
+                if self._fx_graph is None:
                     self._capture_fixup_graph()
                     print(f'[Mode B] fixup graph captured '
                           f'(shape [{self.config.max_num_seqs}, {self.config.speculate_k}])', flush=True)
-                else:
-                    # True-eager mode: warm the dynamo shape once anyway.
-                    K = self.config.speculate_k
-                    Bm = self.config.max_num_seqs
-                    self._fixup_trunk_kv(
-                        torch.zeros(Bm, dtype=torch.int64, device=self.device),
-                        torch.zeros(Bm, K, dtype=torch.int64, device=self.device),
-                        torch.full((Bm,), K + 2, dtype=torch.int64, device=self.device),
-                        torch.zeros(Bm, self.config.max_blocks, dtype=torch.int32, device=self.device),
-                    )
-                    torch.cuda.synchronize()
-                    print(f'[Mode B] fixup forward warmed (eager)', flush=True)
-            print(f'DraftRunner set up, starting draft_loop', flush=True)
-            self.draft_loop()
+            else:
+                K = self.config.speculate_k
+                Bm = self.config.max_num_seqs
+                self._fixup_trunk_kv(
+                    torch.zeros(Bm, dtype=torch.int64, device=self.device),
+                    torch.zeros(Bm, K, dtype=torch.int64, device=self.device),
+                    torch.full((Bm,), K + 2, dtype=torch.int64, device=self.device),
+                    torch.zeros(Bm, self.config.max_blocks, dtype=torch.int32, device=self.device),
+                )
+                torch.cuda.synchronize()
+                print(f'[Mode B] fixup forward warmed (eager)', flush=True)
+
+    def reconfigure(
+        self,
+        speculate_k: int,
+        async_fan_out: int,
+        fan_out_list: list[int],
+        fan_out_list_miss: list[int],
+        f_max: int | None,
+        dynamic_mode: str,
+        jit_speculate: bool,
+    ):
+        """Hot-reconfigure draft K, MQ_LEN, fan_out_list, scratchpads, and CUDA graphs."""
+        if not self.draft_async:
+            super().reconfigure(
+                speculate_k, async_fan_out, fan_out_list, fan_out_list_miss,
+                f_max, dynamic_mode, jit_speculate,
+            )
+            return
+
+        old_k = self.config.speculate_k
+        self._update_spec_config(
+            speculate_k, async_fan_out, fan_out_list, fan_out_list_miss,
+            f_max, dynamic_mode, jit_speculate,
+        )
+        self.prev_fork_keys = None
+        self.prev_fork_block_tables = None
+        self.prev_num_tokens = None
+
+        self.flash_graphs = None
+        self.flash_ssd_pad = None
+        self.spec_sched = None
+        if dynamic_mode != "tree_reject" or old_k != speculate_k:
+            self._fx_graph = None
+
+        if not getattr(self.config, 'flash_ssd', False) and not self.enforce_eager:
+            for family in ("decode", "verify", "fi_tree_decode", "glue_decode"):
+                self._drop_graph_family(family)
+            self.prefill_wrappers = {}
+
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        if not getattr(self.config, 'flash_ssd', False) and not self.enforce_eager:
+            default_dtype = torch.get_default_dtype()
+            torch.set_default_dtype(self.hf_config.torch_dtype)
+            torch.set_default_device("cuda")
+            try:
+                self._init_flashinfer_wrappers()
+                self._set_graph_family("decode", capture_cudagraph(self))
+                if not self.config.use_eagle:
+                    self._set_graph_family("verify", capture_verify_cudagraph(self))
+                self._set_graph_family("fi_tree_decode", capture_fi_tree_decode_cudagraph(self))
+                if self.config.use_eagle:
+                    self._set_graph_family("glue_decode", capture_glue_decode_cudagraph(self))
+            finally:
+                torch.set_default_device("cpu")
+                torch.set_default_dtype(default_dtype)
+
+        self._setup_draft_spec_state()
+        torch.cuda.synchronize(self.device)
 
     def draft_async_prefill(self):
         assert self.draft_async and self.is_draft
@@ -1197,6 +1258,12 @@ class DraftRunner(ModelRunner):
             counts_b, _bypass, _fork_idx = self.spec_sched.allocate(
                 glue_decode_logits, gd_for_fork, None,
                 partial_tree_decode_args["seq_ids"])
+            if (self.spec_sched.mode in ("intra_seq", "batch_global")
+                    and os.environ.get("SSD_RECORD_BRANCH_VECTORS") == "1"):
+                if getattr(self, "_bench_measuring", False):
+                    # Retain per-request outcome-bin allocations on device;
+                    # serialize them only after the measured interval.
+                    self._batch_global_alloc_counts.append(counts_b.detach())
             if self.spec_sched.mode == "batch_global":
                 # Ledger #10: ragged rows. Row b holds counts_b[b].sum() tree
                 # rows (bypassed rows hold 0); the BATCH total is exactly
@@ -1803,17 +1870,107 @@ class DraftRunner(ModelRunner):
             print(f"[metrics] Mode A beam rows total: {int(self._beam_rows_total.item())}",
                   flush=True)
 
+    def _report_and_collect_bench_metrics(self, observed_rounds: int, invalid_counts) -> dict:
+        """Report draft timing metrics to stdout and return them as a dict."""
+        if getattr(self.spec_sched, "_log_rankcdf", None):
+            self.spec_sched._dump_rankcdf(final=True)
+        overlap_ms = None
+        full_batch_rounds = 0
+        peak_bytes = torch.cuda.max_memory_allocated(self.device)
+        if self._bench_measuring:
+            if invalid_counts is not None and invalid_counts.item():
+                raise RuntimeError("Observed dynamic fan-out outside the configured row budget or cap")
+            overlap_events = self._sec_ev.get('overlap', [])
+            if overlap_events:
+                torch.cuda.synchronize(self.device)
+                overlap_ms = median(start.elapsed_time(end) for start, end in overlap_events)
+                full_batch_rounds = len(overlap_events)
+                print(f"[metrics] Full-batch draft overlap median_ms={overlap_ms:.9f} "
+                      f"rounds={full_batch_rounds}", flush=True)
+            print(f"[metrics] Measured branch rows/request={self.config.MQ_LEN} rounds={observed_rounds} "
+                  f"draft_peak_allocated_bytes={peak_bytes}", flush=True)
+        # The active request batch can shrink between rounds, so these tensors
+        # do not necessarily have a common length. Transfer them after the
+        # measured interval while preserving each round's request vector.
+        allocation_vectors_by_round = [
+            [[int(x) for x in request] for request in row.detach().cpu().tolist()]
+            for row in self._batch_global_alloc_counts
+        ] if self._batch_global_alloc_counts else []
+        allocation_rounds = [
+            [sum(vector) for vector in round_vectors]
+            for round_vectors in allocation_vectors_by_round
+        ]
+        profiles = {}
+        for allocation in allocation_rounds:
+            profile = tuple(sorted(allocation, reverse=True))
+            key = ",".join(map(str, profile))
+            profiles[key] = profiles.get(key, 0) + 1
+        if allocation_rounds:
+            request_rounds = sum(len(row) for row in allocation_rounds)
+            requests_per_round = {}
+            for row in allocation_rounds:
+                n = len(row)
+                requests_per_round[n] = requests_per_round.get(n, 0) + 1
+            allocation_summary = {
+                "rounds": len(allocation_rounds),
+                "requests_per_round_min": min(map(len, allocation_rounds)),
+                "requests_per_round_max": max(map(len, allocation_rounds)),
+                "requests_per_round_counts": requests_per_round,
+                "request_rounds": request_rounds,
+                "mean_rows_per_request": sum(map(sum, allocation_rounds))
+                    / request_rounds,
+                "zero_allocation_request_rounds": sum(
+                    value == 0 for row in allocation_rounds for value in row
+                ),
+                "allocation_profile_counts": profiles,
+                "allocations_per_round": allocation_rounds,
+                "allocation_vectors_by_outcome_per_round": allocation_vectors_by_round,
+                "per_outcome_branch_totals": [
+                    sum(vector[depth] for round_vectors in allocation_vectors_by_round
+                        for vector in round_vectors)
+                    for depth in range(len(allocation_vectors_by_round[0][0]))
+                ],
+            }
+        else:
+            allocation_summary = {
+                "rounds": 0, "requests_per_round_min": 0,
+                "requests_per_round_max": 0, "requests_per_round_counts": {},
+                "request_rounds": 0,
+                "mean_rows_per_request": None,
+                "zero_allocation_request_rounds": 0,
+                "allocation_profile_counts": {},
+                "allocations_per_round": [],
+                "allocation_vectors_by_outcome_per_round": [],
+                "per_outcome_branch_totals": [],
+            }
+        if self._draft_step_times:
+            avg_ms = sum(self._draft_step_times) * 1000 / len(self._draft_step_times)
+            print(f"[metrics] Avg draft step time (ms): {avg_ms:.2f}", flush=True)
+        self._sec_report()
+        if getattr(self, '_prefill_times', None):
+            pf = self._prefill_times
+            print(f"[metrics] Draft prefill: n={len(pf)} total={sum(pf)*1000:.1f}ms avg={sum(pf)*1000/len(pf):.1f}ms", flush=True)
+        return {
+            "draft_branch_rows": self.config.MQ_LEN,
+            "draft_rounds": observed_rounds,
+            "draft_peak_allocated_bytes": int(peak_bytes),
+            "draft_overlap_median_ms": overlap_ms,
+            "draft_full_batch_rounds": full_batch_rounds,
+            "branch_allocation_distribution": allocation_summary,
+        }
+
     def draft_loop(self):
         """
         Runs the asynchronous draft model loop.
-        Handles three commands:
-          1 = prefill, 0 = spec request, 2 = exit.
+        Handles five commands:
+          1 = prefill, 0 = spec request, 2 = exit, 3 = reconfigure, 4 = collect_metrics.
         """
         assert self.draft_async, "draft_loop only runs in async-draft mode"
         warmup_setting = os.environ.get("SSD_BENCH_WARMUP_REQUESTS")
         warmup_remaining = int(warmup_setting) if warmup_setting is not None else None
         observed_rounds = 0
         self._bench_measuring = False
+        self._batch_global_alloc_counts = []
         invalid_counts = torch.zeros((), dtype=torch.bool, device=self.device) if warmup_setting is not None else None
 
         while True:
@@ -1828,6 +1985,7 @@ class DraftRunner(ModelRunner):
                     self._sec, self._sec_ev = {}, {}
                     self._draft_step_times.clear()
                     self._prefill_times = []
+                    self._batch_global_alloc_counts = []
                     torch.cuda.reset_peak_memory_stats(self.device)
                     run_seed = os.environ.get("SSD_DRAFT_RUN_SEED")
                     if run_seed is not None:
@@ -1939,28 +2097,69 @@ class DraftRunner(ModelRunner):
 
                 continue
 
+            # RECONFIGURE: hot-swap speculation budget/mode without reloading weights
+            elif cmd == RECONFIGURE_DRAFT_REQUEST:
+                payload = self.recv_async_json(src=0)
+                self.reconfigure(
+                    speculate_k=payload["speculate_k"],
+                    async_fan_out=payload["async_fan_out"],
+                    fan_out_list=payload["fan_out_list"],
+                    fan_out_list_miss=payload["fan_out_list_miss"],
+                    f_max=payload["f_max"],
+                    dynamic_mode=payload["dynamic_mode"],
+                    jit_speculate=payload["jit_speculate"],
+                )
+                self._bench_measuring = False
+                observed_rounds = 0
+                self._sec, self._sec_ev = {}, {}
+                self._draft_step_times.clear()
+                self._prefill_times = []
+                if payload.get("warmup_requests") is not None:
+                    warmup_remaining = int(payload["warmup_requests"])
+                    if invalid_counts is None:
+                        invalid_counts = torch.zeros((), dtype=torch.bool, device=self.device)
+                    else:
+                        invalid_counts.zero_()
+                else:
+                    warmup_remaining = int(warmup_setting) if warmup_setting is not None else None
+                    if invalid_counts is not None:
+                        invalid_counts.zero_()
+                if payload.get("seed") is not None:
+                    os.environ["SSD_DRAFT_RUN_SEED"] = str(payload["seed"])
+                    torch.cuda.manual_seed(int(payload["seed"]))
+                ack = torch.tensor([1], dtype=torch.int64, device=self.device)
+                dist.send(ack, dst=0, group=self.async_pg)
+                continue
+
+            # COLLECT_METRICS: report draft metrics for the completed probe and reset window
+            elif cmd == COLLECT_METRICS_DRAFT_REQUEST:
+                payload = self.recv_async_json(src=0)
+                metrics = self._report_and_collect_bench_metrics(observed_rounds, invalid_counts)
+                self._bench_measuring = False
+                observed_rounds = 0
+                self._sec, self._sec_ev = {}, {}
+                self._draft_step_times.clear()
+                self._prefill_times = []
+                self._batch_global_alloc_counts = []
+                if payload.get("warmup_requests") is not None:
+                    warmup_remaining = int(payload["warmup_requests"])
+                    if invalid_counts is None:
+                        invalid_counts = torch.zeros((), dtype=torch.bool, device=self.device)
+                    else:
+                        invalid_counts.zero_()
+                else:
+                    warmup_remaining = int(warmup_setting) if warmup_setting is not None else None
+                    if invalid_counts is not None:
+                        invalid_counts.zero_()
+                if payload.get("seed") is not None:
+                    os.environ["SSD_DRAFT_RUN_SEED"] = str(payload["seed"])
+                    torch.cuda.manual_seed(int(payload["seed"]))
+                self.send_async_json(0, metrics)
+                continue
+
             # EXIT: clean up and break out of the loop
             elif cmd == 2:
-                if getattr(self.spec_sched, "_log_rankcdf", None):
-                    self.spec_sched._dump_rankcdf(final=True)
-                if self._bench_measuring:
-                    if invalid_counts.item():
-                        raise RuntimeError("Observed dynamic fan-out outside the configured row budget or cap")
-                    overlap_events = self._sec_ev.get('overlap', [])
-                    if overlap_events:
-                        torch.cuda.synchronize(self.device)
-                        overlap_ms = median(start.elapsed_time(end) for start, end in overlap_events)
-                        print(f"[metrics] Full-batch draft overlap median_ms={overlap_ms:.9f} "
-                              f"rounds={len(overlap_events)}", flush=True)
-                    print(f"[metrics] Measured branch rows/request={self.config.MQ_LEN} rounds={observed_rounds} "
-                          f"draft_peak_allocated_bytes={torch.cuda.max_memory_allocated(self.device)}", flush=True)
-                if self._draft_step_times:
-                    avg_ms = sum(self._draft_step_times) * 1000 / len(self._draft_step_times)
-                    print(f"[metrics] Avg draft step time (ms): {avg_ms:.2f}", flush=True)
-                self._sec_report()
-                if getattr(self, '_prefill_times', None):
-                    pf = self._prefill_times
-                    print(f"[metrics] Draft prefill: n={len(pf)} total={sum(pf)*1000:.1f}ms avg={sum(pf)*1000/len(pf):.1f}ms", flush=True)
+                self._report_and_collect_bench_metrics(observed_rounds, invalid_counts)
                 self.exit()
                 break
 

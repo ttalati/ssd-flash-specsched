@@ -42,6 +42,20 @@ class Scheduler:
         self.waiting: deque[Sequence] = deque()
         self.running: deque[Sequence] = deque()
 
+    def reconfigure(self, config: Config):
+        """Update speculation budget and mode fields between generate() runs."""
+        assert self.is_finished(), "Cannot reconfigure Scheduler while requests are active"
+        self.fan_out_list = config.fan_out_list
+        self.fan_out_list_miss = config.fan_out_list_miss
+        if config.draft_async:
+            self.MQ_LEN = sum(self.fan_out_list)
+        self.F = config.async_fan_out
+        self.K = config.speculate_k
+        self.dynamic_mode = config.dynamic_mode
+        self.tree_w = config.tree_w
+        if self.speculate:
+            self.draft_block_manager.speculate_k = self.K
+
     def is_finished(self):
         return not self.waiting and not self.running
 

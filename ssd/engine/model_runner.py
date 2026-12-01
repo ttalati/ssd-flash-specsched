@@ -1,4 +1,6 @@
 
+import gc
+import json
 import pickle
 import struct
 import time
@@ -11,6 +13,10 @@ from transformers import AutoTokenizer, AutoConfig
 import os
 import flashinfer
 from ssd.config import Config
+from ssd.engine.helpers.speculate_types import (
+    COLLECT_METRICS_DRAFT_REQUEST,
+    RECONFIGURE_DRAFT_REQUEST,
+)
 from ssd.engine.sequence import Sequence
 from ssd.models.qwen3 import Qwen3ForCausalLM
 from ssd.models.llama3 import LlamaForCausalLM
@@ -234,6 +240,8 @@ class ModelRunner:
         self.graph_pools = {}
         self.graphs = {}
         self.graph_bs_list = {}
+        self._captured_verify_k = None
+        self._captured_tree_verify_k = None
 
         assert hasattr(hf_config, 'model_type'), "ERROR in ModelRunner: hf_config.model_type is not set"
         if config.use_eagle and is_draft:
@@ -310,6 +318,7 @@ class ModelRunner:
                 self.graph_pools["verify"] = verify_graph_pool
                 self.graphs["verify"] = verify_graphs
                 self.graph_bs_list["verify"] = verify_graph_bs_list
+                self._captured_verify_k = self.config.speculate_k
             if self.config.speculate and not self.is_draft and self.config.dynamic_mode == "tree_reject":
                 # Mode B (AUDIT D11): tree-verify graphs with the 1 + W*K window
                 tv_vars, tv_pool, tv_graphs, tv_bs_list = capture_tree_verify_cudagraph(self)
@@ -317,6 +326,7 @@ class ModelRunner:
                 self.graph_pools["tree_verify"] = tv_pool
                 self.graphs["tree_verify"] = tv_graphs
                 self.graph_bs_list["tree_verify"] = tv_bs_list
+                self._captured_tree_verify_k = self.config.speculate_k
             if self.config.speculate and self.is_draft and self.config.draft_async:
                 fi_tree_decode_graph_vars, fi_tree_decode_graph_pool, fi_tree_decode_graphs, fi_tree_decode_graph_bs_list = capture_fi_tree_decode_cudagraph(self)  # fi tree decode cudagraph, draft only
                 self.graph_vars["fi_tree_decode"] = fi_tree_decode_graph_vars
@@ -331,6 +341,86 @@ class ModelRunner:
                 self.graph_bs_list["glue_decode"] = glue_bs_list
 
         return model_type
+
+    def _drop_graph_family(self, name: str):
+        for store in (self.graph_vars, self.graph_pools, self.graphs, self.graph_bs_list):
+            store.pop(name, None)
+
+    def _set_graph_family(self, name: str, captured: tuple):
+        gv, pool, graphs, bs_list = captured
+        self.graph_vars[name] = gv
+        self.graph_pools[name] = pool
+        self.graphs[name] = graphs
+        self.graph_bs_list[name] = bs_list
+
+    def _update_spec_config(
+        self,
+        speculate_k: int,
+        async_fan_out: int,
+        fan_out_list: list[int],
+        fan_out_list_miss: list[int],
+        f_max: int | None,
+        dynamic_mode: str,
+        jit_speculate: bool,
+    ):
+        self.config.speculate_k = speculate_k
+        self.config.async_fan_out = async_fan_out
+        self.config.fan_out_list = list(fan_out_list)
+        self.config.fan_out_list_miss = list(fan_out_list_miss)
+        self.config.MQ_LEN = sum(fan_out_list)
+        self.config.f_max = f_max
+        self.config.dynamic_mode = dynamic_mode
+        self.config.jit_speculate = jit_speculate
+        if self.config.draft_async:
+            self.config.fan_out_t = torch.tensor(self.config.fan_out_list, device=self.device)
+            self.config.fan_out_t_miss = torch.tensor(self.config.fan_out_list_miss, device=self.device)
+        self.sampler = Sampler(sampler_x=self.config.sampler_x, async_fan_out=async_fan_out)
+
+    def reconfigure(
+        self,
+        speculate_k: int,
+        async_fan_out: int,
+        fan_out_list: list[int],
+        fan_out_list_miss: list[int],
+        f_max: int | None,
+        dynamic_mode: str,
+        jit_speculate: bool,
+    ):
+        """Reconfigure speculation budget/mode without reloading model weights or KV cache."""
+        old_k = self.config.speculate_k
+        self._update_spec_config(
+            speculate_k, async_fan_out, fan_out_list, fan_out_list_miss,
+            f_max, dynamic_mode, jit_speculate,
+        )
+        if self.enforce_eager or not self.config.speculate:
+            return
+        default_dtype = torch.get_default_dtype()
+        torch.set_default_dtype(self.hf_config.torch_dtype)
+        torch.set_default_device("cuda")
+        try:
+            if not (self.is_draft and self.config.use_eagle):
+                if getattr(self, "_captured_verify_k", None) != speculate_k or "verify" not in self.graphs:
+                    self._drop_graph_family("verify")
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                    self._set_graph_family("verify", capture_verify_cudagraph(self))
+                    self._captured_verify_k = speculate_k
+            if not self.is_draft:
+                if dynamic_mode == "tree_reject":
+                    if getattr(self, "_captured_tree_verify_k", None) != speculate_k or "tree_verify" not in self.graphs:
+                        self._drop_graph_family("tree_verify")
+                        gc.collect()
+                        torch.cuda.empty_cache()
+                        self._set_graph_family("tree_verify", capture_tree_verify_cudagraph(self))
+                        self._captured_tree_verify_k = speculate_k
+                elif "tree_verify" in self.graphs:
+                    self._drop_graph_family("tree_verify")
+                    self._captured_tree_verify_k = None
+                    gc.collect()
+                    torch.cuda.empty_cache()
+        finally:
+            torch.set_default_device("cpu")
+            torch.set_default_dtype(default_dtype)
 
     def exit(self, hard: bool = True):
         # Idempotent
@@ -418,6 +508,41 @@ class ModelRunner:
         dist.recv(t, src=0, group=self.async_pg)
         return t
     
+    def send_async_json(self, dst: int, obj: dict):
+        data = json.dumps(obj).encode("utf-8")
+        n_t = torch.tensor([len(data)], dtype=torch.int64, device=self.device)
+        dist.send(n_t, dst=dst, group=self.async_pg)
+        if data:
+            buf = torch.frombuffer(bytearray(data), dtype=torch.uint8).to(self.device)
+            dist.send(buf, dst=dst, group=self.async_pg)
+
+    def recv_async_json(self, src: int) -> dict:
+        n_t = torch.empty(1, dtype=torch.int64, device=self.device)
+        dist.recv(n_t, src=src, group=self.async_pg)
+        n = int(n_t.item())
+        if n == 0:
+            return {}
+        buf = torch.empty(n, dtype=torch.uint8, device=self.device)
+        dist.recv(buf, src=src, group=self.async_pg)
+        return json.loads(bytes(buf.cpu().numpy()).decode("utf-8"))
+
+    def send_draft_reconfigure(self, payload: dict):
+        assert self.draft_async and not self.is_draft and self.rank == 0
+        cmd = torch.tensor([RECONFIGURE_DRAFT_REQUEST], dtype=torch.int64, device=self.device)
+        dist.send(cmd, dst=self.draft_rank, group=self.async_pg)
+        self.send_async_json(self.draft_rank, payload)
+        ack = torch.empty(1, dtype=torch.int64, device=self.device)
+        dist.recv(ack, src=self.draft_rank, group=self.async_pg)
+        if int(ack.item()) != 1:
+            raise RuntimeError(f"Draft reconfigure failed with ack={int(ack.item())}")
+
+    def send_draft_collect_metrics(self, payload: dict) -> dict:
+        assert self.draft_async and not self.is_draft and self.rank == 0
+        cmd = torch.tensor([COLLECT_METRICS_DRAFT_REQUEST], dtype=torch.int64, device=self.device)
+        dist.send(cmd, dst=self.draft_rank, group=self.async_pg)
+        self.send_async_json(self.draft_rank, payload)
+        return self.recv_async_json(self.draft_rank)
+
     def send_draft_exit_signal(self):
         """
         Best-effort: send cmd=2 to draft (async_pg) from TARGET rank 0.

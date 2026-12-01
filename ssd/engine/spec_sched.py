@@ -45,6 +45,13 @@ import os
 
 import torch
 
+try:
+    import triton
+    import triton.language as tl
+    _HAS_TRITON = True
+except ImportError:
+    _HAS_TRITON = False
+
 ALPHA_CLIP_LO = 0.01
 ALPHA_CLIP_HI = 0.999
 EPS_LOG = 1e-4
@@ -196,6 +203,15 @@ class SpecSchedAllocator:
         self._rounds = torch.zeros(max_seqs, dtype=torch.int64, device=device)
         # gamma_ema state: EMA of per-round mean draft confidence (0 = unseeded).
         self._ema_cbar = torch.zeros(max_seqs, device=device)
+        # Optional dynamic batch_global policy config file (for LLM reuse across arms).
+        self._bg_config_file = os.environ.get("SSD_BG_CONFIG_FILE")
+        self._bg_config_mtime = None
+        self._bg_config_run_id = None
+        self._bg_cfg_obj = None
+        self._bg_cfg_beta = 0.0
+        self._bg_cfg_alpha = 0.0
+        self._log_bg_dist = os.environ.get("SSD_LOG_BG_DIST") == "1"
+        self._bg_dist_step = 0
         # Rank-CDF logging state (fit pass only; ~zero cost when disabled).
         self._log_rankcdf = os.environ.get("SSD_LOG_RANKCDF")
         if self._log_rankcdf:
@@ -634,9 +650,34 @@ class SpecSchedAllocator:
         # (the ragged engine maps bake output_size = B*MQ_LEN), so bypassed
         # rows are deprioritized — funded only when non-bypassed capacity
         # runs short — never excluded in a way that shrinks the total.
-        delta_log = delta_log.masked_fill(bypass.unsqueeze(1), -1e30)
+        delta_log_raw = delta_log
+        delta_log = delta_log_raw.masked_fill(bypass.unsqueeze(1), -1e30)
 
-        _bg_obj = os.environ.get("SSD_BG_OBJ")
+        if self._bg_config_file:
+            self._maybe_reload_bg_config()
+            _bg_obj = self._bg_cfg_obj
+            _beta = self._bg_cfg_beta
+            _alpha = self._bg_cfg_alpha
+        else:
+            _bg_obj = os.environ.get("SSD_BG_OBJ")
+            _beta = float(os.environ.get("SSD_BG_BETA", "0.0"))
+            _alpha = float(os.environ.get("SSD_BG_ALPHA", "0.0"))
+        if _bg_obj in ("unfloored", "median", "ratio"):
+            budgets = self._allocate_bg_sequential(
+                delta_log_raw, bypass, B_draft, _bg_obj, beta=_beta, alpha=_alpha
+            )
+            if self._log_bg_dist:
+                self._bg_dist_step += 1
+                print(
+                    f"[bg_dist] step={self._bg_dist_step} policy={_bg_obj} "
+                    f"beta={_beta} alpha={_alpha} bypass={bypass.int().tolist()} "
+                    f"counts={budgets.tolist()}",
+                    flush=True,
+                )
+            counts = self._level1_counts(G, budgets, sorted_idx=order)
+            if self._log_alloc:
+                self._alloc_log_add(P, counts)
+            return counts, bypass, fork_idx
         if _bg_obj in ("flat", "flat_cal"):
             if _bg_obj == "flat_cal":
                 # Calibration-lite: deflate each row's predicted gains by its
@@ -680,10 +721,102 @@ class SpecSchedAllocator:
                 0, flat_idx // free.shape[1],
                 torch.ones_like(flat_idx, dtype=torch.int64),
             )
+        if self._log_bg_dist:
+            self._bg_dist_step += 1
+            print(
+                f"[bg_dist] step={self._bg_dist_step} policy=floored "
+                f"bypass={bypass.int().tolist()} counts={budgets.tolist()}",
+                flush=True,
+            )
         counts = self._level1_counts(G, budgets, sorted_idx=order)
         if self._log_alloc:
             self._alloc_log_add(P, counts)
         return counts, bypass, fork_idx
+
+    def _maybe_reload_bg_config(self):
+        import json as _json
+        st = os.stat(self._bg_config_file)
+        if st.st_mtime_ns == self._bg_config_mtime:
+            return
+        self._bg_config_mtime = st.st_mtime_ns
+        with open(self._bg_config_file, "r") as fh:
+            cfg = _json.load(fh)
+        self._bg_cfg_obj = cfg.get("obj")
+        self._bg_cfg_beta = float(cfg.get("beta", 0.0))
+        self._bg_cfg_alpha = float(cfg.get("alpha", 0.0))
+        run_id = cfg.get("run_id")
+        if run_id != self._bg_config_run_id:
+            self._bg_config_run_id = run_id
+            self._ema_num.fill_(self.cold_start_alpha)
+            self._ema_den.fill_(1.0)
+            self._rounds.zero_()
+            self._ema_cbar.zero_()
+
+    @torch.inference_mode()
+    def _allocate_bg_sequential(
+        self,
+        delta_log_raw: torch.Tensor,  # [B, b_cap], unmasked
+        bypass: torch.Tensor,         # [B] bool
+        B_draft: int,
+        policy: str,
+        beta: float = 0.0,
+        alpha: float = 0.0,
+    ) -> torch.Tensor:
+        """Sequential unfloored batch_global allocator with deterministic tie-breaking.
+
+        Policies:
+          - "unfloored": unweighted delta_log from n_i = 0.
+          - "median": multiply d_i by (1 + beta) for eligible requests with
+            n_i < median(n) among currently eligible requests.
+          - "ratio": multiply d_i by 1 + ((n_max + 1) / (n_i + 1)) * alpha,
+            where n_max is the max count among currently eligible requests.
+
+        Bypass penalty (-1e30) is applied after weighting, and exact ties are
+        broken deterministically by (request_index, prospective_count).
+        """
+        B, b_cap = delta_log_raw.shape
+        device = delta_log_raw.device
+        if _HAS_TRITON and delta_log_raw.is_cuda and B <= 64:
+            return _allocate_bg_triton(
+                delta_log_raw, bypass, B_draft, policy, beta=beta, alpha=alpha
+            )
+        n_alloc = torch.zeros(B, dtype=torch.int64, device=device)
+        req_ids = torch.arange(B, device=device)
+
+        for _ in range(B_draft):
+            eligible = n_alloc < b_cap
+            idx_clamped = n_alloc.clamp_max(b_cap - 1)
+            d_cur = delta_log_raw[req_ids, idx_clamped]
+
+            if policy == "median" and beta != 0.0:
+                m = eligible.sum().clamp_min(1)
+                sorted_n, _ = n_alloc.masked_fill(~eligible, B_draft + 1).sort()
+                med = 0.5 * (
+                    sorted_n[(m - 1) // 2].to(d_cur.dtype)
+                    + sorted_n[m // 2].to(d_cur.dtype)
+                )
+                boost = torch.where(
+                    eligible & (n_alloc.to(d_cur.dtype) < med),
+                    1.0 + beta,
+                    1.0,
+                )
+                scores = d_cur * boost
+            elif policy == "ratio" and alpha != 0.0:
+                n_max = n_alloc.masked_fill(~eligible, 0).max()
+                scale = 1.0 + (
+                    (n_max + 1).to(d_cur.dtype) / (n_alloc + 1).to(d_cur.dtype)
+                ) * alpha
+                scores = d_cur * scale
+            else:
+                scores = d_cur
+
+            scores = scores.masked_fill(bypass, -1e30)
+            scores = scores.masked_fill(~eligible, float("-inf"))
+            max_s = scores.max()
+            winner = torch.where(scores == max_s, req_ids, B).min()
+            n_alloc[winner] += 1
+
+        return n_alloc
 
     @torch.inference_mode()
     def _level1_counts(self, G: torch.Tensor, budgets: torch.Tensor | None,
@@ -784,3 +917,89 @@ def ngram_lookup(
                         out[b, take:] = h[hl - 1]  # pad with last token
                     found[b] = True
     return out, found
+
+
+if _HAS_TRITON:
+    @triton.jit
+    def _bg_sequential_kernel(
+        delta_ptr,
+        bypass_ptr,
+        out_ptr,
+        stride_row,
+        B: tl.constexpr,
+        b_cap: tl.constexpr,
+        B_draft: tl.constexpr,
+        policy_id: tl.constexpr,
+        beta,
+        alpha,
+        BLOCK_B: tl.constexpr,
+    ):
+        offs = tl.arange(0, BLOCK_B)
+        in_batch = offs < B
+        bypass = tl.load(bypass_ptr + offs, mask=in_batch, other=1) != 0
+        n_alloc = tl.zeros([BLOCK_B], dtype=tl.int32)
+
+        for _ in range(B_draft):
+            eligible = in_batch & (n_alloc < b_cap)
+            idx_c = tl.minimum(n_alloc, b_cap - 1)
+            d_cur = tl.load(delta_ptr + offs * stride_row + idx_c, mask=eligible, other=-1e38)
+
+            if policy_id == 1:
+                m = tl.sum(eligible.to(tl.int32), axis=0)
+                k1 = (m - 1) // 2
+                k2 = m // 2
+                elig_col = eligible[None, :]
+                lt_cnt = tl.sum(((n_alloc[None, :] < n_alloc[:, None]) & elig_col).to(tl.int32), axis=1)
+                le_cnt = tl.sum(((n_alloc[None, :] <= n_alloc[:, None]) & elig_col).to(tl.int32), axis=1)
+                v1 = tl.max(tl.where(eligible & (lt_cnt <= k1) & (k1 < le_cnt), n_alloc, 0), axis=0)
+                v2 = tl.max(tl.where(eligible & (lt_cnt <= k2) & (k2 < le_cnt), n_alloc, 0), axis=0)
+                med = 0.5 * (v1.to(tl.float32) + v2.to(tl.float32))
+                scores = tl.where(eligible & (n_alloc.to(tl.float32) < med), d_cur * (1.0 + beta), d_cur)
+            elif policy_id == 2:
+                n_max = tl.max(tl.where(eligible, n_alloc, 0), axis=0)
+                scale = 1.0 + ((n_max.to(tl.float32) + 1.0) / (n_alloc.to(tl.float32) + 1.0)) * alpha
+                scores = d_cur * scale
+            else:
+                scores = d_cur
+
+            scores = tl.where(bypass, -1e30, scores)
+            scores = tl.where(eligible, scores, -1e38)
+            max_s = tl.max(scores, axis=0)
+            winner = tl.min(tl.where(scores == max_s, offs, BLOCK_B), axis=0)
+            n_alloc = tl.where(offs == winner, n_alloc + 1, n_alloc)
+
+        tl.store(out_ptr + offs, n_alloc, mask=in_batch)
+
+
+def _allocate_bg_triton(
+    delta_log_raw: torch.Tensor,
+    bypass: torch.Tensor,
+    B_draft: int,
+    policy: str,
+    beta: float = 0.0,
+    alpha: float = 0.0,
+) -> torch.Tensor:
+    B, b_cap = delta_log_raw.shape
+    delta_f32 = delta_log_raw.float().contiguous()
+    bypass_i32 = bypass.to(torch.int32).contiguous()
+    out = torch.empty(B, dtype=torch.int32, device=delta_log_raw.device)
+    policy_id = 0
+    if policy == "median" and beta != 0.0:
+        policy_id = 1
+    elif policy == "ratio" and alpha != 0.0:
+        policy_id = 2
+    BLOCK_B = max(16, triton.next_power_of_2(B))
+    _bg_sequential_kernel[(1,)](
+        delta_f32,
+        bypass_i32,
+        out,
+        delta_f32.stride(0),
+        B=B,
+        b_cap=b_cap,
+        B_draft=B_draft,
+        policy_id=policy_id,
+        beta=float(beta),
+        alpha=float(alpha),
+        BLOCK_B=BLOCK_B,
+    )
+    return out.to(torch.int64)

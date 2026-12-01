@@ -292,12 +292,14 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
         # Eliminates per-step get_custom_mask (GPU) + segment_packbits + GPU->CPU syncs.
         cache_hits_list = cache_hits[:B].tolist()
 
-        if "glue_hit_np" not in cache:
-            _fol = model_runner.config.fan_out_list
-            _fol_miss = model_runner.config.fan_out_list_miss
+        _fol = model_runner.config.fan_out_list
+        _fol_miss = model_runner.config.fan_out_list_miss
+        _glue_signature = (tuple(_fol), tuple(_fol_miss), K + 1)
+        if cache.get("glue_signature") != _glue_signature:
             _tril = np.tril(np.ones((K + 1, K + 1), dtype=np.uint8))
             cache["glue_hit_np"] = np.repeat(_tril, _fol, axis=0)
             cache["glue_miss_np"] = np.repeat(_tril, _fol_miss, axis=0)
+            cache["glue_signature"] = _glue_signature
 
         _glue_hit = cache["glue_hit_np"]
         _glue_miss = cache["glue_miss_np"]

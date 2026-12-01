@@ -1,5 +1,7 @@
 """D10 greedy correctness checks for the paired Theorem 12 experiment."""
 
+import hashlib
+import json
 import math
 
 
@@ -50,6 +52,22 @@ def attach_trace(engine, witnesses):
                     records[key] = {"chosen": token, "scores": scores[witness["tokens"]].tolist(),
                                     "top_two": scores.topk(2).values.tolist(),
                                     "live_batch": len(seqs), "verification_row": offset}
+
+    def prefill_trace(seqs, logits, token_ids):
+        for seq, scores, token in zip(seqs, logits, token_ids):
+            for key, witness in by_sequence.get(seq.seq_id, []):
+                if witness["position"] == 0:
+                    records[key] = {
+                        "chosen": token,
+                        "scores": scores[witness["tokens"]].tolist(),
+                        "top_two": scores.topk(2).values.tolist(),
+                        "live_batch": len(seqs), "verification_row": 0,
+                        "prefill": True,
+                        "prompt_token_hash": hashlib.sha256(json.dumps(
+                            seq.prompt_token_ids, separators=(",", ":")).encode()).hexdigest(),
+                    }
+
+    trace.prefill = prefill_trace
 
     def create_step(config):
         step = build_step(config)

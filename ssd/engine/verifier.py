@@ -34,8 +34,19 @@ class Verifier(VerifierBase):
         self.greedy_trace = None
 
     def prefill(self, seqs: list[Sequence], eagle: bool = False) -> VerifyResult:
-        result = self.target_model_runner.call("run", seqs, True)
-        if eagle:
+        prefill_trace = (getattr(self.greedy_trace, "prefill", None)
+                         if self.greedy_trace is not None else None)
+        if prefill_trace is not None:
+            # The first generated token is sampled from the final prompt
+            # position, before any verifier decode window exists. Return the
+            # logits already used to sample it, without running a second prefill.
+            token_ids, prefill_logits = self.target_model_runner.call(
+                "run", seqs, True, True, True)
+        else:
+            result = self.target_model_runner.call("run", seqs, True)
+        if prefill_trace is not None:
+            prefill_trace(seqs, list(prefill_logits.unbind(0)), token_ids)
+        elif eagle:
             token_ids, eagle_acts = result
         else:
             token_ids = result
@@ -353,10 +364,12 @@ class Verifier(VerifierBase):
                     self.metrics["accepted_suffix_lens_on_miss"].append(suffix_len)
             if self.record_cache_transitions:
                 observations = self.metrics.setdefault("cache_transitions", [])
+                per_seq_events = self.metrics.setdefault("per_seq_cache_events", [])
                 for seq, hit, suffix in zip(seqs, _ch_cpu.tolist(), new_suffixes):
                     previous_hit = getattr(seq, "_previous_cache_hit", None)
                     observations.append((previous_hit, bool(hit), len(suffix) - 1))
                     seq._previous_cache_hit = bool(hit)
+                    per_seq_events.append((seq.seq_id, bool(hit)))
 
         # Print mean length of new suffixes for monitoring
         if __debug__ and new_suffixes:
