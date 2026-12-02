@@ -63,7 +63,6 @@ def run_arm(name, spec_config, args, target, out_path):
         "--gpu-memory-utilization", str(args.mem_frac),
         "--max-num-seqs", str(args.b),
         "--max-model-len", str(args.max_model_len),
-        "--disable-log-requests",
         "--port", str(args.port),
     ]
     if spec_config is not None:
