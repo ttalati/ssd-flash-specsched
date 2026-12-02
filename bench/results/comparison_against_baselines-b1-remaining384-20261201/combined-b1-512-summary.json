@@ -1,0 +1,59 @@
+{
+  "prompt_count_total": 512,
+  "initial_prompt_count": 128,
+  "continuation_prompt_count": 384,
+  "output_tokens_per_prompt": 256,
+  "batch": 1,
+  "arms": {
+    "uniform": {
+      "wall_seconds": 930.8889067629352,
+      "throughput_tokens_per_second": 105.602289688725,
+      "extension_mismatched_prompts_vs_uniform": 0,
+      "extension_mismatched_tokens_vs_uniform": 0,
+      "total_512_mismatched_prompts_vs_uniform": 0,
+      "total_512_mismatched_tokens_vs_uniform": 0,
+      "first_extension_mismatches": [],
+      "continuation_output_token_hash": "e58f777605f96afedf728a856fea4b0a836dcf136d6804ddfb1721ca618108bf"
+    },
+    "geometric": {
+      "wall_seconds": 970.2487870762125,
+      "throughput_tokens_per_second": 101.31834361394391,
+      "extension_mismatched_prompts_vs_uniform": 0,
+      "extension_mismatched_tokens_vs_uniform": 0,
+      "total_512_mismatched_prompts_vs_uniform": 0,
+      "total_512_mismatched_tokens_vs_uniform": 0,
+      "first_extension_mismatches": [],
+      "continuation_output_token_hash": "e58f777605f96afedf728a856fea4b0a836dcf136d6804ddfb1721ca618108bf"
+    },
+    "specsched_no_flash": {
+      "wall_seconds": 2097.3015404208563,
+      "throughput_tokens_per_second": 46.87165774944969,
+      "extension_mismatched_prompts_vs_uniform": 0,
+      "extension_mismatched_tokens_vs_uniform": 0,
+      "total_512_mismatched_prompts_vs_uniform": 0,
+      "total_512_mismatched_tokens_vs_uniform": 0,
+      "first_extension_mismatches": [],
+      "continuation_output_token_hash": "e58f777605f96afedf728a856fea4b0a836dcf136d6804ddfb1721ca618108bf"
+    },
+    "specsched_flash": {
+      "wall_seconds": 776.3952211723663,
+      "throughput_tokens_per_second": 126.61592616652091,
+      "extension_mismatched_prompts_vs_uniform": 0,
+      "extension_mismatched_tokens_vs_uniform": 0,
+      "total_512_mismatched_prompts_vs_uniform": 0,
+      "total_512_mismatched_tokens_vs_uniform": 0,
+      "first_extension_mismatches": [],
+      "continuation_output_token_hash": "e58f777605f96afedf728a856fea4b0a836dcf136d6804ddfb1721ca618108bf"
+    },
+    "global_auction_flash": {
+      "wall_seconds": 777.9773011389188,
+      "throughput_tokens_per_second": 126.35844240710878,
+      "extension_mismatched_prompts_vs_uniform": 0,
+      "extension_mismatched_tokens_vs_uniform": 0,
+      "total_512_mismatched_prompts_vs_uniform": 0,
+      "total_512_mismatched_tokens_vs_uniform": 0,
+      "first_extension_mismatches": [],
+      "continuation_output_token_hash": "e58f777605f96afedf728a856fea4b0a836dcf136d6804ddfb1721ca618108bf"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "method": "exact comparison of timed continuation outputs",
+  "prompt_indices": [
+    128,
+    511
+  ],
+  "arms": {
+    "geometric": {
+      "mismatched_output_tokens": 0,
+      "mismatched_prompts": 0,
+      "matches_uniform_exactly": true
+    },
+    "specsched_flash": {
+      "mismatched_output_tokens": 0,
+      "mismatched_prompts": 0,
+      "matches_uniform_exactly": true
+    },
+    "global_auction_flash": {
+      "mismatched_output_tokens": 0,
+      "mismatched_prompts": 0,
+      "matches_uniform_exactly": true
+    }
+  },
+  "all_exact": true
+}

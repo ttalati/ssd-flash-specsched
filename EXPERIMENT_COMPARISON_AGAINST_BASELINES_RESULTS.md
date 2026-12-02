@@ -80,5 +80,10 @@ GPU inventory, environment, and source hashes. Each arm output includes
 throughput inputs, cache counts, branch allocation accounting, and generated
 token IDs.
 
+This completed run did not save per-round cache-hit vectors, so its percentage
+of batch rounds with at least one cache miss cannot be recovered from pooled
+hit counts. The comparison runner and protocol now record this stall rate for
+future runs.
+
 The supplemental no-Flash SpecSched++ results on the same prompt groups are in
 the [no-Flash results report](EXPERIMENT_COMPARISON_NO_FLASH_RESULTS.md).

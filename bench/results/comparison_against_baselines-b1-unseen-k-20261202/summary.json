@@ -1,0 +1,122 @@
+{
+  "prompts": 128,
+  "output_tokens_per_prompt": 256,
+  "batch": 1,
+  "baseline": "uniform K=4, existing batch-1 comparison",
+  "cells": {
+    "specsched_flash-k1": {
+      "arm": "specsched_flash",
+      "k": 1,
+      "budget_rows": 864,
+      "budget_basis": "budget sweep fitting maximum",
+      "fan_out": [
+        432,
+        432
+      ],
+      "throughput_tokens_per_second": 81.4508691364773,
+      "wall_seconds": 402.3038716148585,
+      "cache_hit_rate": 0.9914921113564159,
+      "cache_stall_rate": 0.008507888643584084,
+      "target_full_batch_rounds": 18571,
+      "draft_full_batch_rounds": 16252,
+      "output_mismatched_tokens_vs_uniform_k4": 17231,
+      "output_token_hash": "ef75bc1ddc5d64a69d9649a590636c380de26a454f7236508bb825ff6146b7d6"
+    },
+    "specsched_flash-k2": {
+      "arm": "specsched_flash",
+      "k": 2,
+      "budget_rows": 400,
+      "budget_basis": "budget sweep fitting maximum",
+      "fan_out": [
+        134,
+        133,
+        133
+      ],
+      "throughput_tokens_per_second": 100.49780548500932,
+      "wall_seconds": 326.0568710118532,
+      "cache_hit_rate": 0.9855762398749467,
+      "cache_stall_rate": 0.01442376012505329,
+      "target_full_batch_rounds": 14074,
+      "draft_full_batch_rounds": 12332,
+      "output_mismatched_tokens_vs_uniform_k4": 15821,
+      "output_token_hash": "d9a9e2c47925a305eb23c909de83d792b4cdb12c47477e503a6efb774e5603ee"
+    },
+    "specsched_flash-k3": {
+      "arm": "specsched_flash",
+      "k": 3,
+      "budget_rows": 240,
+      "budget_basis": "budget sweep fitting maximum",
+      "fan_out": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "throughput_tokens_per_second": 118.48602746116228,
+      "wall_seconds": 276.5558159230277,
+      "cache_hit_rate": 0.9783289596207568,
+      "cache_stall_rate": 0.021671040379243205,
+      "target_full_batch_rounds": 11813,
+      "draft_full_batch_rounds": 10373,
+      "output_mismatched_tokens_vs_uniform_k4": 16019,
+      "output_token_hash": "1a24312f3bf929aae4df2a1d59809a8a1c661c6483655a706c07decfccf19ed8"
+    },
+    "global_auction_flash-k1": {
+      "arm": "global_auction_flash",
+      "k": 1,
+      "budget_rows": 864,
+      "budget_basis": "budget sweep fitting maximum",
+      "fan_out": [
+        432,
+        432
+      ],
+      "throughput_tokens_per_second": 82.34420838775434,
+      "wall_seconds": 397.9393407450989,
+      "cache_hit_rate": 0.9914921113564159,
+      "cache_stall_rate": 0.008507888643584084,
+      "target_full_batch_rounds": 18571,
+      "draft_full_batch_rounds": 16252,
+      "output_mismatched_tokens_vs_uniform_k4": 17231,
+      "output_token_hash": "ef75bc1ddc5d64a69d9649a590636c380de26a454f7236508bb825ff6146b7d6"
+    },
+    "global_auction_flash-k2": {
+      "arm": "global_auction_flash",
+      "k": 2,
+      "budget_rows": 384,
+      "budget_basis": "budget sweep fitting maximum",
+      "fan_out": [
+        128,
+        128,
+        128
+      ],
+      "throughput_tokens_per_second": 101.23881358846394,
+      "wall_seconds": 323.67032799497247,
+      "cache_hit_rate": 0.9856595200908703,
+      "cache_stall_rate": 0.014340479909129632,
+      "target_full_batch_rounds": 14086,
+      "draft_full_batch_rounds": 12344,
+      "output_mismatched_tokens_vs_uniform_k4": 15821,
+      "output_token_hash": "d9a9e2c47925a305eb23c909de83d792b4cdb12c47477e503a6efb774e5603ee"
+    },
+    "global_auction_flash-k3": {
+      "arm": "global_auction_flash",
+      "k": 3,
+      "budget_rows": 197,
+      "budget_basis": "budget sweep fitting maximum",
+      "fan_out": [
+        50,
+        49,
+        49,
+        49
+      ],
+      "throughput_tokens_per_second": 118.65032193696631,
+      "wall_seconds": 276.1728705414571,
+      "cache_hit_rate": 0.9758760792280345,
+      "cache_stall_rate": 0.024123920771965464,
+      "target_full_batch_rounds": 11814,
+      "draft_full_batch_rounds": 10371,
+      "output_mismatched_tokens_vs_uniform_k4": 16019,
+      "output_token_hash": "1a24312f3bf929aae4df2a1d59809a8a1c661c6483655a706c07decfccf19ed8"
+    }
+  }
+}

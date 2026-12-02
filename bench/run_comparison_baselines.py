@@ -110,9 +110,9 @@ def worker(manifest_path):
             llm.generate(warmup_ids * warmup_repeats, warmup_params, use_tqdm=False)
             llm.collect_draft_metrics(warmup_requests=warmup_requests, seed=job["seed"])
             clear_prefix_cache(llm)
-            trace = attach_trace(llm, job["witnesses"]) if "witnesses" in job else None
             params = SamplingParams(temperature=0.0, ignore_eos=True, max_new_tokens=job["output_len"])
             all_outputs, all_hits, all_misses, all_events, all_transitions = [], [], [], [], []
+            cache_hit_fractions = []
             verify_host, decode_steps, wait_draft = [], [], []
             torch.manual_seed(job["seed"])
             torch.cuda.reset_peak_memory_stats(0)
@@ -125,6 +125,7 @@ def worker(manifest_path):
                 all_outputs.extend(output["token_ids"] for output in outputs)
                 all_hits.extend(metrics["accepted_suffix_lens_on_hit"])
                 all_misses.extend(metrics["accepted_suffix_lens_on_miss"])
+                cache_hit_fractions.extend(metrics["cache_hits"])
                 all_transitions.extend(metrics.get("cache_transitions", []))
                 all_events.extend((size, start, end) for size, start, end in metrics["target_verify_cuda_events"])
                 verify_host.extend(metrics["target_verify_times"])
@@ -149,6 +150,10 @@ def worker(manifest_path):
                 "wall_seconds": elapsed, "tokens": len(prompts) * job["output_len"],
                 "cache_hits": len(all_hits), "eligible_request_lookups": rounds,
                 "cache_hit_rate": len(all_hits) / rounds,
+                "cache_batch_rounds": len(cache_hit_fractions),
+                "cache_stall_rounds": sum(hit_fraction < 1.0 for hit_fraction in cache_hit_fractions),
+                "cache_stall_rate": (sum(hit_fraction < 1.0 for hit_fraction in cache_hit_fractions)
+                                     / len(cache_hit_fractions) if cache_hit_fractions else None),
                 "target_verify_median_ms": statistics.median(timings) if timings else None,
                 "target_verify_host_ms": 1000 * statistics.mean(verify_host) if verify_host else None,
                 "target_decode_host_ms": 1000 * statistics.mean(decode_steps) if decode_steps else None,
@@ -162,8 +167,6 @@ def worker(manifest_path):
                 "snapshots": [str(Path(p).resolve()) for p in (model_path, draft_path)],
                 "branch_accounting": draft_metrics,
             }
-            if trace is not None:
-                result["greedy_trace"] = trace
             if job["phase"] == "calibration":
                 transitions = all_transitions
                 result["calibration"] = {

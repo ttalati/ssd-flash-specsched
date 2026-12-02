@@ -44,3 +44,7 @@ worker logs are in
 [`bench/results/comparison_against_baselines-noflash-20261201/`](bench/results/comparison_against_baselines-noflash-20261201/).
 The manifest's evaluation prompt hash matches the original comparison
 manifest. Every run produced 32,768 output tokens.
+
+This run predates per-round cache-stall tracking; its stall-rate percentage
+cannot be reconstructed from the pooled cache-hit counts. Future comparison
+runs now record stalled batch rounds and total batch rounds.

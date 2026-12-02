@@ -1,0 +1,67 @@
+{
+  "objective": "batch-1 comparison of untested K values for Flash SpecSched and global auction",
+  "prompts": 128,
+  "prompt_source": "/home/team11/ssd-flash-specsched/bench/results/comparison_against_baselines-full-20261201/worker-b1-flash0.manifest.json",
+  "prompt_indices": [
+    0,
+    127
+  ],
+  "output_tokens_per_prompt": 256,
+  "k4_already_tested": true,
+  "unseen_k_values": [
+    1,
+    2,
+    3
+  ],
+  "cells": {
+    "specsched_flash": {
+      "dynamic_mode": "intra_seq",
+      "budgets": {
+        "1": 864,
+        "2": 400,
+        "3": 240
+      },
+      "budget_basis": {
+        "1": "budget sweep fitting maximum",
+        "2": "budget sweep fitting maximum",
+        "3": "budget sweep fitting maximum"
+      }
+    },
+    "global_auction_flash": {
+      "dynamic_mode": "batch_global",
+      "budgets": {
+        "1": 864,
+        "2": 384,
+        "3": 197
+      },
+      "budget_basis": {
+        "1": "budget sweep fitting maximum",
+        "2": "budget sweep fitting maximum",
+        "3": "budget sweep fitting maximum"
+      }
+    }
+  },
+  "snapshots": [
+    "/dev/shm/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137",
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+  ],
+  "selected_physical_gpus": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "environment": {
+    "SSD_HF_CACHE": "/tmp/specsched-hf/hub",
+    "SSD_DATASET_DIR": "/tmp/specsched-datasets/processed_datasets",
+    "SSD_CUDA_ARCH": "8.0",
+    "TORCH_CUDA_ARCH_LIST": "8.0",
+    "CUDA_VISIBLE_DEVICES": "3,4,5,6,7",
+    "NCCL_NET_PLUGIN": "none",
+    "NCCL_IB_DISABLE": "1",
+    "NCCL_NET": "Socket",
+    "FLASHINFER_WORKSPACE_BASE": "/tmp/specsched-compile",
+    "CUDA_HOME": "/usr/local/cuda"
+  }
+}

@@ -1,0 +1,217 @@
+{
+  "objective": "comparison continuation on the remaining prompts at batch sizes 2, 4, 8, and 16",
+  "base_experiment": "/home/team11/ssd-flash-specsched/bench/results/comparison_against_baselines-full-20261201",
+  "prompt_indices_in_full_interleaved_split": [
+    128,
+    511
+  ],
+  "prompt_indices_per_dataset": [
+    32,
+    127
+  ],
+  "prompts": 384,
+  "prompt_hash": "3c33c2ac479240fac750f5717152aef5ea5fc7da9d024c8a764803e7eccca2bd",
+  "batch_sizes": [
+    2,
+    4,
+    8,
+    16
+  ],
+  "output_tokens_per_prompt": 256,
+  "repetitions": 1,
+  "arms": [
+    "uniform",
+    "geometric",
+    "specsched_flash",
+    "global_auction_flash"
+  ],
+  "snapshots": [
+    "/dev/shm/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137",
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+  ],
+  "selected_physical_gpus": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "environment": {
+    "SSD_HF_CACHE": "/tmp/specsched-hf/hub",
+    "SSD_DATASET_DIR": "/tmp/specsched-datasets/processed_datasets",
+    "SSD_CUDA_ARCH": "8.0",
+    "TORCH_CUDA_ARCH_LIST": "8.0",
+    "CUDA_VISIBLE_DEVICES": "3,4,5,6,7",
+    "NCCL_NET_PLUGIN": "none",
+    "NCCL_IB_DISABLE": "1",
+    "NCCL_NET": "Socket",
+    "FLASHINFER_WORKSPACE_BASE": "/tmp/specsched-compile",
+    "CUDA_HOME": "/usr/local/cuda"
+  },
+  "cells": {
+    "2": {
+      "uniform": {
+        "k": 3,
+        "budget_rows": 16,
+        "fan_out": [
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "geometric": {
+        "k": 3,
+        "budget_rows": 16,
+        "fan_out": [
+          9,
+          4,
+          2,
+          1
+        ]
+      },
+      "specsched_flash": {
+        "k": 3,
+        "budget_rows": 118,
+        "fan_out": [
+          30,
+          30,
+          29,
+          29
+        ]
+      },
+      "global_auction_flash": {
+        "k": 3,
+        "budget_rows": 120,
+        "fan_out": [
+          30,
+          30,
+          30,
+          30
+        ]
+      }
+    },
+    "4": {
+      "uniform": {
+        "k": 3,
+        "budget_rows": 12,
+        "fan_out": [
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      "geometric": {
+        "k": 3,
+        "budget_rows": 12,
+        "fan_out": [
+          6,
+          3,
+          2,
+          1
+        ]
+      },
+      "specsched_flash": {
+        "k": 3,
+        "budget_rows": 64,
+        "fan_out": [
+          16,
+          16,
+          16,
+          16
+        ]
+      },
+      "global_auction_flash": {
+        "k": 3,
+        "budget_rows": 60,
+        "fan_out": [
+          15,
+          15,
+          15,
+          15
+        ]
+      }
+    },
+    "8": {
+      "uniform": {
+        "k": 3,
+        "budget_rows": 8,
+        "fan_out": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "geometric": {
+        "k": 3,
+        "budget_rows": 8,
+        "fan_out": [
+          4,
+          2,
+          1,
+          1
+        ]
+      },
+      "specsched_flash": {
+        "k": 3,
+        "budget_rows": 32,
+        "fan_out": [
+          8,
+          8,
+          8,
+          8
+        ]
+      },
+      "global_auction_flash": {
+        "k": 3,
+        "budget_rows": 32,
+        "fan_out": [
+          8,
+          8,
+          8,
+          8
+        ]
+      }
+    },
+    "16": {
+      "uniform": {
+        "k": 2,
+        "budget_rows": 15,
+        "fan_out": [
+          5,
+          5,
+          5
+        ]
+      },
+      "geometric": {
+        "k": 2,
+        "budget_rows": 15,
+        "fan_out": [
+          9,
+          4,
+          2
+        ]
+      },
+      "specsched_flash": {
+        "k": 2,
+        "budget_rows": 20,
+        "fan_out": [
+          7,
+          7,
+          6
+        ]
+      },
+      "global_auction_flash": {
+        "k": 2,
+        "budget_rows": 21,
+        "fan_out": [
+          7,
+          7,
+          7
+        ]
+      }
+    }
+  }
+}

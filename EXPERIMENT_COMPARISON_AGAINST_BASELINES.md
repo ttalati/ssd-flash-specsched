@@ -135,6 +135,11 @@ verified tie without additional evidence.
   repetition. Report paired throughput differences and cache-hit percentage
   point differences against both static baselines. Also compare the global
   auction with per-request allocation under Flash-SSD.
+- Report the percentage of scheduler batch rounds with at least one cache
+  miss. Count one round per target verification iteration and mark it stalled
+  when any active request in that round missed the speculation cache. Report
+  stalled rounds and total measured rounds as well as the percentage; do not
+  infer this from the pooled per-request hit rate.
 - For each of the two SpecSched++ arms, record the realized branch-count
   vector `[n_0, …, n_K]` per request and cache-build round. Count each real
   branch once at the outcome where it starts. Here `k` is the number of
