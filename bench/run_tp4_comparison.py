@@ -10,6 +10,7 @@ import os
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -55,6 +56,20 @@ def build_env(gpus: str) -> dict:
         }
     )
     return env
+
+
+def write_summary_checkpoint(path: str, results: list[dict]) -> None:
+    """Publish completed cells atomically so partial runs remain inspectable."""
+    directory = os.path.dirname(path)
+    fd, tmp_path = tempfile.mkstemp(prefix=".summary-", suffix=".json", dir=directory)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(results, f, indent=2)
+            f.write("\n")
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 def run_one(
@@ -231,6 +246,7 @@ def main():
     )
 
     all_results = []
+    summary_path = os.path.join(args.out_dir, f"summary_{args.model}.json")
     for b in args.batches:
         for rep in range(1, args.reps + 1):
             order = arms if rep % 2 == 1 else list(reversed(arms))
@@ -241,6 +257,7 @@ def main():
                     print(f"Skipping existing {tag}", flush=True)
                     with open(json_path) as f:
                         all_results.append(json.load(f))
+                    write_summary_checkpoint(summary_path, all_results)
                     continue
                 res = run_one(
                     engine=engine,
@@ -256,10 +273,7 @@ def main():
                     tag=tag,
                 )
                 all_results.append(res)
-
-    summary_path = os.path.join(args.out_dir, f"summary_{args.model}.json")
-    with open(summary_path, "w") as f:
-        json.dump(all_results, f, indent=2)
+                write_summary_checkpoint(summary_path, all_results)
 
     print("\n=== SUMMARY ===")
     for b in args.batches:

@@ -1,0 +1,13 @@
+{
+  "engine": "sglang",
+  "num_requests": 128,
+  "batch_size": 4,
+  "output_len": 256,
+  "total_prompt_tokens": 7669,
+  "total_completion_tokens": 32768,
+  "total_decode_tokens": 32640,
+  "total_decode_time_s": 137.27201290102676,
+  "total_e2e_time_s": 140.38301586499438,
+  "decode_only_throughput_tps": 237.77607183143348,
+  "e2e_completion_throughput_tps": 233.41854994419566
+}

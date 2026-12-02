@@ -1,0 +1,53 @@
+
+>>> [qwen_b1_sglang_ar_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode ar --tp 4 --b 1 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b1_sglang_ar_rep1.json
+<<< [qwen_b1_sglang_ar_rep1] decode_only=60.75 tok/s (tokens=32640, decode_time=537.33s)
+
+>>> [qwen_b1_sglang_sd_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode sd --tp 4 --b 1 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b1_sglang_sd_rep1.json
+<<< [qwen_b1_sglang_sd_rep1] decode_only=106.23 tok/s (tokens=32640, decode_time=307.25s)
+
+>>> [qwen_b1_vllm_ar_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode ar --tp 4 --b 1 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b1_vllm_ar_rep1.json
+<<< [qwen_b1_vllm_ar_rep1] decode_only=59.93 tok/s (tokens=32640, decode_time=544.64s)
+
+>>> [qwen_b1_vllm_sd_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode sd --tp 4 --b 1 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b1_vllm_sd_rep1.json
+<<< [qwen_b1_vllm_sd_rep1] decode_only=16.85 tok/s (tokens=32640, decode_time=1937.23s)
+
+>>> [qwen_b2_sglang_ar_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode ar --tp 4 --b 2 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b2_sglang_ar_rep1.json
+<<< [qwen_b2_sglang_ar_rep1] decode_only=121.27 tok/s (tokens=32640, decode_time=269.16s)
+
+>>> [qwen_b2_sglang_sd_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode sd --tp 4 --b 2 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b2_sglang_sd_rep1.json
+<<< [qwen_b2_sglang_sd_rep1] decode_only=178.38 tok/s (tokens=32640, decode_time=182.98s)
+
+>>> [qwen_b2_vllm_ar_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode ar --tp 4 --b 2 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b2_vllm_ar_rep1.json
+<<< [qwen_b2_vllm_ar_rep1] decode_only=117.09 tok/s (tokens=32640, decode_time=278.77s)
+
+>>> [qwen_b2_vllm_sd_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode sd --tp 4 --b 2 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b2_vllm_sd_rep1.json
+<<< [qwen_b2_vllm_sd_rep1] decode_only=30.55 tok/s (tokens=32640, decode_time=1068.31s)
+
+>>> [qwen_b4_sglang_ar_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode ar --tp 4 --b 4 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b4_sglang_ar_rep1.json
+<<< [qwen_b4_sglang_ar_rep1] decode_only=237.78 tok/s (tokens=32640, decode_time=137.27s)
+
+>>> [qwen_b4_sglang_sd_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode sd --tp 4 --b 4 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b4_sglang_sd_rep1.json
+<<< [qwen_b4_sglang_sd_rep1] decode_only=325.96 tok/s (tokens=32640, decode_time=100.14s)
+
+>>> [qwen_b4_vllm_ar_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode ar --tp 4 --b 4 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b4_vllm_ar_rep1.json
+<<< [qwen_b4_vllm_ar_rep1] decode_only=232.59 tok/s (tokens=32640, decode_time=140.33s)
+
+>>> [qwen_b4_vllm_sd_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode sd --tp 4 --b 4 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b4_vllm_sd_rep1.json
+<<< [qwen_b4_vllm_sd_rep1] decode_only=51.30 tok/s (tokens=32640, decode_time=636.30s)
+
+>>> [qwen_b8_sglang_ar_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode ar --tp 4 --b 8 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b8_sglang_ar_rep1.json
+<<< [qwen_b8_sglang_ar_rep1] decode_only=463.52 tok/s (tokens=32640, decode_time=70.42s)
+
+>>> [qwen_b8_sglang_sd_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode sd --tp 4 --b 8 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b8_sglang_sd_rep1.json
+<<< [qwen_b8_sglang_sd_rep1] decode_only=593.18 tok/s (tokens=32640, decode_time=55.03s)
+
+>>> [qwen_b8_vllm_ar_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode ar --tp 4 --b 8 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b8_vllm_ar_rep1.json
+<<< [qwen_b8_vllm_ar_rep1] decode_only=456.83 tok/s (tokens=32640, decode_time=71.45s)
+
+>>> [qwen_b8_vllm_sd_rep1] /tmp/vllm-env/bin/python /home/team11/ssd-flash-specsched/bench/run_vllm_bench.py --qwen --mode sd --tp 4 --b 8 --max_model_len 4096 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40025 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b8_vllm_sd_rep1.json
+<<< [qwen_b8_vllm_sd_rep1] decode_only=95.75 tok/s (tokens=32640, decode_time=340.89s)
+
+>>> [qwen_b16_sglang_ar_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode ar --tp 4 --b 16 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b16_sglang_ar_rep1.json
+<<< [qwen_b16_sglang_ar_rep1] decode_only=880.95 tok/s (tokens=32640, decode_time=37.05s)
+
+>>> [qwen_b16_sglang_sd_rep1] /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/run_sglang_bench.py --qwen --mode sd --tp 4 --b 16 --max_model_len 4096 --num_steps 4 --num_draft_tokens 5 --numseqs 32 --output_len 256 --temp 0.0 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b16_sglang_sd_rep1.json

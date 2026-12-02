@@ -26,5 +26,33 @@ The initial 512-prompt attempt was stopped during the first cell after 51 of
 hours. Those partial measurements are not part of this matrix. The replacement
 run uses 128 prompts per cell.
 
-Pending. See the live run directory and its `monitor-status.json` while the
-matrix is running; `summary_qwen.json` is written when all cells finish.
+The run was stopped at the requested checkpoint after SGLang batch-8 AR and
+speculative results were collected. The runner had continued through all four
+batch-8 arms and completed SGLang batch-16 AR before the stop took effect. It
+was in SGLang batch-16 speculative decoding when stopped. Thus, 17 of the 20
+matrix cells have completed results; batch-16 SGLang speculative has no result
+JSON, and batch-16 vLLM AR and speculative were not started. All matrix
+processes were stopped; the GPUs were idle in the immediate post-stop check.
+
+Decode-only throughput (tok/s; 128 prompts × 256 output tokens):
+
+| Batch | SGLang AR | SGLang speculative | vLLM AR | vLLM speculative |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 60.75 | 106.23 | 59.93 | 16.85 |
+| 2 | 121.27 | 178.38 | 117.09 | 30.55 |
+| 4 | 237.78 | 325.96 | 232.59 | 51.30 |
+| 8 | 463.52 | 593.18 | 456.83 | 95.75 |
+| 16 | 880.95 | Stopped before result | Not run | Not run |
+
+Each completed JSON records 128 requests and 32,640 decode tokens. The raw
+per-cell JSON and logs, an interim `summary_qwen.json`, and the final monitor
+status are in `bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/`.
+The interim summary contains completed cells only and is not a complete 20-cell
+matrix.
+
+For context, the earlier TP=4 custom-engine benchmark is summarized in
+`OPTIMIZATIONS_TP4_ENGINE.md`; its optimized custom-engine AR/speculative
+throughputs were B1 62.71/108.50, B2 119.01/197.78, B4 221.47/347.94, B8
+430.89/623.04, and B16 822.93/931.30 tok/s. That run used 32 prompts and 512
+output tokens, so comparisons with this 128-prompt, 256-token matrix are
+directional.
