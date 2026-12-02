@@ -31,6 +31,9 @@ METRICS = {
     "accepted_suffix_lens_with_recovery": [],
     "accepted_suffix_lens_on_hit": [],  # Only for cache hits in async mode
     "accepted_suffix_lens_on_miss": [],  # Only for cache misses in async mode
+    # Per verifier request-round, whether each drafted token position was
+    # accepted. Recovery tokens are excluded by the verifier when recording.
+    "accepted_draft_tokens_by_step": [],
     "prefill_total_time": 0,
     "decode_total_time": 0,
     "prefill_total_tokens": 0,

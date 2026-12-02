@@ -1348,6 +1348,13 @@ class DraftRunner(ModelRunner):
                         "tau": float(self.config.fork_tau),
                     }
             self._sec_end(_tk)
+        elif (os.environ.get("SSD_RECORD_BRANCH_VECTORS") == "1"
+              and getattr(self, "_bench_measuring", False)):
+            # Preserve the actual active-request count on static fan-out arms
+            # too, so their observed allocation profiles use the same schema.
+            static_vector = torch.tensor(self.config.fan_out_list, device=self.device,
+                                         dtype=torch.int64)
+            self._batch_global_alloc_counts.append(static_vector.unsqueeze(0).expand(B, -1).clone())
         # Mask builders (eager + cudagraph paths) read this attribute per round.
         self.config._current_counts_b = counts_b
 

@@ -1,0 +1,30 @@
+{
+  "batch": 2,
+  "K": 3,
+  "settings": {
+    "uniform": 16,
+    "specsched_flash": 118,
+    "global_auction_flash": 120
+  },
+  "vectors": {
+    "uniform": [
+      4,
+      4,
+      4,
+      4
+    ],
+    "specsched_flash": [
+      30,
+      30,
+      29,
+      29
+    ],
+    "global_auction_flash": [
+      30,
+      30,
+      30,
+      30
+    ]
+  },
+  "budget_source": "budget_test.md, maximum fitting budget per arm"
+}

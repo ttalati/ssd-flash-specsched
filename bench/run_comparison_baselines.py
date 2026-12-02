@@ -42,6 +42,26 @@ ARMS = (
     ("specsched_flash", True, "intra_seq"),
     ("global_auction_flash", True, "batch_global"),
 )
+ACCEPTANCE_STUDY_ARMS = (
+    ("uniform", False, "none"),
+    ("specsched_flash", True, "intra_seq"),
+    ("global_auction_flash", True, "batch_global"),
+)
+# Use every K that fits all three arms at B=1. At larger batches use the
+# largest K shared by the no-Flash uniform control, Flash SpecSched, and
+# Flash global auction. MQ values are maximum fitting rows/request by arm.
+ACCEPTANCE_STUDY_CELLS = {
+    1: {
+        1: {"uniform": 640, "specsched_flash": 864, "global_auction_flash": 864},
+        2: {"uniform": 256, "specsched_flash": 400, "global_auction_flash": 384},
+        3: {"uniform": 32, "specsched_flash": 240, "global_auction_flash": 197},
+        4: {"uniform": 6, "specsched_flash": 72, "global_auction_flash": 60},
+    },
+    2: {3: {"uniform": 16, "specsched_flash": 118, "global_auction_flash": 120}},
+    4: {3: {"uniform": 12, "specsched_flash": 64, "global_auction_flash": 60}},
+    8: {3: {"uniform": 8, "specsched_flash": 32, "global_auction_flash": 32}},
+    16: {2: {"uniform": 15, "specsched_flash": 20, "global_auction_flash": 21}},
+}
 
 
 def grouped(items, size):
@@ -112,6 +132,7 @@ def worker(manifest_path):
             clear_prefix_cache(llm)
             params = SamplingParams(temperature=0.0, ignore_eos=True, max_new_tokens=job["output_len"])
             all_outputs, all_hits, all_misses, all_events, all_transitions = [], [], [], [], []
+            accepted_by_step = []
             cache_hit_fractions = []
             verify_host, decode_steps, wait_draft = [], [], []
             torch.manual_seed(job["seed"])
@@ -127,6 +148,7 @@ def worker(manifest_path):
                 all_misses.extend(metrics["accepted_suffix_lens_on_miss"])
                 cache_hit_fractions.extend(metrics["cache_hits"])
                 all_transitions.extend(metrics.get("cache_transitions", []))
+                accepted_by_step.extend(metrics.get("accepted_draft_tokens_by_step", []))
                 all_events.extend((size, start, end) for size, start, end in metrics["target_verify_cuda_events"])
                 verify_host.extend(metrics["target_verify_times"])
                 decode_steps.extend(metrics["decode_steps"])
@@ -150,6 +172,29 @@ def worker(manifest_path):
                 "wall_seconds": elapsed, "tokens": len(prompts) * job["output_len"],
                 "cache_hits": len(all_hits), "eligible_request_lookups": rounds,
                 "cache_hit_rate": len(all_hits) / rounds,
+                "accepted_draft_step_counts": [
+                    sum(row[step] for row in accepted_by_step)
+                    for step in range(job_k)
+                ],
+                "accepted_draft_step_trials": [
+                    sum(all(row[:step]) for row in accepted_by_step)
+                    for step in range(job_k)
+                ],
+                "average_accepted_draft_tokens_per_verifier_round": (
+                    sum(map(sum, accepted_by_step)) / len(accepted_by_step)
+                    if accepted_by_step else None
+                ),
+                "accepted_draft_step_mean_per_round": [
+                    (sum(row[step] for row in accepted_by_step) / len(accepted_by_step)
+                     if accepted_by_step else None)
+                    for step in range(job_k)
+                ],
+                "accepted_draft_step_conditional_rate": [
+                    (sum(row[step] for row in accepted_by_step) /
+                     max(1, sum(all(row[:step]) for row in accepted_by_step)))
+                    for step in range(job_k)
+                ],
+                "accepted_draft_verifier_request_rounds": len(accepted_by_step),
                 "cache_batch_rounds": len(cache_hit_fractions),
                 "cache_stall_rounds": sum(hit_fraction < 1.0 for hit_fraction in cache_hit_fractions),
                 "cache_stall_rate": (sum(hit_fraction < 1.0 for hit_fraction in cache_hit_fractions)
@@ -220,22 +265,98 @@ def launch(output, batch, is_flash, jobs, snapshots, warmup, timeout):
         raise RuntimeError(f"Comparison worker exited {code}; see {log_path}")
 
 
+def run_acceptance_study(output, selected_arms, splits, snapshots, timeout):
+    """Run each B/K cell with one persistent worker per B/path."""
+    for batch, k_cells in ACCEPTANCE_STUDY_CELLS.items():
+        prompts = splits["evaluation"]
+        for k, budgets in k_cells.items():
+            jobs_by_flash = {False: [], True: []}
+            vectors = {}
+            for arm, _, _ in selected_arms:
+                budget = budgets[arm]
+                vector = [budget // (k + 1) + int(i < budget % (k + 1))
+                          for i in range(k + 1)]
+                if sum(vector) != budget or min(vector) < 1:
+                    raise RuntimeError(f"Invalid fan-out vector for B={batch}, K={k}, arm={arm}")
+                vectors[arm] = vector
+            write_json(output / f"fanout-b{batch}-k{k}.json", {
+                "batch": batch, "K": k, "settings": budgets, "vectors": vectors,
+                "budget_source": "budget_test.md, maximum fitting budget per arm",
+            })
+            order = list(selected_arms)
+            random.Random(f"{batch}-{k}-evaluation-0").shuffle(order)
+            for arm, flash, dynamic_mode in order:
+                target = output / f"evaluation-b{batch}-k{k}-r0-{arm}.json"
+                if target.exists():
+                    continue
+                jobs_by_flash[flash].append({
+                    "phase": "evaluation", "arm": arm, "batch": batch, "k": k,
+                    "fan_out": vectors[arm], "dynamic_mode": dynamic_mode,
+                    "seed": 71291, "output_len": OUTPUT_TOKENS_PER_PROMPT,
+                    "prompts": prompts, "result_path": str(target),
+                })
+            for is_flash, jobs in jobs_by_flash.items():
+                if jobs:
+                    launch(output, batch, is_flash, jobs, snapshots, splits["warmup"], timeout)
+
+        for k in k_cells:
+            results = [json.loads((output / f"evaluation-b{batch}-k{k}-r0-{arm}.json").read_text())
+                       for arm, _, _ in selected_arms]
+            baseline = next(row for row in results if row["job"]["arm"] == "uniform")
+            if any(row["prompt_token_hash"] != baseline["prompt_token_hash"] for row in results):
+                raise RuntimeError(f"Prompt token hash mismatch at B={batch}, K={k}")
+            correctness = {}
+            for row in results:
+                arm = row["job"]["arm"]
+                if arm == "uniform":
+                    continue
+                expected = baseline["output_tokens"]
+                actual = row["output_tokens"]
+                correctness[arm] = {
+                    "matches_uniform_exactly": expected == actual,
+                    "mismatched_output_tokens": sum(
+                        x != y for xrow, yrow in zip(expected, actual) for x, y in zip(xrow, yrow)),
+                    "mismatched_prompts": sum(x != y for x, y in zip(expected, actual)),
+                }
+            write_json(output / f"correctness-b{batch}-k{k}.json", {
+                "method": "exact comparison of timed held-out output tokens",
+                "does_not_use_replay": True,
+                "uniform_output_token_hash": baseline["output_token_hash"],
+                "arms": correctness,
+                "all_exact": all(item["matches_uniform_exactly"] for item in correctness.values()),
+            })
+
+    expected = [output / f"evaluation-b{batch}-k{k}-r0-{arm}.json"
+                for batch, cells in ACCEPTANCE_STUDY_CELLS.items()
+                for k in cells for arm, _, _ in selected_arms]
+    missing = [path.name for path in expected if not path.exists()]
+    if missing:
+        raise RuntimeError(f"Acceptance study incomplete; missing {len(missing)} results: {missing[:5]}")
+    for script in ("summarize_acceptance_study.py", "create_acceptance_allocation_notebook.py"):
+        subprocess.run([sys.executable, str(ROOT / "bench" / script), "--results-dir", str(output)],
+                       cwd=ROOT, check=True)
+
+
 def experiment(args):
     output = args.output.resolve()
-    selected_arms = [entry for entry in ARMS if args.only_arm is None or entry[0] == args.only_arm]
+    selected_arms = (list(ACCEPTANCE_STUDY_ARMS) if args.acceptance_study else
+                     [entry for entry in ARMS if args.only_arm is None or entry[0] == args.only_arm])
     if args.only_arm and len(selected_arms) != 1:
         raise ValueError(f"Unknown arm: {args.only_arm}")
     if args.baseline_dir is not None and args.only_arm is None:
         raise ValueError("--baseline-dir is only used with --only-arm")
+    if args.acceptance_study and (args.only_arm or args.baseline_dir):
+        raise ValueError("--acceptance-study selects its three arms and does not use --only-arm/--baseline-dir")
     if args.only_arm and "uniform" not in [arm for arm, _, _ in selected_arms] and not args.baseline_dir:
         raise ValueError("--only-arm requires --baseline-dir for exact comparison to uniform")
     output.mkdir(parents=True, exist_ok=True)
     if args.plan:
-        print(json.dumps({"static_control_cells": {str(b): {"K": STATIC_CELL[b][0], "MQ": STATIC_CELL[b][1]} for b in BATCHES},
+        print(json.dumps({"acceptance_study_cells": ACCEPTANCE_STUDY_CELLS if args.acceptance_study else None,
+                          "static_control_cells": {str(b): {"K": STATIC_CELL[b][0], "MQ": STATIC_CELL[b][1]} for b in BATCHES},
                           "scheduler_cells": {arm: {str(b): {"K": cells[b][0], "MQ": cells[b][1]}
                                                      for b in BATCHES}
                                               for arm, cells in ARM_CELLS.items()},
-                          "arms": [name for name, _, _ in ARMS],
+                          "arms": [name for name, _, _ in selected_arms],
                           "evaluation_repetitions": EVALUATION_REPETITIONS,
                           "heldout_prompts": HELDOUT_PROMPT_COUNT,
                           "output_tokens_per_prompt": OUTPUT_TOKENS_PER_PROMPT,
@@ -263,6 +384,13 @@ def experiment(args):
                 "evaluation_repetitions": EVALUATION_REPETITIONS,
                 "heldout_prompts": HELDOUT_PROMPT_COUNT,
                 "output_tokens_per_prompt": OUTPUT_TOKENS_PER_PROMPT,
+                "acceptance_study": bool(args.acceptance_study),
+                "acceptance_study_cells": (ACCEPTANCE_STUDY_CELLS if args.acceptance_study else None),
+                "metric_definition": (
+                    "Accepted draft prefix length excludes the final target recovery token. At each 1-based "
+                    "drafter step, report accepted tokens per verifier request-round and conditional acceptance "
+                    "among rounds that reached that position."
+                ) if args.acceptance_study else None,
                 "batch_group_hashes": {str(b): fingerprint(grouped(splits["evaluation"], b)) for b in BATCHES},
                 "environment": {key: os.environ[key] for key in (
                     "SSD_HF_CACHE", "SSD_DATASET_DIR", "SSD_CUDA_ARCH", "TORCH_CUDA_ARCH_LIST",
@@ -271,7 +399,8 @@ def experiment(args):
                 ) if key in os.environ}}
     source_paths = [Path(__file__).resolve(), ROOT / "bench/run_theorem12.py",
                     ROOT / "bench/theorem12_policy.py", ROOT / "bench/theorem12_greedy.py",
-                    ROOT / "ssd/engine/draft_runner.py", ROOT / "EXPERIMENT_COMPARISON_AGAINST_BASELINES.md"]
+                    ROOT / "ssd/engine/draft_runner.py", ROOT / "ssd/engine/verifier.py",
+                    ROOT / "ssd/engine/llm_engine.py", ROOT / "EXPERIMENT_COMPARISON_AGAINST_BASELINES.md"]
     manifest["source_hashes"] = {
         str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in source_paths
@@ -286,6 +415,10 @@ def experiment(args):
         if old_outputs:
             raise RuntimeError("Existing comparison manifest does not match current configuration")
     write_json(manifest_path, manifest)
+
+    if args.acceptance_study:
+        run_acceptance_study(output, selected_arms, splits, snapshots, args.timeout)
+        return
 
     # Calibrate only when this invocation includes the geometric arm.
     parameters = {}
@@ -392,6 +525,8 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "bench/results/comparison_against_baselines")
     parser.add_argument("--timeout", type=int, default=7200)
     parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--acceptance-study", action="store_true",
+                        help="Run the 128-prompt, three-arm per-step acceptance matrix")
     parser.add_argument("--only-arm", choices=[name for name, _, _ in ARMS])
     parser.add_argument("--baseline-dir", type=Path,
                         help="Directory with matching uniform timed outputs for --only-arm")

@@ -238,6 +238,7 @@ class Verifier(VerifierBase):
 
         self.metrics["accepted_suffix_lens_with_recovery"].extend(
             [len(s) for s in new_suffixes])
+        self._record_draft_step_acceptance(new_suffixes)
         if speculate_result.cache_hits is not None:
             _ch_cpu = speculate_result.cache_hits.cpu()
             self.metrics["cache_hits"].append(_ch_cpu.float().mean().item())
@@ -352,6 +353,7 @@ class Verifier(VerifierBase):
 
         self.metrics["accepted_suffix_lens_with_recovery"].extend(
             [len(s) for s in new_suffixes])
+        self._record_draft_step_acceptance(new_suffixes)
 
         # For async mode, also track accepted suffix lengths only for cache hits
         if speculate_result.cache_hits is not None:
@@ -385,3 +387,16 @@ class Verifier(VerifierBase):
             recovery_tokens=recovery_tokens,
             eagle_acts=eagle_acts,
         )
+
+    def _record_draft_step_acceptance(self, new_suffixes):
+        """Record accepted draft positions, excluding each recovery token.
+
+        A verifier suffix contains its accepted draft prefix followed by one
+        target recovery token. Thus ``len(suffix) - 1`` is the accepted draft
+        prefix length, and a position is counted accepted iff the prefix
+        reaches that one-based position.
+        """
+        rows = self.metrics.setdefault("accepted_draft_tokens_by_step", [])
+        for suffix in new_suffixes:
+            accepted = max(0, len(suffix) - 1)
+            rows.append([int(accepted >= step) for step in range(1, self.lookahead + 1)])

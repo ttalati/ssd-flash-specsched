@@ -92,6 +92,34 @@ shared `K`. Global auction may redistribute the round budget of
 `active_requests × MQ` across requests. Record actual branches and unused
 capacity. Exclude the shared prefix from the budget.
 
+### Per-step verifier acceptance follow-up
+
+Run the uniform fan-out control, Flash-SSD `intra_seq` SpecSched, and
+Flash-SSD `batch_global` auction on 128 held-out prompts, generating 256
+tokens per prompt. At batch size 1, run every common fitting `K` (`1–4`). At
+batch sizes 2, 4, and 8, use `K=3`, the largest value that also fits the
+uniform no-Flash control; at batch size 16 use `K=2`.
+
+| Batch size | K | Uniform MQ | SpecSched Flash MQ | Global auction Flash MQ |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 640 | 864 | 864 |
+| 1 | 2 | 256 | 400 | 384 |
+| 1 | 3 | 32 | 240 | 197 |
+| 1 | 4 | 6 | 72 | 60 |
+| 2 | 3 | 16 | 118 | 120 |
+| 4 | 3 | 12 | 64 | 60 |
+| 8 | 3 | 8 | 32 | 32 |
+| 16 | 2 | 15 | 20 | 21 |
+
+In addition to throughput and cache hit rate, record acceptance by 1-based
+draft position. A token at position `j` is counted accepted only when the
+verifier accepts the full draft prefix through `j`; the target recovery token
+is excluded. Report both accepted-token fraction of all verifier request-rounds
+and conditional acceptance among rounds that reached the position. Preserve
+actual per-request, per-outcome allocation vectors. After the measurements,
+create `bench/results/global_fairness_acceptance_128/branch_allocation_profiles.ipynb`
+with one allocation-profile bar-chart cell for each batch-size/K combination.
+
 - **Uniform fan-out.** Use equal widths wherever `MQ` divides by `K+1`.
   For indivisible budgets, use a fixed near-uniform integer allocation.
   Assign `MQ // (K+1)` branches to every outcome and one extra branch to
