@@ -1,5 +1,5 @@
-\documentclass[10pt,twocolumn]{article}
-\usepackage[margin=0.75in,columnsep=0.25in]{geometry}
+\documentclass[9pt]{extarticle}
+\usepackage[margin=0.75in]{geometry}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath,amssymb}
@@ -755,7 +755,7 @@ allocation since ideally budget allocation becomes a harder problem when there i
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.95\columnwidth]{fig4_kernel_rounds.pdf}
+\includegraphics[width=0.48\textwidth]{fig4_kernel_rounds.pdf}
 \caption{Draft round time vs.\ speculation depth $K$ ($B{=}8$). The
 materialized mask's cost grows with depth, while the mask-free stages
 stay flat.}
@@ -1091,7 +1091,7 @@ scheduler adds its hit points in both columns.}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{fig7_factorial.pdf}
+\includegraphics[width=0.5\textwidth]{fig7_factorial.pdf}
 \caption{The component isolation as a picture: each group isolates one
 budget, and the four bars progress vanilla SSD $\to$ scheduler only
 $\to$ kernels only $\to$ full stack. The ordering full stack $>$ kernels
@@ -1477,7 +1477,7 @@ does not (a single run, so we do not lean on it).
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{fig14_draft_size_overlap.pdf}
+\includegraphics[width=0.5\textwidth]{fig14_draft_size_overlap.pdf}
 \caption{The nine kernel-vs-vanilla comparisons of
 Table~\ref{tab:draftdepth}, plotted against how far the vanilla draft
 step overshoots the verify pass. Two drafts, two batch sizes, and three
