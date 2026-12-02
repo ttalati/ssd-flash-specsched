@@ -1223,14 +1223,15 @@ with $B$. The composition of the win therefore shifts along the batch
 axis: kernel-dominated where drafting is the long leg, increasingly
 hit-dominated as verification takes over.
 
-\textbf{External engine check.} Every baseline above runs inside the
-SSD codebase, so we also measured an engine we did not modify. On a
-shorter run of the same instrument (128 prompts, 256 greedy tokens,
-$B{=}8$, Qwen3-14B) our stack at the time measured \tps{855.9} against
-\tps{557.4} for vLLM~0.32 autoregressive~\cite{kwon2023} ($1.54\times$)
-and \tps{242.5} for vLLM draft-model speculative decoding
-($3.53\times$). vLLM's speculative mode came out slower than its own
-autoregressive at this batch size, which we report as measured. Two
+\textbf{External engine check} (Table~\ref{tab:vllm}). Every baseline
+above runs inside the SSD codebase, so we also measured an engine we did
+not modify. On a shorter run of the same instrument (128 prompts, 256
+greedy tokens, $B{=}8$, Qwen3-14B) our stack at the time measured
+\tps{855.9} against \tps{557.4} for vLLM~0.32
+autoregressive~\cite{kwon2023} ($1.54\times$) and \tps{242.5} for vLLM
+draft-model speculative decoding ($3.53\times$). vLLM's speculative mode
+came out slower than its own autoregressive at this batch size, which we
+report as measured. Two
 scope notes keep this honest. Our system uses one extra GPU for the
 draft, and the run predates the final configuration and uses the
 shorter prompt set, so its absolute numbers are not comparable to
@@ -1238,6 +1239,24 @@ Table~\ref{tab:grid}. What the check does establish is that our gains
 are not an artifact of a weak in-house baseline. vLLM's autoregressive
 sits in the same range as the autoregressive baseline we report, and
 far below the full stack.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Qwen3-14B, $B{=}8$, 128 prompts & tok/s & vs.\ ours \\
+\midrule
+vLLM 0.32, draft-model speculative & 242.5 & $3.53\times$ \\
+vLLM 0.32, autoregressive & 557.4 & $1.54\times$ \\
+\textbf{ours: full stack (+1 draft GPU)} & \textbf{855.9} & --- \\
+\bottomrule
+\end{tabular}
+\caption{External engine check against vLLM~0.32 on the shorter
+128-prompt instrument, one configuration with no budget sweep. Absolute
+numbers are not comparable to Table~\ref{tab:grid}, which uses the full
+workload.}
+\label{tab:vllm}
+\end{table}
 
 \textbf{Qwen3-32B, the paper's own setup} (Table~\ref{tab:32b}). Our
 faithful baseline first \emph{replicates} the paper, with vanilla SSD at
