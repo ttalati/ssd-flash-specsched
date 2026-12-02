@@ -260,6 +260,27 @@ reported as measured. T=0.7 fresh duals: ours 733.2 vs authors'-default
 Wins every dataset; the gain is LARGEST on the low-acceptance datasets —
 cheap rounds + K=4 matter most where misses are common.
 
+## PER-DATASET SCHEDULER SPLIT (2026-12-01, B=8, T=0, 32×256 each;
+## VANILLA kernels K=4 fast, control vs +intra_seq — isolates the scheduler)
+
+| dataset | control tok/s (hit, tok/hit) | sched tok/s (hit, tok/hit) | Δ tok/s | Δ hit |
+|---|---|---|---|---|
+| gsm | 836 (.897, 3.60) | 824 (.937, 3.59) | −1.4% | +4.1pt |
+| humaneval | 900 (.901, 3.77) | 872 (.929, 3.75) | −3.1% | +2.8pt |
+| alpaca | 621 (.769, 2.92) | 628 (.842, 2.91) | +1.1% | +7.3pt |
+| ultrafeedback | 588 (.783, 2.75) | 585 (.853, 2.73) | −0.5% | +7.0pt |
+
+- Scheduler raises hit rate on EVERY dataset, most on the open-ended two
+  (+7pt vs +3–4pt) — its signal concentrates on high-entropy traffic.
+- Throughput flat (−3.1%..+1.1%): accepted length per hit unchanged, so
+  the added hits are the cheap ones (sec:proxy measured directly); alloc
+  adds ~2.2–2.4ms CPU per round (visible only in sched arms' sections).
+- First-ever run of sched + VANILLA kernels; all 8 cells rc=0, ~50s each.
+- tok/s from "Final Decode Throughput"; hit = Avg Cache Hits; tok/hit =
+  Avg Tokens per step on Cache Hit. Logs: bench/results/perds_split/
+  (local, gitignored) + box /tmp/perds_logs/. Not comparable in absolute
+  terms to the 128-prompt grid rows (different numseqs).
+
 ## b* CROSSOVER MEASURED (#23, 2026-11-02; flash K=4, --all 8×256/B cells)
 
 | B | jit (accurate) | fast | winner |

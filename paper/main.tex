@@ -1179,14 +1179,21 @@ and steady, chains run deep, and rounds are few per generated token.
 The two open-ended ones (instruction following, chat) are high-entropy:
 acceptance is lower and more variable, so more rounds are paid per
 generated token, and the price of a round is exactly what the kernels
-cut. We expect the scheduler's edge to concentrate on the same traffic,
-since variable acceptance is where a fixed grid is most misallocated
-and the scheduler's signal is the spread in the draft's confidence,
-but this split was measured with the kernels alone and we did not
-instrument the scheduler per dataset. The implication stands either
-way: the gains are largest on open-ended, high-entropy text, the
-traffic a general serving system mostly sees, and smallest where
-speculation was already easy.
+cut. The scheduler's edge concentrates on the same traffic. We measured it
+per dataset at the same batch (32 prompts per dataset, on the vanilla
+kernels so its effect is isolated). It raises the hit rate on every
+dataset, and most where acceptance is variable, .769 to .842 on Alpaca
+and .783 to .853 on UltraFeedback against .897 to .937 on GSM8K and
+.901 to .929 on HumanEval. Throughput barely moves, between $-3.1\%$
+and $+1.1\%$ across the four pairs, the same near-parity the
+matched-budget matrix shows at $T{=}0$, and \S\ref{sec:proxy} explains
+why. The accepted length per hit is unchanged (3.60 to 3.59 on GSM8K,
+2.75 to 2.73 on UltraFeedback), so the hits the scheduler adds are the
+cheap ones, and the allocation itself spends about 2ms of host time
+per round buying them. The headline implication stands: the gains are
+largest on open-ended, high-entropy text, the traffic a general
+serving system mostly sees, and smallest where speculation was already
+easy.
 
 \begin{table}[t]
 \centering\small
@@ -1331,7 +1338,10 @@ at $K{=}6$ and $+1$--$2\%$ at the optimum. At over-provisioned budgets
 ($F{=}4$, $K{=}5$) the confident outcomes are covered by any policy, so
 the scheduler's marginal hits land on the diffuse positions, exactly
 the chains that accept fewest tokens. It still buys hit rate, to .900,
-the best we recorded, and converts none of it. Two smaller effects
+the best we recorded, and converts none of it. The per-dataset split
+in \S\ref{sec:grids} measures the same mechanism directly, hit rate up
+on all four datasets with the accepted length per hit unchanged, and
+throughput flat. Two smaller effects
 compound the gap at batch. The system is verify-bound there, so the
 draft time a hit saves is mostly hidden anyway, and the allocation
 itself costs a little. Hit rate is the scheduler's instrument, not its
