@@ -1,4 +1,4 @@
-# Qwen3-32B SGLang and vLLM full batch matrix
+# Qwen3-32B TP=4 engine comparison matrix
 
 ## Workload
 
@@ -19,7 +19,7 @@ most 2 GiB allocated, then uses the first four available devices. The run uses
 the existing isolated SGLang and vLLM environments and keeps raw JSON results
 and per-cell logs under `bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/`.
 
-## Results
+## SGLang and vLLM results
 
 The initial 512-prompt attempt was stopped during the first cell after 51 of
 512 requests because the projected runtime across all 20 cells was several
@@ -50,9 +50,33 @@ status are in `bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/`.
 The interim summary contains completed cells only and is not a complete 20-cell
 matrix.
 
-For context, the earlier TP=4 custom-engine benchmark is summarized in
-`OPTIMIZATIONS_TP4_ENGINE.md`; its optimized custom-engine AR/speculative
-throughputs were B1 62.71/108.50, B2 119.01/197.78, B4 221.47/347.94, B8
-430.89/623.04, and B16 822.93/931.30 tok/s. That run used 32 prompts and 512
-output tokens, so comparisons with this 128-prompt, 256-token matrix are
-directional.
+## Custom engine results
+
+The custom engine completed all ten AR and synchronous speculative cells on
+the same 128-prompt, 256-output-token workload, with K=5 for speculative
+decoding. The prompts were round-tripped through text exactly as in the
+SGLang/vLLM clients: decode the dataset token IDs with special tokens skipped,
+truncate to 128 IDs, then re-encode. All custom cells record 7,669 prompt
+tokens and the same prompt-token-ID hash. This matches the prompt token total
+recorded by SGLang and vLLM.
+
+The custom engine's internal speculative `decode_total_tokens` includes
+verification work and can exceed output tokens. The custom SD column below is
+therefore normalized to the same numerator used by SGLang/vLLM:
+`(completion tokens - request count) / decode time`. The custom internal metric
+is also preserved in the per-cell JSON and in
+[`the custom result report`](bench/results/tp4-custom-matrix-qwen32b-128x256-20261202/results.md).
+
+| Batch | Custom AR | Custom SD, output-normalized | SGLang AR | SGLang SD | vLLM AR | vLLM SD |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 62.80 | 101.87 | 60.75 | 106.23 | 59.93 | 16.85 |
+| 2 | 119.83 | 188.06 | 121.27 | 178.38 | 117.09 | 30.55 |
+| 4 | 222.55 | 348.07 | 237.78 | 325.96 | 232.59 | 51.30 |
+| 8 | 434.38 | 669.19 | 463.52 | 593.18 | 456.83 | 95.75 |
+| 16 | 830.94 | 1,070.36 | 880.95 | Not completed | Not run | Not run |
+
+All values are decode-only tok/s. The custom matrix used GPUs 3–6 and one
+repetition per cell. Its raw JSON, logs, and prompt hash manifest are in
+`bench/results/tp4-custom-matrix-qwen32b-128x256-20261202/`. The earlier custom
+engine run used 32 prompts and 512 output tokens; its results remain documented
+in `OPTIMIZATIONS_TP4_ENGINE.md` and are not used in this aligned comparison.

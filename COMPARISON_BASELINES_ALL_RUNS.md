@@ -128,11 +128,10 @@ tokens and allocation distributions.
 
 ## Autoregressive and speculative engine baselines
 
-These are standalone Qwen3-32B, TP=4 measurements with K=5. The recent
-SGLang/vLLM matrix used 128 prompts and 256 output tokens, and reports
-decode-only throughput. The custom-engine comparison below is the earlier
-optimized 32-prompt, 512-token run. That workload and implementation snapshot
-differ, so its values are contextual rather than a controlled head-to-head.
+These are standalone Qwen3-32B, TP=4 measurements with K=5. The custom engine
+was subsequently run on the same 128-prompt, 256-token workload with matching
+prompt construction. The earlier 32-prompt, 512-token measurement is retained
+below as historical context.
 
 ### SGLang and vLLM: 128 prompts × 256 tokens
 
@@ -148,6 +147,28 @@ All values are decode-only tok/s. The run stopped at the requested checkpoint:
 the B=16 SGLang speculative cell was interrupted, and B=16 vLLM cells had not
 started. See [`the full matrix report`](EXPERIMENT_ENGINE_FULL_MATRIX.md) and
 its raw files in `bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/`.
+
+### Custom engine: aligned 128-prompt × 256-token run
+
+These custom-engine cells match the SGLang/vLLM prompt token total (7,669) and
+prompt-token-ID hash. Speculative decoding used Qwen3-0.6B with K=5. The custom
+engine's internal speculative counter includes verification work, so the SD
+throughput below uses output decode tokens divided by decode time, matching the
+SGLang/vLLM numerator. End-to-end rates and internal counter rates are in
+[`the detailed custom report`](bench/results/tp4-custom-matrix-qwen32b-128x256-20261202/results.md).
+
+| Batch | Custom AR | Custom SD (output-normalized) | SGLang AR | SGLang SD | vLLM AR | vLLM SD |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 62.80 | 101.87 | 60.75 | 106.23 | 59.93 | 16.85 |
+| 2 | 119.83 | 188.06 | 121.27 | 178.38 | 117.09 | 30.55 |
+| 4 | 222.55 | 348.07 | 237.78 | 325.96 | 232.59 | 51.30 |
+| 8 | 434.38 | 669.19 | 463.52 | 593.18 | 456.83 | 95.75 |
+| 16 | 830.94 | 1,070.36 | 880.95 | not completed | not run | not run |
+
+Rates are decode-only tok/s. All custom cells used 128 prompts × 256 output
+tokens, one repetition, and K=5 for speculative decoding. See the [matrix
+report](EXPERIMENT_ENGINE_FULL_MATRIX.md) and the custom run's raw per-cell
+artifacts in `bench/results/tp4-custom-matrix-qwen32b-128x256-20261202/`.
 
 ### Custom engine: earlier optimized 32-prompt × 512-token run
 
@@ -173,7 +194,8 @@ earlier 32-prompt/512-token benchmark; see
 - Cache hit rate is pooled over eligible proposal lookups. Stall rate counts
   decode batch rounds with at least one cache miss; it is not `1 - hit rate`
   when the cache metric counts per-lookup events.
-- Engine baselines use K=5 and decode-only timing. The custom engine's 32×512
-  workload differs from the SGLang/vLLM 128×256 matrix. The scheduler
-  experiment's throughput uses its full-system timed decode window, so do not
-  compare those rates as if they had identical harnesses.
+- Engine baselines use K=5 and decode-only timing. The aligned engine matrix
+  matches prompt construction and prompt-token count across engines, though
+  each system has its own warmup path. The scheduler experiment's throughput
+  uses its full-system timed decode window, so do not compare those rates as if
+  they had identical harnesses.

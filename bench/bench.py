@@ -4,6 +4,7 @@ import sys
 import time
 import argparse
 import json
+import hashlib
 from random import randint, seed
 from ssd import LLM, SamplingParams
 from ssd.engine.llm_engine import METRICS
@@ -73,6 +74,11 @@ def parse_arguments():
     parser.add_argument("--prompt_offset", type=int, default=0, help="Skip first N prompts per dataset (for variance testing)")
     parser.add_argument("--all", action="store_true", help="Use numseqs from each dataset (union dataset with numseqs*4 total)")
     parser.add_argument("--chat_template", action="store_true", help="Wrap dataset prompts in chat template before tokenizing")
+    parser.add_argument(
+        "--roundtrip_prompts",
+        action="store_true",
+        help="Decode dataset token IDs to text and re-encode them, matching the SGLang/vLLM client prompt path",
+    )
 
     # Debugging and logging
     parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
@@ -294,6 +300,26 @@ def main():
     string_prompts, prompt_token_ids, original_prompts = generate_benchmark_inputs(args, model_path)
     prompts = string_prompts if string_prompts is not None else prompt_token_ids
 
+    if args.roundtrip_prompts:
+        if prompt_token_ids is None or string_prompts is not None:
+            raise ValueError("--roundtrip_prompts requires tokenized dataset prompts")
+        tokenizer = AutoTokenizer.from_pretrained(model_path)
+        prompts = [
+            tokenizer.encode(
+                tokenizer.decode(ids[: args.input_len], skip_special_tokens=True),
+                add_special_tokens=False,
+            )
+            for ids in prompt_token_ids
+        ]
+
+    prompt_token_id_sha256 = None
+    prompt_token_count = None
+    if prompts and isinstance(prompts[0], list):
+        prompt_token_count = sum(len(prompt) for prompt in prompts)
+        prompt_token_id_sha256 = hashlib.sha256(
+            json.dumps(prompts, separators=(",", ":")).encode()
+        ).hexdigest()
+
     if prompts:
         num_reqs = len(prompts)
     else:
@@ -414,6 +440,8 @@ def main():
                 decode_only_tps = decode_toks / decode_t if decode_t > 0 else 0.0
                 acc_list = metrics.get("accepted_suffix_lens_with_recovery", [])
                 avg_toks_per_step = (sum(acc_list) / len(acc_list)) if acc_list else None
+                output_decode_tokens = max(total_tokens - len(outputs), 0)
+                output_decode_only_tps = output_decode_tokens / decode_t if decode_t > 0 else 0.0
                 os.makedirs(os.path.dirname(os.path.abspath(args.results_json)), exist_ok=True)
                 with open(args.results_json, "w") as f:
                     json.dump(
@@ -421,13 +449,17 @@ def main():
                             "engine": "ssd",
                             "mode": "sync-sd" if args.spec else "ar",
                             "num_requests": len(outputs),
+                            "total_prompt_tokens": prompt_token_count,
+                            "prompt_token_id_sha256": prompt_token_id_sha256,
                             "batch_size": b,
                             "output_len": args.output_len,
                             "total_completion_tokens": total_tokens,
+                            "output_decode_tokens": output_decode_tokens,
                             "total_decode_tokens": decode_toks,
                             "total_decode_time_s": decode_t,
                             "total_e2e_time_s": total_time,
                             "decode_only_throughput_tps": decode_only_tps,
+                            "output_decode_only_throughput_tps": output_decode_only_tps,
                             "e2e_completion_throughput_tps": throughput,
                             "avg_tokens_per_step": avg_toks_per_step,
                         },

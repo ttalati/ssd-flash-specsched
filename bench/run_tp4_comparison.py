@@ -121,6 +121,7 @@ def run_one(
                 "--draft",
                 "0.6" if model_flag == "qwen" else "1",
             ]
+        cmd += ["--roundtrip_prompts"]
     elif engine == "sglang":
         cmd = [
             py,
