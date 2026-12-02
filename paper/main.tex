@@ -278,9 +278,12 @@ the branch budget, $K$ tree-decode steps grow every branch by one
 token, and the finished speculations are cached under their outcome
 keys for the next verdict. Branches only exist inside rounds, so the
 masked attention above, the budget allocation question, and every cost
-and change discussed in this paper live there. Both engines share the
-identical stock prompt prefill, and its one-time cost is amortized
-over hundreds of rounds.
+and change discussed in this paper live there. Prefill itself happens
+twice, once per GPU. The target prefills the prompt first, then the
+draft prefills its own copy using the target's shipped activations.
+Both prefills use stock causal kernels, are identical in the baseline
+and in our system, and their one-time cost is amortized over hundreds
+of rounds.
 
 The two GPUs run as independent loops that meet once per round. The
 verifier sends its verdict and recovery token, the draft answers
