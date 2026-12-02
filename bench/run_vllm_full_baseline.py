@@ -122,6 +122,7 @@ def main():
     draft = resolve_snapshot(MODELS["qwen_0.6b"])
     print(f"Target: {target}\nDraft:  {draft}")
 
+    args.outdir = os.path.abspath(args.outdir)
     os.makedirs(args.outdir, exist_ok=True)
     summary = []
 
