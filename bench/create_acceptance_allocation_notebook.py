@@ -32,20 +32,20 @@ def summarize_result(result):
     vector_counts = Counter()
     request_total_profiles = Counter()
     step_totals = []
-    request_rounds = 0
     for round_vectors in vectors_by_round:
         request_total_profiles[",".join(map(str, sorted(map(sum, round_vectors), reverse=True)))] += 1
         for vector in round_vectors:
             vector_counts[",".join(map(str, vector))] += 1
-            request_rounds += 1
             if len(step_totals) < len(vector):
                 step_totals.extend([0] * (len(vector) - len(step_totals)))
             for step, value in enumerate(vector):
                 step_totals[step] += value
-    return vector_counts, request_total_profiles, [value / request_rounds for value in step_totals]
+    total_branches = sum(step_totals)
+    step_pcts = [100.0 * value / total_branches if total_branches else 0.0 for value in step_totals]
+    return vector_counts, request_total_profiles, step_pcts
 
 
-def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_means):
+def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts):
     width, left, right = 1120, 260, 72
     row_height, top_profile_count = 23, 20
     vector_pooled = Counter()
@@ -74,8 +74,8 @@ def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_means):
         }
     vector_top, totals_top = 400, 400 + 72 + row_height * len(vector_labels)
     height = totals_top + 72 + row_height * len(total_labels)
-    step_count = max(map(len, step_means.values()))
-    step_max = max((value for values in step_means.values() for value in values), default=1) or 1
+    step_count = max(map(len, step_pcts.values()))
+    step_max = max((value for values in step_pcts.values() for value in values), default=1) or 1
     plot_top, plot_height = 82, 245
     plot_width = width - left - right
     group_width = plot_width / step_count
@@ -83,17 +83,17 @@ def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_means):
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
            '<style>text{font-family:Arial,sans-serif;fill:#222}.small{font-size:12px}.label{font-size:12px}.title{font-size:18px;font-weight:bold}</style>',
            f'<text x="{left}" y="28" class="title">Batch {batch}, K={k}: branch allocation by drafter depth</text>',
-           f'<text x="{left}" y="52" class="small">Upper: mean branches allocated at each k per active request-round</text>']
+           f'<text x="{left}" y="52" class="small">Upper: percentage of branch rows allocated at each k (within each approach)</text>']
     for step in range(step_count):
         center = left + (step + .5) * group_width
         svg.append(f'<text x="{center:.2f}" y="{plot_top+plot_height+20}" text-anchor="middle" class="label">k={step}</text>')
         for arm_i, arm in enumerate(ARMS):
-            value = step_means[arm][step] if step < len(step_means[arm]) else 0
+            value = step_pcts[arm][step] if step < len(step_pcts[arm]) else 0
             height_px = value / step_max * plot_height
             x = center + (arm_i - (len(ARMS)-1)/2) * bar_width - bar_width/2
             y = plot_top + plot_height - height_px
             svg.append(f'<rect x="{x:.2f}" y="{y:.2f}" width="{bar_width-2:.2f}" height="{height_px:.2f}" fill="{COLORS[arm_i]}"/>')
-            svg.append(f'<text x="{x+bar_width/2:.2f}" y="{y-3:.2f}" text-anchor="middle" class="small">{value:.1f}</text>')
+            svg.append(f'<text x="{x+bar_width/2:.2f}" y="{y-3:.2f}" text-anchor="middle" class="small">{value:.1f}%</text>')
 
     bar_height = max(2, (row_height - 2) // len(ARMS))
     def histogram(title, subtitle, labels, counts_by_arm, y_top):
@@ -126,19 +126,19 @@ RESULTS = parser.parse_args().results_dir.resolve()
 
 cells = [md(
     "# Observed branch allocation profiles\n\n"
-    "Each B/K cell has one executable chart cell. The upper chart shows average branch rows allocated at each "
-    "drafter depth k; the middle chart shows the observed per-request allocation vectors across k; the lower "
+    "Each B/K cell has one executable chart cell. The upper chart shows the percentage of branch rows allocated at each "
+    "drafter depth k (within each approach); the middle chart shows the observed per-request allocation vectors across k; the lower "
     "chart shows total branch rows distributed across requests in each round. The profile charts show the top "
     "20 pooled values plus Other for readability. "
     "Exact per-round, per-request, per-depth vectors and all profile counts remain in the result JSON files.\n"
 )]
 
 for batch, k in CELLS:
-    vectors_by_arm, request_totals_by_arm, step_means = {}, {}, {}
+    vectors_by_arm, request_totals_by_arm, step_pcts = {}, {}, {}
     for arm in ARMS:
         result = json.loads((RESULTS / f"evaluation-b{batch}-k{k}-r0-{arm}.json").read_text())
-        vectors_by_arm[arm], request_totals_by_arm[arm], step_means[arm] = summarize_result(result)
-    svg = chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_means)
+        vectors_by_arm[arm], request_totals_by_arm[arm], step_pcts[arm] = summarize_result(result)
+    svg = chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts)
     source = f'''import json
 from pathlib import Path
 from collections import Counter
@@ -149,23 +149,23 @@ if not root.exists():
     root = Path(".")
 batch, k = {batch}, {k}
 arms = {ARMS!r}
-vectors_by_arm, request_totals_by_arm, step_means = {{}}, {{}}, {{}}
+vectors_by_arm, request_totals_by_arm, step_pcts = {{}}, {{}}, {{}}
 for arm in arms:
     result = json.loads((root / f"evaluation-b{{batch}}-k{{k}}-r0-{{arm}}.json").read_text())
     vectors_by_round = result["branch_accounting"]["branch_allocation_distribution"]["allocation_vectors_by_outcome_per_round"]
-    vector_counts, total_profiles, step_totals, request_rounds = Counter(), Counter(), [], 0
+    vector_counts, total_profiles, step_totals = Counter(), Counter(), []
     for round_vectors in vectors_by_round:
         total_profiles[",".join(map(str, sorted(map(sum, round_vectors), reverse=True)))] += 1
         for vector in round_vectors:
             vector_counts[",".join(map(str, vector))] += 1
-            request_rounds += 1
             while len(step_totals) < len(vector):
                 step_totals.append(0)
             for index, value in enumerate(vector):
                 step_totals[index] += value
+    total_branches = sum(step_totals)
     vectors_by_arm[arm] = vector_counts
     request_totals_by_arm[arm] = total_profiles
-    step_means[arm] = [value / request_rounds for value in step_totals]
+    step_pcts[arm] = [100.0 * value / total_branches if total_branches else 0.0 for value in step_totals]
 display(SVG({svg!r}))
 '''
     cells.extend((md(f"## Batch size {batch}, K={k}\n"), {
