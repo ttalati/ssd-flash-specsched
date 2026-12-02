@@ -210,7 +210,27 @@ headline cell (Def-11 power-law fails); sync-SD sits BELOW AR at batch 8
 the allocator rows show +5.2pt hit at throughput parity in-regime (its
 wins: hit rate everywhere, T>0/heterogeneity, no pretuning — f_max flat).
 
-## EXTERNAL BASELINES (2026-11-02, vLLM 0.32.0, SAME instrument: 128
+## EXTERNAL BASELINES — FULL INSTRUMENT (2026-12-01, vLLM 0.32.0, the
+## tab:grid instrument: 512 prompts x 256 tok greedy, ignore_eos, B=8,
+## TP=2, nst SWEPT; supersedes the 128-prompt check below)
+
+| system | tok/s | ours vs it |
+|---|---|---|
+| **ours (full stack, tab:grid)** | **941.1** | — |
+| vLLM AR (TP=2) | 557.2 | **1.69×** |
+| vLLM SD nst=1 (its best) | 497.5 | **1.89×** |
+| vLLM SD nst=2 | 313.9 | 3.00× |
+| vLLM SD nst=3 | 247.9 | 3.80× |
+| vLLM SD nst=4 | 200.3 | 4.70× |
+| vLLM SD nst=5 | 172.7 | 5.45× |
+
+vLLM SD declines monotonically with depth and NEVER beats vLLM AR at
+B=8. nst=6 not run (lane contention; trend settled). Consistency check:
+vLLM AR = 557.2 here vs 557.4 on the old 128-prompt run. Raw JSONs in
+bench/results/vllm_full/; runner bench/run_vllm_full_baseline.py.
+
+## EXTERNAL BASELINES (2026-11-02, vLLM 0.32.0, SUPERSEDED by the full
+## instrument above; shorter run: 128
 ## prompts interleaved x 256 tok, greedy, ignore_eos, max_num_seqs=8)
 
 | system | tok/s | ours vs it |
@@ -239,6 +259,27 @@ reported as measured. T=0.7 fresh duals: ours 733.2 vs authors'-default
 
 Wins every dataset; the gain is LARGEST on the low-acceptance datasets —
 cheap rounds + K=4 matter most where misses are common.
+
+## PER-DATASET SCHEDULER SPLIT (2026-12-01, B=8, T=0, 32×256 each;
+## VANILLA kernels K=4 fast, control vs +intra_seq — isolates the scheduler)
+
+| dataset | control tok/s (hit, tok/hit) | sched tok/s (hit, tok/hit) | Δ tok/s | Δ hit |
+|---|---|---|---|---|
+| gsm | 836 (.897, 3.60) | 824 (.937, 3.59) | −1.4% | +4.1pt |
+| humaneval | 900 (.901, 3.77) | 872 (.929, 3.75) | −3.1% | +2.8pt |
+| alpaca | 621 (.769, 2.92) | 628 (.842, 2.91) | +1.1% | +7.3pt |
+| ultrafeedback | 588 (.783, 2.75) | 585 (.853, 2.73) | −0.5% | +7.0pt |
+
+- Scheduler raises hit rate on EVERY dataset, most on the open-ended two
+  (+7pt vs +3–4pt) — its signal concentrates on high-entropy traffic.
+- Throughput flat (−3.1%..+1.1%): accepted length per hit unchanged, so
+  the added hits are the cheap ones (sec:proxy measured directly); alloc
+  adds ~2.2–2.4ms CPU per round (visible only in sched arms' sections).
+- First-ever run of sched + VANILLA kernels; all 8 cells rc=0, ~50s each.
+- tok/s from "Final Decode Throughput"; hit = Avg Cache Hits; tok/hit =
+  Avg Tokens per step on Cache Hit. Logs: bench/results/perds_split/
+  (local, gitignored) + box /tmp/perds_logs/. Not comparable in absolute
+  terms to the 128-prompt grid rows (different numseqs).
 
 ## b* CROSSOVER MEASURED (#23, 2026-11-02; flash K=4, --all 8×256/B cells)
 

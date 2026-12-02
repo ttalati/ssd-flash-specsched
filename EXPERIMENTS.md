@@ -78,3 +78,10 @@ setup.
    [Results and branch-allocation data](EXPERIMENT_COMPARISON_AGAINST_BASELINES_RESULTS.md) ·
    [No-Flash supplemental results](EXPERIMENT_COMPARISON_NO_FLASH_RESULTS.md) ·
    [Budget sweep](budget_test.md)
+7. **SGLang/vLLM engine matrix — partial results recorded 2026-12-02.** The
+   TP=4 comparison used Qwen3-32B with 128 held-out prompts and 256 output
+   tokens per prompt. All four arms (AR and draft speculative for SGLang and
+   vLLM) completed at batch sizes 1, 2, 4, and 8. SGLang AR also completed at
+   batch size 16 before the requested stop; the other batch-16 cells are
+   incomplete or not run. Seventeen of 20 cells have valid result JSONs.
+   [Protocol and results](EXPERIMENT_ENGINE_FULL_MATRIX.md)

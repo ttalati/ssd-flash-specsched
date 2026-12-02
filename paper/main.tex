@@ -278,9 +278,12 @@ the branch budget, $K$ tree-decode steps grow every branch by one
 token, and the finished speculations are cached under their outcome
 keys for the next verdict. Branches only exist inside rounds, so the
 masked attention above, the budget allocation question, and every cost
-and change discussed in this paper live there. Both engines share the
-identical stock prompt prefill, and its one-time cost is amortized
-over hundreds of rounds.
+and change discussed in this paper live there. Prefill itself happens
+twice, once per GPU. The target prefills the prompt first, then the
+draft prefills its own copy using the target's shipped activations.
+Both prefills use stock causal kernels, are identical in the baseline
+and in our system, and their one-time cost is amortized over hundreds
+of rounds.
 
 The two GPUs run as independent loops that meet once per round. The
 verifier sends its verdict and recovery token, the draft answers
@@ -865,8 +868,7 @@ mask legality rules become index comparisons inside the fused stage-2+3
 kernel where the staircase is the loop bound \emph{column $\le$ parent's
 fork position}, and scratch is \emph{own contiguous slots only}, so
 cells the mask would zero are never computed rather than
-computed-and-discarded. Two implementation details complete the picture, and both concern where
-the KV for these regions lives. The prefix is paged because its length
+computed-and-discarded. The prefix is paged because its length
 is unbounded and differs per request. Glue and scratch are the
 opposite, their sizes are fixed by our own knobs, so they live in plain
 dense buffers allocated once at graph capture and addressed by
@@ -874,8 +876,7 @@ arithmetic. The glue buffer holds one strip of $K{+}1$ token KVs per
 request (shape $[B,\,K{+}1,\,H_{kv},\,d]$). That single copy is shared
 by all $R$ branch rows of the request, the chain's KV is created once
 per round, and the staircase bound decides how far into the shared
-strip each row may look. The scratch buffer is private rather than
-shared, since a branch's drafted tokens after the fork belong to it
+strip each row may look. The scratch buffer is private, since a branch's drafted tokens after the fork belong to it
 alone. It is \emph{branch-major}, shape $[B R,\,K,\,H_{kv},\,d]$:
 every branch row owns a contiguous strip of $K$ slots (a round drafts
 at most $K$ tokens per branch, known in advance), and step $t$ writes
@@ -1169,21 +1170,30 @@ Speculative throughput is tokens committed per verify pass times
 passes per second, and temperature cuts the first factor for every
 system that speculates. Autoregressive commits exactly one token per
 pass either way, which is why it alone does not move.
-Per-dataset wins at $B{=}8$, $T{=}0$ (ours vs.\ the authors' default)
+Per-dataset wins at $B{=}8$, $T{=}0$ (the kernels at the best static
+budget, $K{=}4$ fast, vs.\ the authors' default)
 are $+22.8\%$ (GSM8K), $+19.7\%$ (HumanEval), $+40.6\%$ (Alpaca), and
 $+45.5\%$ (UltraFeedback). The split is systematic. The two structured
 datasets (math, code) are low-entropy for the draft: acceptance is high
-and steady, chains run deep, and even a uniform static grid is hard to
-misallocate, so the headroom is smaller. The two open-ended ones
-(instruction following, chat) are high-entropy: acceptance is lower and
-more variable, and that compounds both of our levers. More rejections
-mean more rounds per generated token, so the price of a round is paid
-more often, which is what the kernels cut. Variable acceptance is
-where a fixed grid is most misallocated, which is what the dynamic
-scheduler fixes, since its signal is exactly the spread in the draft's
-confidence. The implication is that the gains are largest on open-ended,
-high-entropy text, the traffic a general serving system mostly
-sees, and smallest where speculation was already easy.
+and steady, chains run deep, and rounds are few per generated token.
+The two open-ended ones (instruction following, chat) are high-entropy:
+acceptance is lower and more variable, so more rounds are paid per
+generated token, and the price of a round is exactly what the kernels
+cut. The scheduler's edge concentrates on the same traffic. We measured it
+per dataset at the same batch (32 prompts per dataset, on the vanilla
+kernels so its effect is isolated). It raises the hit rate on every
+dataset, and most where acceptance is variable, .769 to .842 on Alpaca
+and .783 to .853 on UltraFeedback against .897 to .937 on GSM8K and
+.901 to .929 on HumanEval. Throughput barely moves, between $-3.1\%$
+and $+1.1\%$ across the four pairs, the same near-parity the
+matched-budget matrix shows at $T{=}0$, and \S\ref{sec:proxy} explains
+why. The accepted length per hit is unchanged (3.60 to 3.59 on GSM8K,
+2.75 to 2.73 on UltraFeedback), so the hits the scheduler adds are the
+cheap ones, and the allocation itself spends about 2ms of host time
+per round buying them. The headline implication stands: the gains are
+largest on open-ended, high-entropy text, the traffic a general
+serving system mostly sees, and smallest where speculation was already
+easy.
 
 \begin{table}[t]
 \centering\small
@@ -1223,21 +1233,54 @@ with $B$. The composition of the win therefore shifts along the batch
 axis: kernel-dominated where drafting is the long leg, increasingly
 hit-dominated as verification takes over.
 
-\textbf{External engine check.} Every baseline above runs inside the
-SSD codebase, so we also measured an engine we did not modify. On a
-shorter run of the same instrument (128 prompts, 256 greedy tokens,
-$B{=}8$, Qwen3-14B) our stack at the time measured \tps{855.9} against
-\tps{557.4} for vLLM~0.32 autoregressive~\cite{kwon2023} ($1.54\times$)
-and \tps{242.5} for vLLM draft-model speculative decoding
-($3.53\times$). vLLM's speculative mode came out slower than its own
-autoregressive at this batch size, which we report as measured. Two
-scope notes keep this honest. Our system uses one extra GPU for the
-draft, and the run predates the final configuration and uses the
-shorter prompt set, so its absolute numbers are not comparable to
-Table~\ref{tab:grid}. What the check does establish is that our gains
-are not an artifact of a weak in-house baseline. vLLM's autoregressive
-sits in the same range as the autoregressive baseline we report, and
-far below the full stack.
+\textbf{External engine check} (Table~\ref{tab:vllm}). Every baseline
+above runs inside the SSD codebase, so we also ran the full instrument
+of Table~\ref{tab:grid} (512 prompts, 256 greedy tokens, ignore-eos,
+$B{=}8$, Qwen3-14B, TP=2) against an engine we did not modify,
+vLLM~0.32~\cite{kwon2023}, giving it the same courtesy every system in
+our grid receives: its own best budget. Its autoregressive mode reaches
+\tps{557.2}, and its draft-model speculative decoding (Qwen3-0.6B
+draft), swept over speculation depths 1 through 5, peaks at the
+shallowest depth with \tps{497.5} and declines monotonically from
+there. Surprisingly, at this batch size vLLM's speculation never beats
+vLLM's own autoregressive mode, though the result echoes this paper's
+theme that speculation at batch lives or dies on what the budget
+costs. The inversion is not a broken draft. vLLM's own metrics show a
+healthy 67--73\% per-position acceptance at depth 1, and our in-house
+synchronous SD baseline shows the same inversion on the same
+instrument (Table~\ref{tab:grid}, 457.8 against 493.0). Serial
+speculation pays the draft and the enlarged verify on the critical
+path, against an autoregressive baseline that batching has already
+made cheap. Against the identical workload our full stack
+(\tps{941.1}) is $1.69\times$ vLLM autoregressive and $1.89\times$
+vLLM's best speculative configuration. One honest scope note is that
+our system uses one extra GPU for the draft. The check establishes
+that the gains in Table~\ref{tab:grid} are not an artifact of a weak
+in-house baseline. vLLM's production autoregressive is $+13\%$ over
+the repo's autoregressive baseline, and the full stack clears both by
+a wide margin.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Qwen3-14B, $B{=}8$, full instrument & tok/s & vs.\ ours \\
+\midrule
+vLLM 0.32, speculative, depth 5 & 172.7 & $5.45\times$ \\
+vLLM 0.32, speculative, depth 4 & 200.3 & $4.70\times$ \\
+vLLM 0.32, speculative, depth 3 & 247.9 & $3.80\times$ \\
+vLLM 0.32, speculative, depth 2 & 313.9 & $3.00\times$ \\
+vLLM 0.32, speculative, depth 1 (its best) & 497.5 & $1.89\times$ \\
+vLLM 0.32, autoregressive & 557.2 & $1.69\times$ \\
+\textbf{ours: full stack (+1 draft GPU)} & \textbf{941.1} & --- \\
+\bottomrule
+\end{tabular}
+\caption{External engine check against vLLM~0.32 on the same 131k-token
+instrument as Table~\ref{tab:grid}. vLLM's draft-model speculation is
+swept over depth and still never beats its own autoregressive mode at
+$B{=}8$.}
+\label{tab:vllm}
+\end{table}
 
 \textbf{Qwen3-32B, the paper's own setup} (Table~\ref{tab:32b}). Our
 faithful baseline first \emph{replicates} the paper, with vanilla SSD at
@@ -1262,7 +1305,7 @@ Flash kernels only ($K{=}6$) & 705.0 & .771 \\
 best geometric (Thm.~12) & 725.7 & .799 \\
 best constant ($K{=}4$) & 726.3 & .794 \\
 kernels + scheduler ($K{=}6$) & 736.8 & .853 \\
-Flash kernels ($K{=}4$) & 778.4 & .795 \\
+Flash kernels only ($K{=}4$) & 778.4 & .795 \\
 \textbf{ours: full stack ($K{=}4$)} & \textbf{793.1} & \textbf{.861} \\
 \bottomrule
 \end{tabular}
@@ -1277,16 +1320,44 @@ the paper's published $2.29\times$), ours 115.0.}
 \label{sec:proxy}
 
 The scheduler maximizes hit \emph{probability}, while the objective is
-tokens per second. The matrix shows the proxy is tight exactly when
-budget is scarce or misallocated and loose when abundant. At $K{=}6$ the
-scheduler converts its hit points into $+4.6$--$7.8\%$ throughput, and
-at the optimum $+1$--$2\%$. At over-provisioned budgets ($F{=}4$,
-$K{=}5$) it still buys
-hit rate (to .900) but converts none of it, because its marginal hits sit
-on diffuse positions whose speculation chains accept fewer tokens, and
-because at batch the system is verify-bound, so the draft time a hit
-saves is mostly hidden. Hit rate is the scheduler's instrument, not its
-goal, a distinction the future-work section acts on.
+tokens per second, and the matrix measures the gap between the two. The
+gap exists because hits are not all worth the same. The payoff of a
+branch is the product of two factors, the probability that its outcome
+is the one verification lands on, and the number of tokens its cached
+chain then delivers through the next verify pass. The scheduler scores
+only the first factor. The second varies systematically, and in the
+direction that hurts. A chain cached for a confident outcome tends to
+be accepted deep, while a chain cached for a diffuse outcome, such as
+the aftermath of a rejection, was grown from guesses and tends to die
+early. So the hits that are cheapest to add are the ones worth least.
+
+The matrix shows when the proxy is tight. Where budget is scarce or
+misallocated, probability and value point the same way, and the
+scheduler converts its hit points into real throughput, $+4.6$--$7.8\%$
+at $K{=}6$ and $+1$--$2\%$ at the optimum. At over-provisioned budgets
+($F{=}4$, $K{=}5$) the confident outcomes are covered by any policy, so
+the scheduler's marginal hits land on the diffuse positions, exactly
+the chains that accept fewest tokens. It still buys hit rate, to .900,
+the best we recorded, and converts none of it. The per-dataset split
+in \S\ref{sec:grids} measures the same mechanism directly, hit rate up
+on all four datasets with the accepted length per hit unchanged, and
+throughput flat. Two smaller effects
+compound the gap at batch. The system is verify-bound there, so the
+draft time a hit saves is mostly hidden anyway, and the allocation
+itself costs a little. Hit rate is the scheduler's instrument, not its
+goal.
+
+The finding also says what a better scheduler would model. The branch
+score $G = P \cdot g$ should become
+$P \cdot g \cdot \mathbb{E}[\text{accepted tokens} \mid \text{outcome}]$,
+the expected value of a hit rather than its probability alone. The new
+factor could be estimated the same way the probabilities are, online
+and with nothing fitted offline, from the accepted lengths the
+verifier already reports every round, binned by the outcome's
+character (its stop position and its chain's confidence). The
+measurement that should come first is accepted length per winning
+candidate rank, which would test the diffuse-hits account directly.
+Both are listed in \S\ref{sec:future}.
 \subsection{A different draft: the draft-size ablation}
 \label{sec:draftsize}
 
@@ -1301,9 +1372,8 @@ one commit and one host, with fast backup at both batch sizes, so the
 numbers in this subsection are comparable with each other. In absolute
 terms they sit $2$--$3\%$ below Table~\ref{tab:32b} (a different host
 configuration), and they reproduce its ratios: kernels are $+7.3\%$ over
-vanilla here at $K{=}4$, $B{=}8$, against $+7.2\%$ there. Cells at
-$K{=}4$ are means of two runs, except the 0.6B batch-1 pair. Cells at
-other depths are single runs. Hit rates repeat exactly under greedy
+vanilla here at $K{=}4$, $B{=}8$, against $+7.2\%$ there. Hit rates
+repeat exactly under greedy
 decoding, and throughput repeats within $1.5\%$ in all but two cells
 ($3.8\%$ and $2.8\%$).
 
@@ -1430,8 +1500,8 @@ from a higher hit rate, so the hits the scheduler adds are the ones that
 convert least.
 
 \textbf{Which draft?} Taking each draft at its best depth among those
-we ran ($K{=}4$ for 0.6B in every system, so the choice made throughout
-this paper holds for it, and $K{=}3$ for 1.7B), the smaller draft is faster
+we ran ($K{=}4$ for 0.6B in every system and $K{=}3$ for 1.7B), the
+smaller draft is faster
 on the vanilla engine by about $3\%$ (702.8 vs.\ \tps{682.1} at $B{=}8$,
 111.7 vs.\ \tps{107.8} at $B{=}1$), while with kernels the larger draft
 ties or leads by about $2\%$ (771.3 vs.\ \tps{754.2}, full stack 779.3
