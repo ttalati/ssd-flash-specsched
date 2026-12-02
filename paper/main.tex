@@ -868,8 +868,7 @@ mask legality rules become index comparisons inside the fused stage-2+3
 kernel where the staircase is the loop bound \emph{column $\le$ parent's
 fork position}, and scratch is \emph{own contiguous slots only}, so
 cells the mask would zero are never computed rather than
-computed-and-discarded. Two implementation details complete the picture, and both concern where
-the KV for these regions lives. The prefix is paged because its length
+computed-and-discarded. The prefix is paged because its length
 is unbounded and differs per request. Glue and scratch are the
 opposite, their sizes are fixed by our own knobs, so they live in plain
 dense buffers allocated once at graph capture and addressed by
@@ -877,8 +876,7 @@ arithmetic. The glue buffer holds one strip of $K{+}1$ token KVs per
 request (shape $[B,\,K{+}1,\,H_{kv},\,d]$). That single copy is shared
 by all $R$ branch rows of the request, the chain's KV is created once
 per round, and the staircase bound decides how far into the shared
-strip each row may look. The scratch buffer is private rather than
-shared, since a branch's drafted tokens after the fork belong to it
+strip each row may look. The scratch buffer is private, since a branch's drafted tokens after the fork belong to it
 alone. It is \emph{branch-major}, shape $[B R,\,K,\,H_{kv},\,d]$:
 every branch row owns a contiguous strip of $K$ slots (a round drafts
 at most $K$ tokens per branch, known in advance), and step $t$ writes
@@ -1237,23 +1235,23 @@ our grid receives: its own best budget. Its autoregressive mode reaches
 \tps{557.2}, and its draft-model speculative decoding (Qwen3-0.6B
 draft), swept over speculation depths 1 through 5, peaks at the
 shallowest depth with \tps{497.5} and declines monotonically from
-there. At this batch size vLLM's speculation never beats vLLM's own
-autoregressive mode, which we report as measured and which echoes this
-paper's theme that speculation at batch lives or dies on what the
-budget costs. The inversion is not a broken draft. vLLM's own metrics
-show a healthy 67--73\% per-position acceptance at depth 1, and our
-in-house synchronous SD baseline shows the same inversion on the same
+there. Surprisingly, at this batch size vLLM's speculation never beats
+vLLM's own autoregressive mode, though the result echoes this paper's
+theme that speculation at batch lives or dies on what the budget
+costs. The inversion is not a broken draft. vLLM's own metrics show a
+healthy 67--73\% per-position acceptance at depth 1, and our in-house
+synchronous SD baseline shows the same inversion on the same
 instrument (Table~\ref{tab:grid}, 457.8 against 493.0). Serial
 speculation pays the draft and the enlarged verify on the critical
 path, against an autoregressive baseline that batching has already
 made cheap. Against the identical workload our full stack
 (\tps{941.1}) is $1.69\times$ vLLM autoregressive and $1.89\times$
-vLLM's best speculative configuration. One scope note keeps this
-honest: our system uses one extra GPU for the draft. The check
-establishes that the gains in Table~\ref{tab:grid} are not an artifact
-of a weak in-house baseline. vLLM's production autoregressive is
-$+13\%$ over the repo's autoregressive baseline, and the full stack
-clears both by a wide margin.
+vLLM's best speculative configuration. One honest scope note is that
+our system uses one extra GPU for the draft. The check establishes
+that the gains in Table~\ref{tab:grid} are not an artifact of a weak
+in-house baseline. vLLM's production autoregressive is $+13\%$ over
+the repo's autoregressive baseline, and the full stack clears both by
+a wide margin.
 
 \begin{table}[t]
 \centering\small
@@ -1315,16 +1313,41 @@ the paper's published $2.29\times$), ours 115.0.}
 \label{sec:proxy}
 
 The scheduler maximizes hit \emph{probability}, while the objective is
-tokens per second. The matrix shows the proxy is tight exactly when
-budget is scarce or misallocated and loose when abundant. At $K{=}6$ the
-scheduler converts its hit points into $+4.6$--$7.8\%$ throughput, and
-at the optimum $+1$--$2\%$. At over-provisioned budgets ($F{=}4$,
-$K{=}5$) it still buys
-hit rate (to .900) but converts none of it, because its marginal hits sit
-on diffuse positions whose speculation chains accept fewer tokens, and
-because at batch the system is verify-bound, so the draft time a hit
-saves is mostly hidden. Hit rate is the scheduler's instrument, not its
-goal, a distinction the future-work section acts on.
+tokens per second, and the matrix measures the gap between the two. The
+gap exists because hits are not all worth the same. The payoff of a
+branch is the product of two factors, the probability that its outcome
+is the one verification lands on, and the number of tokens its cached
+chain then delivers through the next verify pass. The scheduler scores
+only the first factor. The second varies systematically, and in the
+direction that hurts. A chain cached for a confident outcome tends to
+be accepted deep, while a chain cached for a diffuse outcome, such as
+the aftermath of a rejection, was grown from guesses and tends to die
+early. So the hits that are cheapest to add are the ones worth least.
+
+The matrix shows when the proxy is tight. Where budget is scarce or
+misallocated, probability and value point the same way, and the
+scheduler converts its hit points into real throughput, $+4.6$--$7.8\%$
+at $K{=}6$ and $+1$--$2\%$ at the optimum. At over-provisioned budgets
+($F{=}4$, $K{=}5$) the confident outcomes are covered by any policy, so
+the scheduler's marginal hits land on the diffuse positions, exactly
+the chains that accept fewest tokens. It still buys hit rate, to .900,
+the best we recorded, and converts none of it. Two smaller effects
+compound the gap at batch. The system is verify-bound there, so the
+draft time a hit saves is mostly hidden anyway, and the allocation
+itself costs a little. Hit rate is the scheduler's instrument, not its
+goal.
+
+The finding also says what a better scheduler would model. The branch
+score $G = P \cdot g$ should become
+$P \cdot g \cdot \mathbb{E}[\text{accepted tokens} \mid \text{outcome}]$,
+the expected value of a hit rather than its probability alone. The new
+factor could be estimated the same way the probabilities are, online
+and with nothing fitted offline, from the accepted lengths the
+verifier already reports every round, binned by the outcome's
+character (its stop position and its chain's confidence). The
+measurement that should come first is accepted length per winning
+candidate rank, which would test the diffuse-hits account directly.
+Both are listed in \S\ref{sec:future}.
 \subsection{A different draft: the draft-size ablation}
 \label{sec:draftsize}
 
