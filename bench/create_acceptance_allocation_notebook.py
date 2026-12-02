@@ -9,9 +9,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RESULTS = ROOT / "bench/results/global_fairness_acceptance_128_20261202"
-ARMS = ("uniform", "specsched_flash", "global_auction_flash")
+ARM_ORDER = ("uniform", "geometric", "specsched_flash", "global_auction_flash")
 CELLS = ((1, 1), (1, 2), (1, 3), (1, 4), (2, 3), (4, 3), (8, 3), (16, 2))
-COLORS = ("#4C78A8", "#F58518", "#54A24B")
+ARM_COLORS = {"uniform": "#4C78A8", "geometric": "#B279A2",
+              "specsched_flash": "#F58518", "global_auction_flash": "#54A24B"}
 
 
 def md(source):
@@ -45,7 +46,7 @@ def summarize_result(result):
     return vector_counts, request_total_profiles, step_pcts
 
 
-def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts):
+def chart_svg(batch, k, arms, vectors_by_arm, request_totals_by_arm, step_pcts):
     width, left, right = 1120, 260, 72
     row_height, top_profile_count = 23, 20
     vector_pooled = Counter()
@@ -79,7 +80,7 @@ def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts):
     plot_top, plot_height = 82, 245
     plot_width = width - left - right
     group_width = plot_width / step_count
-    bar_width = min(42, group_width * .72 / len(ARMS))
+    bar_width = min(42, group_width * .72 / len(arms))
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
            '<style>text{font-family:Arial,sans-serif;fill:#222}.small{font-size:12px}.label{font-size:12px}.title{font-size:18px;font-weight:bold}</style>',
            f'<text x="{left}" y="28" class="title">Batch {batch}, K={k}: branch allocation by drafter depth</text>',
@@ -87,15 +88,15 @@ def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts):
     for step in range(step_count):
         center = left + (step + .5) * group_width
         svg.append(f'<text x="{center:.2f}" y="{plot_top+plot_height+20}" text-anchor="middle" class="label">k={step}</text>')
-        for arm_i, arm in enumerate(ARMS):
+        for arm_i, arm in enumerate(arms):
             value = step_pcts[arm][step] if step < len(step_pcts[arm]) else 0
             height_px = value / step_max * plot_height
-            x = center + (arm_i - (len(ARMS)-1)/2) * bar_width - bar_width/2
+            x = center + (arm_i - (len(arms)-1)/2) * bar_width - bar_width/2
             y = plot_top + plot_height - height_px
-            svg.append(f'<rect x="{x:.2f}" y="{y:.2f}" width="{bar_width-2:.2f}" height="{height_px:.2f}" fill="{COLORS[arm_i]}"/>')
+            svg.append(f'<rect x="{x:.2f}" y="{y:.2f}" width="{bar_width-2:.2f}" height="{height_px:.2f}" fill="{ARM_COLORS[arm]}"/>')
             svg.append(f'<text x="{x+bar_width/2:.2f}" y="{y-3:.2f}" text-anchor="middle" class="small">{value:.1f}%</text>')
 
-    bar_height = max(2, (row_height - 2) // len(ARMS))
+    bar_height = max(2, (row_height - 2) // len(arms))
     def histogram(title, subtitle, labels, counts_by_arm, y_top):
         svg.extend((f'<text x="{left}" y="{y_top-35}" class="title">{escape(title)}</text>',
                     f'<text x="{left}" y="{y_top-15}" class="small">{escape(subtitle)}</text>'))
@@ -104,17 +105,17 @@ def chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts):
         for index, label in enumerate(labels):
             y = y_top + index * row_height
             svg.append(f'<text x="{left-10}" y="{y+12}" text-anchor="end" class="label">{escape(label)}</text>')
-            for arm_i, arm in enumerate(ARMS):
+            for arm_i, arm in enumerate(arms):
                 count = counts_by_arm[arm].get(label, 0)
                 bar_y, bar_px = y + arm_i * bar_height, count * scale
-                svg.append(f'<rect x="{left}" y="{bar_y}" width="{bar_px:.2f}" height="{bar_height-1}" fill="{COLORS[arm_i]}"/>')
+                svg.append(f'<rect x="{left}" y="{bar_y}" width="{bar_px:.2f}" height="{bar_height-1}" fill="{ARM_COLORS[arm]}"/>')
                 if count:
                     svg.append(f'<text x="{left+bar_px+4:.2f}" y="{bar_y+bar_height-2}" class="small">{count}</text>')
     histogram("Observed per-request branch vectors by k", "Top 20 vectors; each vector lists rows allocated at k=0..K", vector_labels, vectors_by_arm, vector_top)
     histogram("Total branch rows across requests", "Top 20 sorted per-round profiles; each tuple lists branches per active request", total_labels, request_totals_by_arm, totals_top)
-    for arm_i, arm in enumerate(ARMS):
+    for arm_i, arm in enumerate(arms):
         lx = left + arm_i * 190
-        svg.extend((f'<rect x="{lx}" y="{height-17}" width="12" height="12" fill="{COLORS[arm_i]}"/>',
+        svg.extend((f'<rect x="{lx}" y="{height-17}" width="12" height="12" fill="{ARM_COLORS[arm]}"/>',
                     f'<text x="{lx+18}" y="{height-6}" class="small">{escape(arm)}</text>'))
     svg.append("</svg>")
     return "\n".join(svg)
@@ -130,15 +131,20 @@ cells = [md(
     "drafter depth k (within each approach); the middle chart shows the observed per-request allocation vectors across k; the lower "
     "chart shows total branch rows distributed across requests in each round. The profile charts show the top "
     "20 pooled values plus Other for readability. "
-    "Exact per-round, per-request, per-depth vectors and all profile counts remain in the result JSON files.\n"
+    "Exact per-round, per-request, per-depth vectors and all profile counts remain in the result JSON files. "
+    "The supplemental geometric B=1 outputs differ from uniform; see results.md for the per-K mismatch counts.\n"
 )]
 
 for batch, k in CELLS:
     vectors_by_arm, request_totals_by_arm, step_pcts = {}, {}, {}
-    for arm in ARMS:
+    arms = [arm for arm in ARM_ORDER
+            if (RESULTS / f"evaluation-b{batch}-k{k}-r0-{arm}.json").exists()]
+    if not arms:
+        raise FileNotFoundError(f"No results found for B={batch}, K={k}")
+    for arm in arms:
         result = json.loads((RESULTS / f"evaluation-b{batch}-k{k}-r0-{arm}.json").read_text())
         vectors_by_arm[arm], request_totals_by_arm[arm], step_pcts[arm] = summarize_result(result)
-    svg = chart_svg(batch, k, vectors_by_arm, request_totals_by_arm, step_pcts)
+    svg = chart_svg(batch, k, arms, vectors_by_arm, request_totals_by_arm, step_pcts)
     source = f'''import json
 from pathlib import Path
 from collections import Counter
@@ -148,7 +154,7 @@ root = Path("bench/results/global_fairness_acceptance_128_20261202")
 if not root.exists():
     root = Path(".")
 batch, k = {batch}, {k}
-arms = {ARMS!r}
+arms = {arms!r}
 vectors_by_arm, request_totals_by_arm, step_pcts = {{}}, {{}}, {{}}
 for arm in arms:
     result = json.loads((root / f"evaluation-b{{batch}}-k{{k}}-r0-{{arm}}.json").read_text())
@@ -168,7 +174,8 @@ for arm in arms:
     step_pcts[arm] = [100.0 * value / total_branches if total_branches else 0.0 for value in step_totals]
 display(SVG({svg!r}))
 '''
-    cells.extend((md(f"## Batch size {batch}, K={k}\n"), {
+    arms_label = ", ".join(arms)
+    cells.extend((md(f"## Batch size {batch}, K={k} — {arms_label}\n"), {
         "cell_type": "code", "execution_count": None,
         "metadata": {}, "outputs": [{
             "data": {"image/svg+xml": svg.splitlines(True), "text/plain": ["<SVG branch allocation charts>"]},

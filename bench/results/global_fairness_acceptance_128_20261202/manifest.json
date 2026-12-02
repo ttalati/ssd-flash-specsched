@@ -207,5 +207,18 @@
     "5, GPU-417b800f-693c-86d5-be62-2930ff0ab382, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
     "6, GPU-37e67f20-f356-53e1-01a6-cff650c1be28, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04",
     "7, GPU-170eb49b-3cae-b361-4d79-55b81db37d85, NVIDIA A100-SXM4-40GB, 40960 MiB, 580.178.04"
-  ]
+  ],
+  "supplemental_arms": {
+    "geometric_b1": {
+      "status": "measured_outputs_saved",
+      "supplement": "geometric-b1-supplement.json",
+      "results": [
+        "evaluation-b1-k1-r0-geometric.json",
+        "evaluation-b1-k2-r0-geometric.json",
+        "evaluation-b1-k3-r0-geometric.json",
+        "evaluation-b1-k4-r0-geometric.json"
+      ],
+      "correctness": "mismatches_vs_uniform_pending_adjudication"
+    }
+  }
 }

@@ -5,15 +5,19 @@ Each cell uses 128 held-out prompts and 256 output tokens per prompt. Hit rate i
 | Batch | K | Arm | Fan-out vector | Throughput (tok/s) | Cache hit rate | Batch stall rate | Mean accepted draft tokens / verifier round | Per-step accepted fraction (1-based) |
 | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
 | 1 | 1 | uniform | 320,320 | 85.74 | 0.9899 | 0.0101 | 0.763 | 1: 0.763 |
+| 1 | 1 | geometric | 424,216 | 85.45 | 0.9900 | 0.0100 | 0.766 | 1: 0.766 |
 | 1 | 1 | specsched_flash | 432,432 | 82.83 | 0.9912 | 0.0088 | 0.763 | 1: 0.763 |
 | 1 | 1 | global_auction_flash | 432,432 | 82.70 | 0.9912 | 0.0088 | 0.763 | 1: 0.763 |
 | 1 | 2 | uniform | 86,85,85 | 105.42 | 0.9792 | 0.0208 | 1.337 | 1: 0.751, 2: 0.586 |
+| 1 | 2 | geometric | 148,72,36 | 105.33 | 0.9793 | 0.0207 | 1.333 | 1: 0.746, 2: 0.587 |
 | 1 | 2 | specsched_flash | 134,133,133 | 101.72 | 0.9856 | 0.0144 | 1.334 | 1: 0.750, 2: 0.584 |
 | 1 | 2 | global_auction_flash | 128,128,128 | 101.66 | 0.9854 | 0.0146 | 1.334 | 1: 0.749, 2: 0.585 |
 | 1 | 3 | uniform | 8,8,8,8 | 120.52 | 0.8964 | 0.1036 | 1.787 | 1: 0.743, 2: 0.578, 3: 0.466 |
+| 1 | 3 | geometric | 18,8,4,2 | 120.06 | 0.8751 | 0.1249 | 1.783 | 1: 0.746, 2: 0.575, 3: 0.462 |
 | 1 | 3 | specsched_flash | 60,60,60,60 | 118.53 | 0.9786 | 0.0214 | 1.788 | 1: 0.744, 2: 0.579, 3: 0.466 |
 | 1 | 3 | global_auction_flash | 50,49,49,49 | 118.53 | 0.9767 | 0.0233 | 1.788 | 1: 0.744, 2: 0.578, 3: 0.465 |
 | 1 | 4 | uniform | 2,1,1,1,1 | 118.71 | 0.6177 | 0.3823 | 2.122 | 1: 0.735, 2: 0.566, 3: 0.450, 4: 0.371 |
+| 1 | 4 | geometric | 2,1,1,1,1 | 118.66 | 0.6217 | 0.3783 | 2.107 | 1: 0.736, 2: 0.559, 3: 0.444, 4: 0.367 |
 | 1 | 4 | specsched_flash | 15,15,14,14,14 | 130.21 | 0.9506 | 0.0494 | 2.120 | 1: 0.736, 2: 0.565, 3: 0.450, 4: 0.370 |
 | 1 | 4 | global_auction_flash | 12,12,12,12,12 | 129.98 | 0.9439 | 0.0561 | 2.123 | 1: 0.735, 2: 0.566, 3: 0.451, 4: 0.371 |
 | 2 | 3 | uniform | 4,4,4,4 | 194.51 | 0.8409 | 0.2555 | 1.545 | 1: 0.634, 2: 0.501, 3: 0.410 |
@@ -36,10 +40,13 @@ The rate at position j is conditional on the verifier having accepted every prio
 | Batch | K | Arm | Position | Accepted / reached | Conditional rate |
 | ---: | ---: | --- | ---: | ---: | ---: |
 | 1 | 1 | uniform | 1 | 14203 / 18615 | 0.7630 |
+| 1 | 1 | geometric | 1 | 14236 / 18582 | 0.7661 |
 | 1 | 1 | specsched_flash | 1 | 14201 / 18617 | 0.7628 |
 | 1 | 1 | global_auction_flash | 1 | 14201 / 18617 | 0.7628 |
 | 1 | 2 | uniform | 1 | 10562 / 14065 | 0.7509 |
 | 1 | 2 | uniform | 2 | 8238 / 10562 | 0.7800 |
+| 1 | 2 | geometric | 1 | 10514 / 14093 | 0.7460 |
+| 1 | 2 | geometric | 2 | 8268 / 10514 | 0.7864 |
 | 1 | 2 | specsched_flash | 1 | 10563 / 14083 | 0.7501 |
 | 1 | 2 | specsched_flash | 2 | 8223 / 10563 | 0.7785 |
 | 1 | 2 | global_auction_flash | 1 | 10551 / 14082 | 0.7493 |
@@ -47,6 +54,9 @@ The rate at position j is conditional on the verifier having accepted every prio
 | 1 | 3 | uniform | 1 | 8779 / 11815 | 0.7430 |
 | 1 | 3 | uniform | 2 | 6826 / 8779 | 0.7775 |
 | 1 | 3 | uniform | 3 | 5508 / 6826 | 0.8069 |
+| 1 | 3 | geometric | 1 | 8815 / 11821 | 0.7457 |
+| 1 | 3 | geometric | 2 | 6796 / 8815 | 0.7710 |
+| 1 | 3 | geometric | 3 | 5465 / 6796 | 0.8041 |
 | 1 | 3 | specsched_flash | 1 | 8789 / 11809 | 0.7443 |
 | 1 | 3 | specsched_flash | 2 | 6832 / 8789 | 0.7773 |
 | 1 | 3 | specsched_flash | 3 | 5498 / 6832 | 0.8047 |
@@ -57,6 +67,10 @@ The rate at position j is conditional on the verifier having accepted every prio
 | 1 | 4 | uniform | 2 | 5973 / 7766 | 0.7691 |
 | 1 | 4 | uniform | 3 | 4755 / 5973 | 0.7961 |
 | 1 | 4 | uniform | 4 | 3914 / 4755 | 0.8231 |
+| 1 | 4 | geometric | 1 | 7802 / 10604 | 0.7358 |
+| 1 | 4 | geometric | 2 | 5931 / 7802 | 0.7602 |
+| 1 | 4 | geometric | 3 | 4713 / 5931 | 0.7946 |
+| 1 | 4 | geometric | 4 | 3894 / 4713 | 0.8262 |
 | 1 | 4 | specsched_flash | 1 | 7771 / 10565 | 0.7355 |
 | 1 | 4 | specsched_flash | 2 | 5964 / 7771 | 0.7675 |
 | 1 | 4 | specsched_flash | 3 | 4757 / 5964 | 0.7976 |
@@ -113,6 +127,17 @@ Timed outputs are compared token-for-token against uniform fanout within each B/
 | 4 | 3 | yes | 0 prompts / 0 tokens | yes | 0 prompts / 0 tokens |
 | 8 | 3 | no | 20 prompts / 778 tokens | no | 20 prompts / 841 tokens |
 | 16 | 2 | no | 15 prompts / 247 tokens | no | 19 prompts / 334 tokens |
+
+## Geometric output comparison at batch size 1
+
+Geometric timed outputs are compared token-for-token with the corresponding uniform cell. Mismatches are recorded for follow-up correctness adjudication.
+
+| K | Exact match | Mismatched prompts | Mismatched output tokens |
+| ---: | :---: | ---: | ---: |
+| 1 | no | 100 | 14925 |
+| 2 | no | 95 | 14899 |
+| 3 | no | 105 | 16019 |
+| 4 | no | 105 | 16019 |
 
 ## Branch allocation charts
 

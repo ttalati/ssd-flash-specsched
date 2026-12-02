@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-ARMS = ("uniform", "specsched_flash", "global_auction_flash")
+ARM_ORDER = ("uniform", "geometric", "specsched_flash", "global_auction_flash")
 CELLS = ((1, 1), (1, 2), (1, 3), (1, 4), (2, 3), (4, 3), (8, 3), (16, 2))
 
 
@@ -24,7 +24,9 @@ def main():
         "| ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for batch, k in CELLS:
-        for arm in ARMS:
+        arms = [arm for arm in ARM_ORDER
+                if (args.results_dir / f"evaluation-b{batch}-k{k}-r0-{arm}.json").exists()]
+        for arm in arms:
             path = args.results_dir / f"evaluation-b{batch}-k{k}-r0-{arm}.json"
             result = json.loads(path.read_text())
             vector = ",".join(map(str, result["job"]["fan_out"]))
@@ -40,7 +42,9 @@ def main():
                  "the trials column counts rounds that reached that position.", "",
                  "| Batch | K | Arm | Position | Accepted / reached | Conditional rate |", "| ---: | ---: | --- | ---: | ---: | ---: |"))
     for batch, k in CELLS:
-        for arm in ARMS:
+        arms = [arm for arm in ARM_ORDER
+                if (args.results_dir / f"evaluation-b{batch}-k{k}-r0-{arm}.json").exists()]
+        for arm in arms:
             result = json.loads((args.results_dir / f"evaluation-b{batch}-k{k}-r0-{arm}.json").read_text())
             for index, (count, trials, rate) in enumerate(zip(
                     result["accepted_draft_step_counts"], result["accepted_draft_step_trials"],
@@ -60,6 +64,17 @@ def main():
             f"{'yes' if auction['matches_uniform_exactly'] else 'no'} | "
             f"{auction['mismatched_prompts']} prompts / {auction['mismatched_output_tokens']} tokens |"
         )
+    if all((args.results_dir / f"evaluation-b1-k{k}-r0-geometric.json").exists() for k in (1, 2, 3, 4)):
+        rows.extend(("", "## Geometric output comparison at batch size 1", "",
+                     "Geometric timed outputs are compared token-for-token with the corresponding uniform cell. "
+                     "Mismatches are recorded for follow-up correctness adjudication.", "",
+                     "| K | Exact match | Mismatched prompts | Mismatched output tokens |",
+                     "| ---: | :---: | ---: | ---: |"))
+        for k in (1, 2, 3, 4):
+            result = json.loads((args.results_dir / f"evaluation-b1-k{k}-r0-geometric.json").read_text())
+            exact = result["correctness_vs_uniform"]
+            rows.append(f"| {k} | {'yes' if exact['matches_exactly'] else 'no'} | "
+                        f"{exact['mismatched_prompts']} | {exact['mismatched_output_tokens']} |")
     rows.extend(("", "## Branch allocation charts", "",
                  "The companion notebook has one executable bar-chart cell per B/K cell. Its panels show mean "
                  "branches assigned at each drafter depth k, the most common per-request allocation vectors "

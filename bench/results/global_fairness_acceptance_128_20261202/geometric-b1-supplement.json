@@ -1,0 +1,100 @@
+{
+  "arm": "geometric",
+  "batch": 1,
+  "K": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "prompt_hash": "04660a575fa516c462a5b9742b880b84e3017629641134779adb4eecc11cf067",
+  "prompts": 128,
+  "output_tokens_per_prompt": 256,
+  "budget_source": "uniform fan-out budget from the corresponding acceptance-study B=1/K cell",
+  "fan_out_vectors": {
+    "1": {
+      "budget_rows": 640,
+      "fan_out": [
+        424,
+        216
+      ]
+    },
+    "2": {
+      "budget_rows": 256,
+      "fan_out": [
+        148,
+        72,
+        36
+      ]
+    },
+    "3": {
+      "budget_rows": 32,
+      "fan_out": [
+        18,
+        8,
+        4,
+        2
+      ]
+    },
+    "4": {
+      "budget_rows": 6,
+      "fan_out": [
+        2,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "calibration_source": "/home/team11/ssd-flash-specsched/bench/results/comparison_against_baselines-final6",
+  "runtime_snapshots": [
+    "/dev/shm/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137",
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+  ],
+  "calibration_prompt_hash": "4735f5e6f22cc7dd1e7b3831b31650210a491e08e8d40cf01628674bd9fc2a6c",
+  "calibration_inputs": [
+    {
+      "width": 2,
+      "primary_accepted": 1995,
+      "primary_trials": 2553,
+      "next_hits": 623,
+      "next_lookups": 860
+    },
+    {
+      "width": 3,
+      "primary_accepted": 56,
+      "primary_trials": 2985,
+      "next_hits": 2626,
+      "next_lookups": 2876
+    },
+    {
+      "width": 4,
+      "primary_accepted": 63,
+      "primary_trials": 3151,
+      "next_hits": 2819,
+      "next_lookups": 3034
+    },
+    {
+      "width": 6,
+      "primary_accepted": 43,
+      "primary_trials": 3360,
+      "next_hits": 3086,
+      "next_lookups": 3258
+    },
+    {
+      "width": 8,
+      "primary_accepted": 24,
+      "primary_trials": 3449,
+      "next_hits": 3217,
+      "next_lookups": 3365
+    }
+  ],
+  "fit": {
+    "acceptance": 0.14072783584978707,
+    "exponent": 1.6874970032401664,
+    "probe_k": 4
+  },
+  "allocation_method": "SSD Theorem 12 bounded integer fan-out; separate all-accepted outcome weight",
+  "correctness_status": "mismatches_vs_uniform_pending_adjudication"
+}
