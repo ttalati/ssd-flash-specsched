@@ -1227,37 +1227,45 @@ axis: kernel-dominated where drafting is the long leg, increasingly
 hit-dominated as verification takes over.
 
 \textbf{External engine check} (Table~\ref{tab:vllm}). Every baseline
-above runs inside the SSD codebase, so we also measured an engine we did
-not modify. On a shorter run of the same instrument (128 prompts, 256
-greedy tokens, $B{=}8$, Qwen3-14B) our stack at the time measured
-\tps{855.9} against \tps{557.4} for vLLM~0.32
-autoregressive~\cite{kwon2023} ($1.54\times$) and \tps{242.5} for vLLM
-draft-model speculative decoding ($3.53\times$). vLLM's speculative mode
-came out slower than its own autoregressive at this batch size, which we
-report as measured. Two
-scope notes keep this honest. Our system uses one extra GPU for the
-draft, and the run predates the final configuration and uses the
-shorter prompt set, so its absolute numbers are not comparable to
-Table~\ref{tab:grid}. What the check does establish is that our gains
-are not an artifact of a weak in-house baseline. vLLM's autoregressive
-sits in the same range as the autoregressive baseline we report, and
-far below the full stack.
+above runs inside the SSD codebase, so we also ran the full instrument
+of Table~\ref{tab:grid} (512 prompts, 256 greedy tokens, ignore-eos,
+$B{=}8$, Qwen3-14B, TP=2) against an engine we did not modify,
+vLLM~0.32~\cite{kwon2023}, giving it the same courtesy every system in
+our grid receives: its own best budget. Its autoregressive mode reaches
+\tps{557.2}, and its draft-model speculative decoding (Qwen3-0.6B
+draft), swept over speculation depths 1 through 5, peaks at the
+shallowest depth with \tps{497.5} and declines monotonically from
+there. At this batch size vLLM's speculation never beats vLLM's own
+autoregressive mode, which we report as measured and which echoes this
+paper's theme that speculation at batch lives or dies on what the
+budget costs. Against the identical workload our full stack
+(\tps{941.1}) is $1.69\times$ vLLM autoregressive and $1.89\times$
+vLLM's best speculative configuration. One scope note keeps this
+honest: our system uses one extra GPU for the draft. The check
+establishes that the gains in Table~\ref{tab:grid} are not an artifact
+of a weak in-house baseline. vLLM's production autoregressive is
+$+13\%$ over the repo's autoregressive baseline, and the full stack
+clears both by a wide margin.
 
 \begin{table}[t]
 \centering\small
 \begin{tabular}{@{}lcc@{}}
 \toprule
-Qwen3-14B, $B{=}8$, 128 prompts & tok/s & vs.\ ours \\
+Qwen3-14B, $B{=}8$, full instrument & tok/s & vs.\ ours \\
 \midrule
-vLLM 0.32, draft-model speculative & 242.5 & $3.53\times$ \\
-vLLM 0.32, autoregressive & 557.4 & $1.54\times$ \\
-\textbf{ours: full stack (+1 draft GPU)} & \textbf{855.9} & --- \\
+vLLM 0.32, speculative, depth 5 & 172.7 & $5.45\times$ \\
+vLLM 0.32, speculative, depth 4 & 200.3 & $4.70\times$ \\
+vLLM 0.32, speculative, depth 3 & 247.9 & $3.80\times$ \\
+vLLM 0.32, speculative, depth 2 & 313.9 & $3.00\times$ \\
+vLLM 0.32, speculative, depth 1 (its best) & 497.5 & $1.89\times$ \\
+vLLM 0.32, autoregressive & 557.2 & $1.69\times$ \\
+\textbf{ours: full stack (+1 draft GPU)} & \textbf{941.1} & --- \\
 \bottomrule
 \end{tabular}
-\caption{External engine check against vLLM~0.32 on the shorter
-128-prompt instrument, one configuration with no budget sweep. Absolute
-numbers are not comparable to Table~\ref{tab:grid}, which uses the full
-workload.}
+\caption{External engine check against vLLM~0.32 on the same 131k-token
+instrument as Table~\ref{tab:grid}. vLLM's draft-model speculation is
+swept over depth and still never beats its own autoregressive mode at
+$B{=}8$.}
 \label{tab:vllm}
 \end{table}
 

@@ -210,7 +210,27 @@ headline cell (Def-11 power-law fails); sync-SD sits BELOW AR at batch 8
 the allocator rows show +5.2pt hit at throughput parity in-regime (its
 wins: hit rate everywhere, T>0/heterogeneity, no pretuning — f_max flat).
 
-## EXTERNAL BASELINES (2026-11-02, vLLM 0.32.0, SAME instrument: 128
+## EXTERNAL BASELINES — FULL INSTRUMENT (2026-12-01, vLLM 0.32.0, the
+## tab:grid instrument: 512 prompts x 256 tok greedy, ignore_eos, B=8,
+## TP=2, nst SWEPT; supersedes the 128-prompt check below)
+
+| system | tok/s | ours vs it |
+|---|---|---|
+| **ours (full stack, tab:grid)** | **941.1** | — |
+| vLLM AR (TP=2) | 557.2 | **1.69×** |
+| vLLM SD nst=1 (its best) | 497.5 | **1.89×** |
+| vLLM SD nst=2 | 313.9 | 3.00× |
+| vLLM SD nst=3 | 247.9 | 3.80× |
+| vLLM SD nst=4 | 200.3 | 4.70× |
+| vLLM SD nst=5 | 172.7 | 5.45× |
+
+vLLM SD declines monotonically with depth and NEVER beats vLLM AR at
+B=8. nst=6 not run (lane contention; trend settled). Consistency check:
+vLLM AR = 557.2 here vs 557.4 on the old 128-prompt run. Raw JSONs in
+bench/results/vllm_full/; runner bench/run_vllm_full_baseline.py.
+
+## EXTERNAL BASELINES (2026-11-02, vLLM 0.32.0, SUPERSEDED by the full
+## instrument above; shorter run: 128
 ## prompts interleaved x 256 tok, greedy, ignore_eos, max_num_seqs=8)
 
 | system | tok/s | ours vs it |
