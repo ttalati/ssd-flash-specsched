@@ -1,0 +1,47 @@
+{
+  "objective": "matched uniform fan-out vs SpecSched with Flash-SSD",
+  "model": "Qwen3-32B TP=4",
+  "draft": "Qwen3-0.6B TP=1",
+  "snapshots": [
+    "/dev/shm/specsched-hf/hub/models--Qwen--Qwen3-32B/snapshots/9216db5781bf21249d130ec9da846c4624c16137",
+    "/tmp/specsched-hf/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+  ],
+  "flash_ssd": true,
+  "prompts": 128,
+  "output_tokens_per_prompt": 256,
+  "budget_policy": "maximum measured fitting uniform-control rows",
+  "cells": {
+    "1": {
+      "1": 640,
+      "2": 256,
+      "3": 32,
+      "4": 6
+    },
+    "2": {
+      "3": 16
+    },
+    "4": {
+      "3": 12
+    },
+    "8": {
+      "3": 8
+    },
+    "16": {
+      "2": 15
+    }
+  },
+  "prompt_hash_source": "run_theorem12.prompt_splits evaluation[:128]",
+  "completion_status": "partial",
+  "completed_cells": [
+    "b1_k1",
+    "b1_k2",
+    "b1_k3",
+    "b1_k4"
+  ],
+  "missing_cells": [
+    "b2_k3",
+    "b4_k3",
+    "b8_k3",
+    "b16_k2"
+  ]
+}
