@@ -14,8 +14,8 @@
 \renewcommand{\bottomfraction}{0.9}
 \renewcommand{\textfraction}{0.05}
 \renewcommand{\floatpagefraction}{0.85}
-\setcounter{topnumber}{3}
-\setcounter{totalnumber}{5}
+\setcounter{topnumber}{4}
+\setcounter{totalnumber}{6}
 \setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
 \setlength{\floatsep}{6pt plus 2pt minus 2pt}
 \setlength{\abovecaptionskip}{4pt}
@@ -232,15 +232,7 @@ Saguaro-C sampling knob, calibrated estimators, an offline acceptance
 oracle, and an unfloored cross-request objective (\S\ref{sec:negative}).
 \end{itemize}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.62\textwidth]{fig1_scaling_14b.pdf}
-\caption{Throughput vs.\ batch size, Qwen3-14B, 131k-token instrument,
-greedy. Ours is the full stack (kernels + scheduler, $K{=}4$), and the
-best static baseline is tuned per batch size. Synchronous speculative
-decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
-\label{fig:scaling}
-\end{figure*}
+
 \section{Background and methodology}
 \label{sec:background}
 
@@ -265,120 +257,95 @@ diagonals. Figure~\ref{fig:masks} (left) shows its shape, and what
 materializing it costs is the subject of \S\ref{sec:flash}. A covered
 outcome is a hit (free drafting) whereas a miss falls back to a \emph{backup} that we talk about next.
 
-\subsection{Lifecycle and backup policies}
-A request is prefilled exactly once per GPU, the target first and then
-the draft from the target's shipped activations, with stock causal
-kernels identical in both systems. Every later round has a fixed
-anatomy on the draft GPU. It ingests the verdict and recovery token,
-runs a \emph{glue forward} over the round's $K{+}1$ chain tokens (which
-generates nothing and produces exactly their KV and the fork logits the
-allocator consumes), places the branch budget, grows every branch by
-one token per tree-decode step, and caches the finished speculations
-under their outcome keys. All of it runs inside the verify window, so
-draft round $r$ produces the cache verifier round $r{+}1$ consumes.
-Appendix~\ref{sec:lifecycle} walks through the full lifecycle. A miss
-is paid through one of two backup policies. ``jit'' re-drafts
-synchronously and stalls the whole lockstep batch, while ``fast''
-proceeds instantly on filler tokens that are almost always rejected, so
-the miss costs one weak round for one request. The stall compounds with
-batch and filler does not. We measure the crossover at
-$b^{*} \in (1,2)$, so $B{=}1$ cells below use jit and all $B{\ge}2$
-cells use fast. Appendix~\ref{sec:backup} gives the mechanism.
+\subsection{Lifecycle of a request}
+\label{sec:lifecycle}
 
-\begin{figure*}[t]
+It helps to keep a request's lifecycle on the draft GPU in view
+(Figure~\ref{fig:lifecycle}). A new
+request is ingested exactly once by an ordinary causal prefill, a stock
+kernel with no branch structure and nothing to mask, which writes the
+prompt's KV. The draft never prefills again. Every later round extends
+its cache incrementally, and a round has a fixed anatomy. The draft
+receives the verifier's verdict and recovery token, assembles the
+round's chain (on a hit the winning branch's cached tokens, on a miss
+a jit-drafted or filler chain, \S\ref{sec:backup}), and runs a
+\emph{glue forward} over those $K{+}1$ tokens. The glue forward
+generates nothing. Its tokens already exist as integers, and the pass
+produces exactly two things, their KV (written to the paged cache at
+their true positions and into a buffer the branches read) and the
+logits at each chain position, which are the stop-position confidences
+and bonus candidates the allocator consumes. The allocator then places
+the branch budget, $K$ tree-decode steps grow every branch by one
+token, and the finished speculations are cached under their outcome
+keys for the next verdict. Branches only exist inside rounds, so the
+masked attention above, the budget allocation question, and every cost
+and change discussed in this paper live there. Prefill itself happens
+twice, once per GPU. The target prefills the prompt first, then the
+draft prefills its own copy using the target's shipped activations.
+Both prefills use stock causal kernels, are identical in the baseline
+and in our system, and their one-time cost is amortized over hundreds
+of rounds.
+
+The two GPUs run as independent loops that meet once per round. The
+verifier sends its verdict and recovery token, the draft answers
+immediately from its cache (or with a backup, \S\ref{sec:backup}), and
+the verifier starts verifying those tokens. Everything heavy on the
+draft side, the glue forward, the allocation, and the $K$ decode
+steps, runs during that verify window, so draft round $r$ produces the
+cache that verifier round $r{+}1$ consumes. When the draft finishes
+early it idles until the next request arrives, and when it overruns
+the verifier waits, which is exactly the overlap that
+\S\ref{sec:overlap} measures and that the kernels shorten.
+
+\begin{figure*}[!t]
 \centering
-\includegraphics[width=0.7\textwidth]{fig8_ssd_flow.pdf}
-\caption{One SSD round. While the target verifies round $t$'s $K$ draft
-tokens, the draft GPU pre-speculates a continuation for every way the
-round could end, meaning every (accepted count $k$, bonus token) pair it can
-afford to cover. If verification lands on a covered outcome (a hit), the
-next round's draft tokens already exist and drafting costs no wall-clock
-time. Only on a miss does the system pay, by stalling (jit backup) or by
-spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
-\label{fig:flow}
+\includegraphics[width=0.6\textwidth]{fig15_request_lifecycle.pdf}
+\caption{The lifecycle of a request on the draft GPU. One stock causal
+prefill at admission, then rounds for the request's whole life. Each
+round ingests the verdict, assembles the chain, runs the glue forward
+(KV and fork logits for tokens that already exist, nothing is
+generated), allocates the branch budget, grows every branch by one
+token per decode step, and caches the speculations for the next
+verdict.}
+\label{fig:lifecycle}
 \end{figure*}
 
+\subsection{Backup policies}
+A miss is paid through one of two backup policies
+(Appendix~\ref{sec:backup}, with Figure~\ref{fig:flow} showing one
+round and both payments). ``jit'' re-drafts synchronously and stalls
+the whole lockstep batch, while ``fast'' proceeds instantly on filler
+tokens that are almost always rejected, so the miss costs one weak
+round for one request. The stall compounds with batch and filler does
+not. We measure the crossover at $b^{*} \in (1,2)$, so $B{=}1$ cells
+below use jit and all $B{\ge}2$ cells use fast.
+
 \subsection{Instrument, engine, and reproducibility}
-\label{sec:method}
-
-All numbers use a fixed instrument for analysis: 512 prompts (128 each from GSM8K,
+All numbers use one fixed instrument: 512 prompts (128 each from GSM8K,
 HumanEval, Alpaca, and UltraFeedback, the paper's four datasets), 256
-output tokens each (131{,}072 tokens total), prompts interleaved across
-datasets, greedy decoding unless a temperature is stated, on
-A100-SXM4-40GB GPUs. Qwen3-14B runs TP=2 plus a dedicated draft GPU,
-and Qwen3-32B runs TP=4 plus a draft GPU, the paper's own topology, with the
-paper's 0.6B draft (\S\ref{sec:draftsize} repeats the 32B cells with a 1.7B draft). Run-to-run variance on identical configurations is
-${\sim}1\%$ (three healthy runs of the same $B{=}8$ cell measure
-929.6/930.6/\tps{939.0}).
-
-Also notably, two upstream engine defects found during this work are
-fixed in all reported results, for \emph{every} system including baselines.
-The first is admission thrash. The engine stores the KV cache as a pool
-of fixed-size blocks, and the scheduler admits queued prompts whenever
-blocks are free. With 512 prompts queued at low batch, that policy spends
-every freed block on admitting a \emph{new} request, leaving none for the
-requests already running, which get evicted and must redo their prefill
-from scratch, over and over. The fix we chose was
-simple: keep the bulk admission but stop
-admitting whenever either pool's free blocks fall below a reserve sized
-to cover many rounds of growth for every running request. This made it so running
-requests can always grow without evicting anyone, and completions re-open
-admission by freeing blocks (and we saw that autoregressive $B{=}2$ went
-from \tps{59.2} to \tps{131.2}). A harsher
-fix, a hard cap on in-flight requests, would also prevent saturation by
-never holding more than the batch size and admitting a new prompt only when one
-finishes, but it was tried and rejected. We found that under a cap, every completion
-triggers a one-sequence prefill pass to refill its slot, each such pass
-interrupts the asynchronous draft pipeline, and over 512 prompts that
-steady drip costs $-19\%$ on throughput. In contrast, the soft-threshold instead
-admits in occasional bursts, paying the interruption rarely. The second
-fix is a tensor-parallel sizing race. Under TP the cache is sharded by
-attention head where each rank stores KV only for its slice of heads.
-Furthermore, the block \emph{addressing} is shared: one block table, where block id
-$n$ means row $n$ of every rank's cache tensor, so the tensors must agree
-on their number of rows. Each rank, however, sizes its own pool by
-probing its own GPU's free memory, so when one GPU is under outside
-memory pressure, that rank
-builds a smaller pool than its peers while the scheduler issues block
-ids as if all pools matched, and an id past the smallest pool's end
-crashes with an intermittent illegal memory access. The fix was one
-all-reduce (MIN) of the pool size across the TP group, so every rank
-adopts the smallest.
+greedy output tokens each (131{,}072 tokens total), prompts interleaved
+across datasets, on A100-SXM4-40GB GPUs, in the paper's own topology
+(Qwen3-14B TP=2 and Qwen3-32B TP=4, each plus a dedicated draft GPU)
+with the paper's 0.6B draft. Run-to-run variance on identical
+configurations is ${\sim}1\%$. Two upstream engine defects, an
+admission policy that let new prompts evict running requests and a
+tensor-parallel cache-sizing race, are fixed in all reported results
+for every system, baselines included.
+Appendix~\ref{sec:method} details both fixes and the variance runs.
 
 \section{The dynamic speculation scheduler}
 \label{sec:sched}
 
 \subsection{Static allocation has no headroom in shape}
-\label{sec:static}
-
-We first established what static allocation can and cannot do, which is
-the extent of methods the original paper analyzes. A \emph{constant}
-schedule gives every stopping position the same number of bonus guesses:
-the grid is a rectangle, $F$ branches at each of the $K{+}1$ positions.
-The paper's Theorem~12 derives the optimal \emph{static} alternative, a
-\emph{geometric} schedule: the fan-out tapers by a constant ratio as the
-stopping position deepens (e.g.\ $6/4/2/2/1$ guesses at positions $0..4$
-instead of $3/3/3/3/3$ so there exists the same total budget of 15, but spent on the
-outcomes most likely to occur). The taper rate comes from two workload
-constants fit offline: how fast the probability of stopping at position
-$k$ decays with $k$, and a power-law fit of how hit rate saturates as
-more candidates are added per position. Specifically those data seemed to inform that hedging on trying to get a hit earlier would lead to more benefit in allocating speculation budget but also trading off diminishing returns from allocating more speculation budget to the same branch versus a newer one. Empirically, we could not verify any benefit from the geometry. The
-theorem fixes only the \emph{shape}. How big to make the schedule, its
-depth $K$ and total branch count, is still a free choice, just as a
-constant schedule needs its $K$ and $F$ chosen. So we gave both the same
-treatment: run the constant schedule at every size we test, run the
-geometric schedule at every size, and keep each one's best score. If
-shaping the budget helped, the best geometric run would beat the best
-constant run. It never does: it ties (or slightly trails) at every batch
-size at 14B ($245.4\approx245.9$, $399.9$ vs.\ $418.6$,
-$746.1\approx742.3$, $1239.5\approx1240.7$ tok/s at $B{=}2/4/8/16$) and
-again at 32B ($725.7\approx726.3$). The static baseline's entire strength is its
-\emph{budget} $(K, F)$. We found that the shape of a static schedule contributes
-nothing. This result also protects the evaluation in \S\ref{sec:eval}: our tuned
-static baseline there is the best \emph{constant} fan-out, and since no
-static shape beats the best constant, no stronger static opponent was
-left untested. Therefore, with this observation, it was hypothesized that if allocation
-is to help, it must be dynamic: per request, per position, per round.
+The paper's Theorem~12 derives the optimal \emph{static} schedule, a
+geometric fan-out that tapers with depth. Running it and the plain
+constant grid each at every size and keeping each one's best, the
+geometry never wins: it ties or slightly trails at every batch size at
+14B and again at 32B ($746.1$ vs.\ \tps{742.3} at $B{=}8$). A static
+schedule's entire strength is its budget $(K, F)$, its shape
+contributes nothing, and no stronger static opponent was left untested
+(Appendix~\ref{sec:static} has the sweep). If allocation is to help,
+it must be dynamic: per request, per position, per round.
 
 \subsection{The model}
 \label{sec:model}
@@ -439,9 +406,31 @@ covers the $b$ highest-scoring slots. Figure~\ref{fig:alloc} contrasts
 this placement with the static grid, and Figure~\ref{fig:model} walks
 the whole model on a numeric example.
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
-\includegraphics[width=0.7\textwidth]{fig9_budget_allocation.pdf}
+\includegraphics[width=0.6\textwidth]{fig5_allocator_and_entropy.pdf}
+\caption{Left: the scheduler's hit-rate edge at matched $K{=}6$ across
+batch sizes and model scales (gray: static fan-out; blue: dynamic
+scheduler). Right: probability that the target's token is the draft's
+top-1 choice, per draft-entropy bin (39{,}498 logged outcomes), the
+signal raw confidence carries online.}
+\label{fig:hitedge}
+\end{figure*}
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.6\textwidth]{fig10_prob_model.pdf}
+\caption{The scheduler's probability model on a worked example. (1) The
+draft's confidence in each token it proposed is read off its own softmax.
+(2) Chaining the confidences gives the probability that verification
+stops at each position $k$. (3) Multiplying by the bonus-candidate
+probabilities $g$ scores every (position, candidate) cell, and the
+scheduler covers the $b$ best. Here high confidence early in the chain
+makes deep outcomes likely, so the budget concentrates at $k \ge 2$.}
+\label{fig:model}
+\end{figure*}
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.6\textwidth]{fig9_budget_allocation.pdf}
 \caption{The speculation budget and the three allocation scopes. (a) SSD
 spends a constant $(K{+}1)\times F$ grid ($K$ = speculation depth, $F$ =
 per-position fan-out, here $15$ branches) identically for every request
@@ -515,6 +504,19 @@ the target wanted something the draft did not rank first so there is more of a d
 probability \emph{times} coverage difficulty, which no static grid can
 express, showcasing a novel method to inform branching.
 
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.6\textwidth]{fig13_alloc_distribution.pdf}
+\caption{Measured allocation at the headline cell ($K{=}4$, $F{=}3$,
+$B{=}8$; 11{,}188 request-rounds). Left: the modeled stopping
+distribution is U-shaped and matches the verifier's realized stop
+frequencies nearly bin for bin. Right: mean branches allocated per
+stopping position. The budget is spread across the chain, and equal
+stop probabilities at $k{=}0$ and $k{=}4$ receive very different budget
+because a rejection's replacement token is diffuse while a confident
+bonus token is not.}
+\label{fig:allocdist}
+\end{figure*}
 
 
 Two further levels exist that we worked with and we have left them as different modes of doing dynamic allocation. A cross-request auction (``batch\_global'',
@@ -587,7 +589,7 @@ is thus penalized by the engine itself, independent of whether it would
 pay algorithmically which also contaminates any study of budget
 allocation since ideally budget allocation becomes a harder problem when there is more budget to allocate versus less budget where the options probably do not matter too much in terms of giving gains.
 
-\begin{figure}[t]
+\begin{figure}[!t]
 \centering
 \includegraphics[width=0.48\textwidth]{fig4_kernel_rounds.pdf}
 \caption{Draft round time vs.\ speculation depth $K$ ($B{=}8$). The
@@ -601,9 +603,9 @@ stay flat.}
 The mask's regions are regular enough that we can make them never explicitly exist by leveraging their structure by converting them to
 become loop bounds and merges (Figure~\ref{fig:masks}, right).
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
-\includegraphics[width=0.7\textwidth]{fig11_mask_vs_stages.pdf}
+\includegraphics[width=0.6\textwidth]{fig11_mask_vs_stages.pdf}
 \caption{Why the mask never needs to exist. Left: vanilla SSD
 materializes one boolean mask per step whose three regions are a solid
 prefix block, a glue staircase, and per-step diagonals. Building and
@@ -787,23 +789,7 @@ keep drafting nearer the critical path, so hits are worth more there. Our
 kernels partially obsolete our scheduler's time savings, and both
 effects are measured.
 
-\begin{table}[t]
-\centering\small
-\begin{tabular}{@{}lcc@{}}
-\toprule
-$B{=}8$, tok/s (hit) & vanilla engine & + Flash kernels \\
-\midrule
-no scheduler, $K{=}4$ & 742.3 (.823) & 930.6 (.822) \\
-no scheduler, $K{=}6$ & 550.9 (.804) & 719.9 (.804) \\
-+ scheduler, $K{=}4$ & 754.3 (.884) & \textbf{941.1 (.884)} \\
-+ scheduler, $K{=}6$ & 594.0 (.879) & 752.7 (.878) \\
-\bottomrule
-\end{tabular}
-\caption{Component isolation (scheduler on/off $\times$ kernels on/off)
-at two budgets. Kernels add ${\sim}{+}25\%$ in both rows, and the
-scheduler adds its hit points in both columns.}
-\label{tab:factorial}
-\end{table}
+
 
 
 
@@ -822,7 +808,7 @@ is system-independent ($-2.2\%$ in vanilla, $-2.3\%$ with kernels,
 $+3.2$ hit points in both). In the (hit rate, throughput) plane, the full
 stack owns the entire Pareto frontier (Figure~\ref{fig:pareto}).
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering\small
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lccc@{}}
@@ -894,7 +880,7 @@ largest on open-ended, high-entropy text, the traffic a general
 serving system mostly sees, and smallest where speculation was already
 easy.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering\small
 \setlength{\tabcolsep}{3.4pt}
 \begin{tabular}{@{}lrrrrr@{}}
@@ -959,7 +945,7 @@ in-house baseline. vLLM's production autoregressive is $+13\%$ over
 the repo's autoregressive baseline, and the full stack clears both by
 a wide margin.
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering\small
 \begin{tabular}{@{}lcc@{}}
 \toprule
@@ -992,7 +978,7 @@ visible down the table: the kernel edge shrinks as the target grows while
 the scheduler's hit edge grows ($+6.2$ points at 14B, $+6.6$ at 32B at
 the headline budget, and $+8.2$ at matched $K{=}6$).
 
-\begin{table}[t]
+\begin{table}[!t]
 \centering\small
 \begin{tabular}{@{}lcc@{}}
 \toprule
@@ -1052,19 +1038,6 @@ its throughput conversion repeats the proxy gap.
 Appendix~\ref{sec:draftsize} has both tables, the one-relationship
 figure, and the retuning study.
 
-\section{What did not work}
-Six directions were built, measured, and rejected. Our calibrated
-estimator (its correction target is biased by verified-prefix
-selection), an offline acceptance oracle (redundant with the live
-confidence), tree-of-trees speculation inside SSD (forks fire exactly
-where the draft's second-best token is not a near-miss), the paper's
-proposed Saguaro-C sampling modification (hit rate flat and throughput
-down by a sixth on this model pair), the cross-request auction (its
-CPU-side allocation sits on the critical path and cancels its hit-rate
-win), and an $n$-gram bypass (lossless, never needed on these
-workloads). Appendix~\ref{sec:negative} catalogues each with its
-mechanism and data.
-
 \section{Discussion and related work}
 
 Speculative decoding and its exactness guarantee originate with
@@ -1106,6 +1079,8 @@ signal, because
 the sophistication imported a biased target while the raw signal was
 already entropy-conditioned. The second most consequential is the proxy
 gap: hit rate can be bought past the point where it converts to speed.
+Appendix~\ref{sec:negative} catalogues every rejected direction in
+full.
 
 \section{Future work}
 \label{sec:future}
@@ -1152,61 +1127,21 @@ PagedAttention. \emph{SOSP}, 2023.
 \clearpage
 \appendix
 
-\section{Lifecycle of a request}
-\label{sec:lifecycle}
-
-It helps to keep a request's lifecycle on the draft GPU in view
-(Figure~\ref{fig:lifecycle}). A new
-request is ingested exactly once by an ordinary causal prefill, a stock
-kernel with no branch structure and nothing to mask, which writes the
-prompt's KV. The draft never prefills again. Every later round extends
-its cache incrementally, and a round has a fixed anatomy. The draft
-receives the verifier's verdict and recovery token, assembles the
-round's chain (on a hit the winning branch's cached tokens, on a miss
-a jit-drafted or filler chain, \S\ref{sec:backup}), and runs a
-\emph{glue forward} over those $K{+}1$ tokens. The glue forward
-generates nothing. Its tokens already exist as integers, and the pass
-produces exactly two things, their KV (written to the paged cache at
-their true positions and into a buffer the branches read) and the
-logits at each chain position, which are the stop-position confidences
-and bonus candidates the allocator consumes. The allocator then places
-the branch budget, $K$ tree-decode steps grow every branch by one
-token, and the finished speculations are cached under their outcome
-keys for the next verdict. Branches only exist inside rounds, so the
-masked attention above, the budget allocation question, and every cost
-and change discussed in this paper live there. Prefill itself happens
-twice, once per GPU. The target prefills the prompt first, then the
-draft prefills its own copy using the target's shipped activations.
-Both prefills use stock causal kernels, are identical in the baseline
-and in our system, and their one-time cost is amortized over hundreds
-of rounds.
-
-The two GPUs run as independent loops that meet once per round. The
-verifier sends its verdict and recovery token, the draft answers
-immediately from its cache (or with a backup, \S\ref{sec:backup}), and
-the verifier starts verifying those tokens. Everything heavy on the
-draft side, the glue forward, the allocation, and the $K$ decode
-steps, runs during that verify window, so draft round $r$ produces the
-cache that verifier round $r{+}1$ consumes. When the draft finishes
-early it idles until the next request arrives, and when it overruns
-the verifier waits, which is exactly the overlap that
-\S\ref{sec:overlap} measures and that the kernels shorten.
+\section{Backup policies and the critical batch}
+\label{sec:backup}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.9\textwidth]{fig15_request_lifecycle.pdf}
-\caption{The lifecycle of a request on the draft GPU. One stock causal
-prefill at admission, then rounds for the request's whole life. Each
-round ingests the verdict, assembles the chain, runs the glue forward
-(KV and fork logits for tokens that already exist, nothing is
-generated), allocates the branch budget, grows every branch by one
-token per decode step, and caches the speculations for the next
-verdict.}
-\label{fig:lifecycle}
+\includegraphics[width=0.7\textwidth]{fig8_ssd_flow.pdf}
+\caption{One SSD round. While the target verifies round $t$'s $K$ draft
+tokens, the draft GPU pre-speculates a continuation for every way the
+round could end, meaning every (accepted count $k$, bonus token) pair it can
+afford to cover. If verification lands on a covered outcome (a hit), the
+next round's draft tokens already exist and drafting costs no wall-clock
+time. Only on a miss does the system pay, by stalling (jit backup) or by
+spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
+\label{fig:flow}
 \end{figure*}
-
-\section{Backup policies and the critical batch}
-\label{sec:backup}
 
 Two backup policies exist (Figure~\ref{fig:backup}): ``fast''
 supplies instant filler tokens (the
@@ -1238,46 +1173,93 @@ crossover has jit winning only at $B{=}1$ ($b^{*} \in (1,2)$).}
 \label{fig:backup}
 \end{figure*}
 
+\section{Static allocation has no headroom in shape}
+\label{sec:static}
+
+We first established what static allocation can and cannot do, which is
+the extent of methods the original paper analyzes. A \emph{constant}
+schedule gives every stopping position the same number of bonus guesses:
+the grid is a rectangle, $F$ branches at each of the $K{+}1$ positions.
+The paper's Theorem~12 derives the optimal \emph{static} alternative, a
+\emph{geometric} schedule: the fan-out tapers by a constant ratio as the
+stopping position deepens (e.g.\ $6/4/2/2/1$ guesses at positions $0..4$
+instead of $3/3/3/3/3$ so there exists the same total budget of 15, but spent on the
+outcomes most likely to occur). The taper rate comes from two workload
+constants fit offline: how fast the probability of stopping at position
+$k$ decays with $k$, and a power-law fit of how hit rate saturates as
+more candidates are added per position. Specifically those data seemed to inform that hedging on trying to get a hit earlier would lead to more benefit in allocating speculation budget but also trading off diminishing returns from allocating more speculation budget to the same branch versus a newer one. Empirically, we could not verify any benefit from the geometry. The
+theorem fixes only the \emph{shape}. How big to make the schedule, its
+depth $K$ and total branch count, is still a free choice, just as a
+constant schedule needs its $K$ and $F$ chosen. So we gave both the same
+treatment: run the constant schedule at every size we test, run the
+geometric schedule at every size, and keep each one's best score. If
+shaping the budget helped, the best geometric run would beat the best
+constant run. It never does: it ties (or slightly trails) at every batch
+size at 14B ($245.4\approx245.9$, $399.9$ vs.\ $418.6$,
+$746.1\approx742.3$, $1239.5\approx1240.7$ tok/s at $B{=}2/4/8/16$) and
+again at 32B ($725.7\approx726.3$). The static baseline's entire strength is its
+\emph{budget} $(K, F)$. We found that the shape of a static schedule contributes
+nothing. This result also protects the evaluation in \S\ref{sec:eval}: our tuned
+static baseline there is the best \emph{constant} fan-out, and since no
+static shape beats the best constant, no stronger static opponent was
+left untested. Therefore, with this observation, it was hypothesized that if allocation
+is to help, it must be dynamic: per request, per position, per round.
+
+\section{Instrument, engine, and reproducibility}
+\label{sec:method}
+
+All numbers use a fixed instrument for analysis: 512 prompts (128 each from GSM8K,
+HumanEval, Alpaca, and UltraFeedback, the paper's four datasets), 256
+output tokens each (131{,}072 tokens total), prompts interleaved across
+datasets, greedy decoding unless a temperature is stated, on
+A100-SXM4-40GB GPUs. Qwen3-14B runs TP=2 plus a dedicated draft GPU,
+and Qwen3-32B runs TP=4 plus a draft GPU, the paper's own topology, with the
+paper's 0.6B draft (\S\ref{sec:draftsize} repeats the 32B cells with a 1.7B draft). Run-to-run variance on identical configurations is
+${\sim}1\%$ (three healthy runs of the same $B{=}8$ cell measure
+929.6/930.6/\tps{939.0}).
+
+Also notably, two upstream engine defects found during this work are
+fixed in all reported results, for \emph{every} system including baselines.
+The first is admission thrash. The engine stores the KV cache as a pool
+of fixed-size blocks, and the scheduler admits queued prompts whenever
+blocks are free. With 512 prompts queued at low batch, that policy spends
+every freed block on admitting a \emph{new} request, leaving none for the
+requests already running, which get evicted and must redo their prefill
+from scratch, over and over. The fix we chose was
+simple: keep the bulk admission but stop
+admitting whenever either pool's free blocks fall below a reserve sized
+to cover many rounds of growth for every running request. This made it so running
+requests can always grow without evicting anyone, and completions re-open
+admission by freeing blocks (and we saw that autoregressive $B{=}2$ went
+from \tps{59.2} to \tps{131.2}). A harsher
+fix, a hard cap on in-flight requests, would also prevent saturation by
+never holding more than the batch size and admitting a new prompt only when one
+finishes, but it was tried and rejected. We found that under a cap, every completion
+triggers a one-sequence prefill pass to refill its slot, each such pass
+interrupts the asynchronous draft pipeline, and over 512 prompts that
+steady drip costs $-19\%$ on throughput. In contrast, the soft-threshold instead
+admits in occasional bursts, paying the interruption rarely. The second
+fix is a tensor-parallel sizing race. Under TP the cache is sharded by
+attention head where each rank stores KV only for its slice of heads.
+Furthermore, the block \emph{addressing} is shared: one block table, where block id
+$n$ means row $n$ of every rank's cache tensor, so the tensors must agree
+on their number of rows. Each rank, however, sizes its own pool by
+probing its own GPU's free memory, so when one GPU is under outside
+memory pressure, that rank
+builds a smaller pool than its peers while the scheduler issues block
+ids as if all pools matched, and an id past the smallest pool's end
+crashes with an intermittent illegal memory access. The fix was one
+all-reduce (MIN) of the pool size across the TP group, so every rank
+adopts the smallest.
+
 \section{Which probability model? The estimator ablation}
 \label{sec:estimator}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.7\textwidth]{fig10_prob_model.pdf}
-\caption{The scheduler's probability model on a worked example. (1) The
-draft's confidence in each token it proposed is read off its own softmax.
-(2) Chaining the confidences gives the probability that verification
-stops at each position $k$. (3) Multiplying by the bonus-candidate
-probabilities $g$ scores every (position, candidate) cell, and the
-scheduler covers the $b$ best. Here high confidence early in the chain
-makes deep outcomes likely, so the budget concentrates at $k \ge 2$.}
-\label{fig:model}
-\end{figure*}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.7\textwidth]{fig13_alloc_distribution.pdf}
-\caption{Measured allocation at the headline cell ($K{=}4$, $F{=}3$,
-$B{=}8$; 11{,}188 request-rounds). Left: the modeled stopping
-distribution is U-shaped and matches the verifier's realized stop
-frequencies nearly bin for bin. Right: mean branches allocated per
-stopping position. The budget is spread across the chain, and equal
-stop probabilities at $k{=}0$ and $k{=}4$ receive very different budget
-because a rejection's replacement token is diffuse while a confident
-bonus token is not.}
-\label{fig:allocdist}
-\end{figure*}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.7\textwidth]{fig5_allocator_and_entropy.pdf}
-\caption{Left: the scheduler's hit-rate edge at matched $K{=}6$ across
-batch sizes and model scales (gray: static fan-out; blue: dynamic
-scheduler). Right: probability that the target's token is the draft's
-top-1 choice, per draft-entropy bin (39{,}498 logged outcomes), the
-signal raw confidence carries online.}
-\label{fig:hitedge}
-\end{figure*}
+
+
+
 
 The previous section's model is the one that we ended up finding best success in increasing throughput and hit rate in. Before settling
 on it we tried hard to beat it, ablating five versions of $\hat\alpha$
@@ -1521,6 +1503,32 @@ round, is the open lever we leave to future work (\S\ref{sec:future}).
 \section{The proxy-objective finding, in full}
 \label{app:proxy}
 
+\begin{table}[!t]
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+$B{=}8$, tok/s (hit) & vanilla engine & + Flash kernels \\
+\midrule
+no scheduler, $K{=}4$ & 742.3 (.823) & 930.6 (.822) \\
+no scheduler, $K{=}6$ & 550.9 (.804) & 719.9 (.804) \\
++ scheduler, $K{=}4$ & 754.3 (.884) & \textbf{941.1 (.884)} \\
++ scheduler, $K{=}6$ & 594.0 (.879) & 752.7 (.878) \\
+\bottomrule
+\end{tabular}
+\caption{Component isolation (scheduler on/off $\times$ kernels on/off)
+at two budgets. Kernels add ${\sim}{+}25\%$ in both rows, and the
+scheduler adds its hit points in both columns.}
+\label{tab:factorial}
+\end{table}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{fig1_scaling_14b.pdf}
+\caption{Throughput vs.\ batch size, Qwen3-14B, 131k-token instrument,
+greedy. Ours is the full stack (kernels + scheduler, $K{=}4$), and the
+best static baseline is tuned per batch size. Synchronous speculative
+decoding falls below autoregressive between $B{=}4$ and $B{=}8$.}
+\label{fig:scaling}
+\end{figure*}
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.5\textwidth]{fig7_factorial.pdf}
