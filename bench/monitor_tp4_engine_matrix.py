@@ -11,8 +11,7 @@ import time
 
 
 BENCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BENCH_DIR.parent
-DEFAULT_OUT = BENCH_DIR / "results" / "tp4-engine-matrix-qwen32b-512x256-20261202"
+DEFAULT_OUT = BENCH_DIR / "results" / "tp4-engine-matrix-qwen32b-128x256-20261202"
 MODEL_PATH = "/dev/shm/ssd-engine-models/Qwen3-32B"
 MODEL_CACHE = "/dev/shm/ssd-engine-models"
 
@@ -33,10 +32,6 @@ def gpu_snapshot():
         index, memory, utilization = (int(part.strip()) for part in line.split(","))
         rows.append({"index": index, "memory_mib": memory, "utilization_pct": utilization})
     return rows
-
-
-def available_gpus(min_free_mib):
-    return [g["index"] for g in gpu_snapshot() if g["memory_mib"] <= min_free_mib]
 
 
 def write_status(path, state, **details):
@@ -106,7 +101,7 @@ def main():
         "--model", "qwen",
         "--batches", "1", "2", "4", "8", "16",
         "--reps", "1",
-        "--numseqs", "128",  # --all loads 128 from each of four datasets = 512 total
+        "--numseqs", "32",  # --all loads 32 from each of four datasets = 128 total
         "--output_len", "256",
         "--k", "5",
         "--max_model_len", "4096",
