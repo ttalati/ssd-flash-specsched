@@ -454,18 +454,7 @@ every request floored at $K{+}1$ covered positions.}
 \label{fig:alloc}
 \end{figure*}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.7\textwidth]{fig10_prob_model.pdf}
-\caption{The scheduler's probability model on a worked example. (1) The
-draft's confidence in each token it proposed is read off its own softmax.
-(2) Chaining the confidences gives the probability that verification
-stops at each position $k$. (3) Multiplying by the bonus-candidate
-probabilities $g$ scores every (position, candidate) cell, and the
-scheduler covers the $b$ best. Here high confidence early in the chain
-makes deep outcomes likely, so the budget concentrates at $k \ge 2$.}
-\label{fig:model}
-\end{figure*}
+
 
 \textbf{Why top-$k$ placement is optimal.} Verification ends at exactly
 one outcome, so outcomes are mutually exclusive, and the hit probability
@@ -816,17 +805,7 @@ scheduler adds its hit points in both columns.}
 \label{tab:factorial}
 \end{table}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.5\textwidth]{fig7_factorial.pdf}
-\caption{The component isolation as a picture: each group isolates one
-budget, and the four bars progress vanilla SSD $\to$ scheduler only
-$\to$ kernels only $\to$ full stack. The ordering full stack $>$ kernels
-$>$ scheduler $>$ vanilla holds at both budgets, and bar interiors show
-cache-hit rate (the scheduler moves hit rate, the kernels move round
-time).}
-\label{fig:factorial}
-\end{figure}
+
 
 \subsection{The matched-budget matrix and hillclimb}
 \label{sec:matrix}
@@ -862,14 +841,7 @@ beats: autoregressive 493.0, synchronous SD 457.8.}
 \label{tab:matrix}
 \end{table}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.7\textwidth]{fig6_matched_budget_pareto.pdf}
-\caption{Left: three systems at four matched budgets ($B{=}8$, greedy,
-single machine). Right: all 12 cells in the (hit rate, throughput) plane,
-where the Pareto frontier is entirely full-stack.}
-\label{fig:pareto}
-\end{figure*}
+
 
 \subsection{Headline grids}
 \label{sec:grids}
@@ -1271,6 +1243,19 @@ crossover has jit winning only at $B{=}1$ ($b^{*} \in (1,2)$).}
 
 \begin{figure*}[t]
 \centering
+\includegraphics[width=0.7\textwidth]{fig10_prob_model.pdf}
+\caption{The scheduler's probability model on a worked example. (1) The
+draft's confidence in each token it proposed is read off its own softmax.
+(2) Chaining the confidences gives the probability that verification
+stops at each position $k$. (3) Multiplying by the bonus-candidate
+probabilities $g$ scores every (position, candidate) cell, and the
+scheduler covers the $b$ best. Here high confidence early in the chain
+makes deep outcomes likely, so the budget concentrates at $k \ge 2$.}
+\label{fig:model}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
 \includegraphics[width=0.7\textwidth]{fig13_alloc_distribution.pdf}
 \caption{Measured allocation at the headline cell ($K{=}4$, $F{=}3$,
 $B{=}8$; 11{,}188 request-rounds). Left: the modeled stopping
@@ -1535,6 +1520,27 @@ round, is the open lever we leave to future work (\S\ref{sec:future}).
 
 \section{The proxy-objective finding, in full}
 \label{app:proxy}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.5\textwidth]{fig7_factorial.pdf}
+\caption{The component isolation as a picture: each group isolates one
+budget, and the four bars progress vanilla SSD $\to$ scheduler only
+$\to$ kernels only $\to$ full stack. The ordering full stack $>$ kernels
+$>$ scheduler $>$ vanilla holds at both budgets, and bar interiors show
+cache-hit rate (the scheduler moves hit rate, the kernels move round
+time).}
+\label{fig:factorial}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.7\textwidth]{fig6_matched_budget_pareto.pdf}
+\caption{Left: three systems at four matched budgets ($B{=}8$, greedy,
+single machine). Right: all 12 cells in the (hit rate, throughput) plane,
+where the Pareto frontier is entirely full-stack.}
+\label{fig:pareto}
+\end{figure*}
 
 The scheduler maximizes hit \emph{probability}, while the objective is
 tokens per second, and the matrix measures the gap between the two. The
