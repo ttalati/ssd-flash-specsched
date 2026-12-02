@@ -14,21 +14,21 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent
 
 # ---- palette (validated reference palette; categorical slots in order) ----
-BLUE = "#2a78d6"      # ours / flash family
-ORANGE = "#eb6834"    # best static baseline
-AQUA = "#1baf7a"      # authors' default (K=6 constant)
-YELLOW = "#eda100"    # sync speculative decoding
-BLUE_LIGHT = "#6da7ec"   # de-emphasized bars/dots (blue-300)
-BLUE_DARK = "#184f95"    # emphasized bar/dot (blue-600)
-GRAY = "#898781"      # reference baselines (AR), muted ink
-INK = "#0b0b0b"
-INK2 = "#52514e"
-GRID = "#e1e0d9"
-AXIS = "#c3c2b7"
+BLUE = "#212121"      # ours / flash family
+ORANGE = "#5f6368"    # best static baseline
+AQUA = "#9e9e9e"      # authors' default (K=6 constant)
+YELLOW = "#c4c4c4"    # sync speculative decoding
+BLUE_LIGHT = "#b3b3b3"   # de-emphasized bars/dots (blue-300)
+BLUE_DARK = "#000000"    # emphasized bar/dot (blue-600)
+GRAY = "#8a8a8a"      # reference baselines (AR), muted ink
+INK = "#212121"
+INK2 = "#5f6368"
+GRID = "#e8eaed"
+AXIS = "#dadce0"
 
 plt.rcParams.update({
     "font.family": "sans-serif",
-    "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"],
+    "font.sans-serif": ["Roboto", "Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
     "font.size": 8.5,
     "text.color": INK,
     "axes.edgecolor": AXIS,
@@ -405,10 +405,10 @@ ax.text(0.12, 3.05, "Draft GPU", fontsize=7.8, fontweight="bold",
 # round t
 _box(ax, 1.7, 4.2, 3.15, 1.1,
      "Verify round $t$\n($K$ tokens/request, one batched pass)",
-     "#dce9f9", ec=BLUE, fs=6.7)
+     "#f1f3f4", ec=BLUE, fs=6.7)
 _box(ax, 1.7, 2.5, 3.15, 1.1,
      "Pre-speculate round $t{+}1$\ncover every $(k,\\ \\mathrm{bonus})$ outcome\n$\\rightarrow$ speculation cache",
-     "#d9f2e8", ec=AQUA, fs=6.6)
+     "#e8eaed", ec=AQUA, fs=6.6)
 # overlap brace
 ax.annotate("", xy=(4.85, 5.75), xytext=(1.7, 5.75),
             arrowprops=dict(arrowstyle="<->", color=INK2, lw=0.9))
@@ -417,22 +417,22 @@ ax.text(3.35, 6.05, "same wall-clock window: drafting is hidden behind verificat
 
 # outcome + cache lookup
 _box(ax, 5.0, 3.35, 2.0, 1.0,
-     "outcome $(k^{*},\\ \\mathrm{bonus}^{*})$\nin cache?", "#f4f3ee", ec=INK2, fs=7.0)
+     "outcome $(k^{*},\\ \\mathrm{bonus}^{*})$\nin cache?", "#f5f5f5", ec=INK2, fs=7.0)
 _arrow(ax, (4.8, 4.75), (5.15, 4.35), color=INK2)
 
 # hit path
 _box(ax, 7.3, 4.2, 2.7, 1.1,
      "HIT: verify round $t{+}1$ starts\nat once --- drafting cost $= 0$",
-     "#dce9f9", ec=BLUE_DARK, fs=6.7, lw=1.2)
+     "#f1f3f4", ec=BLUE_DARK, fs=6.7, lw=1.2)
 _arrow(ax, (7.0, 4.1), (7.3, 4.6), color=BLUE_DARK, lw=1.3)
 _box(ax, 7.3, 2.5, 2.7, 1.1,
-     "Pre-speculate round $t{+}2$\n(the cycle continues)", "#d9f2e8", ec=AQUA, fs=6.7)
+     "Pre-speculate round $t{+}2$\n(the cycle continues)", "#e8eaed", ec=AQUA, fs=6.7)
 
 # miss path
 _box(ax, 4.6, 1.0, 5.45, 1.0,
      "MISS: stall the whole batch while the draft re-speculates (jit),"
      "\nor proceed on filler tokens that are mostly rejected (fast)",
-     "#fdeae2", ec=ORANGE, fs=6.6)
+     "#e0e0e0", ec=ORANGE, fs=6.6)
 _arrow(ax, (6.0, 3.35), (6.0, 2.0), color=ORANGE, lw=1.2)
 ax.text(6.18, 2.6, "miss", fontsize=6.8, color=ORANGE)
 ax.text(6.95, 4.95, "hit", fontsize=6.8, color=BLUE_DARK)
@@ -506,7 +506,7 @@ fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.5), width_ratios=[1.25, 1, 1])
 # panel 1: the chain
 a = axes[0]; a.set_xlim(0, 5.4); a.set_ylim(0, 4.6); a.axis("off")
 for j, cj in enumerate(c10):
-    _box(a, 0.3 + j * 1.25, 2.4, 0.95, 0.95, f"$t_{j+1}$", "#dce9f9", ec=BLUE, fs=8)
+    _box(a, 0.3 + j * 1.25, 2.4, 0.95, 0.95, f"$t_{j+1}$", "#f1f3f4", ec=BLUE, fs=8)
     a.text(0.3 + j * 1.25 + 0.48, 1.95, f"{cj:.2f}", ha="center", fontsize=7.2,
            color=BLUE_DARK, fontweight="bold")
     if j: _arrow(a, (0.3 + j * 1.25 - 0.3, 2.88), (0.3 + j * 1.25, 2.88))
@@ -547,7 +547,7 @@ save(fig, "fig10_prob_model")
 # wasted (masked-out but still paid-for) area drawn explicitly, and the
 # stage boxes recolored to mirror the mask's three regions one-to-one.
 fig, (al, ar) = plt.subplots(1, 2, figsize=(7.2, 3.4), width_ratios=[1.15, 1])
-C_WASTE, C_PREFIX, C_GLUE, C_OWN = "#efede6", BLUE_LIGHT, BLUE_DARK, INK
+C_WASTE, C_PREFIX, C_GLUE, C_OWN = "#eaeaea", BLUE_LIGHT, BLUE_DARK, INK
 # left: the vanilla mask (schematic: 6 branch rows; prefix 7 | glue 6 | scratch 6)
 Lp, Wg, Ws, Rr = 7, 6, 6, 6
 M = np.zeros((Rr, Lp + Wg + Ws))
@@ -583,7 +583,7 @@ _box(ar, 5.2, 4.4, 4.4, 2.1,
      "Stage 3 --- tree decode\n($\\times K$ steps)\nown slots $0..t$", C_OWN, ec=INK, fs=6.9, tc="white")
 _box(ar, 1.4, 1.1, 7.2, 1.9,
      "exact FlashAttention merge of each row's partials\n$O = (2^{L_1}O_1 + 2^{L_2}O_2)\\,/\\,(2^{L_1} + 2^{L_2})$",
-     "#f4f3ee", ec=INK2, fs=6.9)
+     "#f5f5f5", ec=INK2, fs=6.9)
 _arrow(ar, (5.0, 7.1), (5.0, 6.6), color=INK2)
 _arrow(ar, (2.6, 4.4), (4.0, 3.0), color=INK2)
 _arrow(ar, (7.4, 4.4), (6.0, 3.0), color=INK2)
@@ -615,9 +615,9 @@ def _phase(a, x0, x1, label, fc, ec, tc=INK, fs=6.8, lanes=None, hatch=None):
                ha="center", va="top", fontsize=6.4, color=tc)
 
 # jit panel
-_phase(aj, 0.2, 2.2, "verify $t$", "#dce9f9", BLUE)
-_phase(aj, 2.2, 4.0, "STALL\n(all $B$ wait)", "#fdeae2", ORANGE, tc=ORANGE)
-_phase(aj, 4.0, 6.0, "verify $t{+}1$", "#dce9f9", BLUE)
+_phase(aj, 0.2, 2.2, "verify $t$", "#f1f3f4", BLUE)
+_phase(aj, 2.2, 4.0, "STALL\n(all $B$ wait)", "#e0e0e0", ORANGE, tc=ORANGE)
+_phase(aj, 4.0, 6.0, "verify $t{+}1$", "#f1f3f4", BLUE)
 aj.annotate("miss (req 3)", xy=(2.2, 2.5), xytext=(0.9, 3.1),
             fontsize=6.3, color=ORANGE,
             arrowprops=dict(arrowstyle="->", color=ORANGE, lw=0.8))
@@ -626,14 +626,14 @@ aj.set_title("jit backup: real speculation, but the stall\nis paid by every requ
              fontsize=7.4)
 
 # fast panel
-_phase(af, 0.2, 2.2, "verify $t$", "#dce9f9", BLUE)
-_phase(af, 2.2, 4.2, "verify $t{+}1$\n(zero stall)", "#dce9f9", BLUE,
+_phase(af, 0.2, 2.2, "verify $t$", "#f1f3f4", BLUE)
+_phase(af, 2.2, 4.2, "verify $t{+}1$\n(zero stall)", "#f1f3f4", BLUE,
        lanes=[0, 1, 3])
-_phase(af, 2.2, 4.2, None, "#f1f0ea", GRAY, lanes=[2], hatch="///")
+_phase(af, 2.2, 4.2, None, "#f5f5f5", GRAY, lanes=[2], hatch="///")
 af.annotate("req 3 rides on filler:\nnets ${\\sim}1$ token", xy=(3.3, 2.55),
             xytext=(4.9, 3.35), fontsize=6.0, color=INK2, ha="center",
             arrowprops=dict(arrowstyle="->", color=INK2, lw=0.8))
-_phase(af, 4.2, 6.2, "verify $t{+}2$", "#dce9f9", BLUE)
+_phase(af, 4.2, 6.2, "verify $t{+}2$", "#f1f3f4", BLUE)
 af.plot([2.2], [2.5], marker="x", color=ORANGE, ms=6, mew=1.6, zorder=5)
 af.set_title("fast backup: the round proceeds on filler;\nonly the missing request has a weak round",
              fontsize=7.4)
@@ -693,7 +693,7 @@ OVERLAP_ROWS = [
     ("1.7B", 8, 4, 32.9, 22.5, 18.2),
 ]
 fig, ax = plt.subplots(figsize=(3.5, 2.7))
-ax.axvspan(-7, 0, color="#f4f3ee", zorder=0)
+ax.axvspan(-7, 0, color="#f5f5f5", zorder=0)
 ax.text(-3.6, 7.5, "draft hides under\nverify: no gain", ha="center",
         fontsize=6.4, color=INK2, style="italic")
 ax.text(5.4, 2.2, "gain grows with\nthe overshoot", ha="center",
@@ -727,7 +727,7 @@ save(fig, "fig14_draft_size_overlap")
 fig, (at2, ab2) = plt.subplots(2, 1, figsize=(7.2, 2.7))
 for a in (at2, ab2):
     a.set_xlim(0, 20); a.set_ylim(0, 3); a.axis("off")
-_box(at2, 0.2, 0.7, 4.2, 1.7, "prompt prefill\n(once, stock causal kernel)", "#f4f3ee", ec=INK2, fs=7.0)
+_box(at2, 0.2, 0.7, 4.2, 1.7, "prompt prefill\n(once, stock causal kernel)", "#f5f5f5", ec=INK2, fs=7.0)
 _arrow(at2, (4.5, 1.55), (5.1, 1.55))
 for i in range(3):
     _box(at2, 5.2 + i * 3.1, 0.7, 2.8, 1.7, f"round {i+1}", BLUE_LIGHT, ec=BLUE_DARK, fs=7.2)
@@ -742,7 +742,7 @@ _steps15 = [("get\nverdict", 2.0),
             ("cache and\nrespond", 2.4)]
 _x15 = 0.2
 for _j, (_name, _w) in enumerate(_steps15):
-    _box(ab2, _x15, 0.35, _w, 2.0, _name, "#f4f3ee" if _j != 2 else "#dce9f9",
+    _box(ab2, _x15, 0.35, _w, 2.0, _name, "#f5f5f5" if _j != 2 else "#f1f3f4",
          ec=INK2 if _j != 2 else BLUE_DARK, fs=6.3)
     _x15 += _w
     if _j < len(_steps15) - 1:
