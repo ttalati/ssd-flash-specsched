@@ -1362,9 +1362,8 @@ one commit and one host, with fast backup at both batch sizes, so the
 numbers in this subsection are comparable with each other. In absolute
 terms they sit $2$--$3\%$ below Table~\ref{tab:32b} (a different host
 configuration), and they reproduce its ratios: kernels are $+7.3\%$ over
-vanilla here at $K{=}4$, $B{=}8$, against $+7.2\%$ there. Cells at
-$K{=}4$ are means of two runs, except the 0.6B batch-1 pair. Cells at
-other depths are single runs. Hit rates repeat exactly under greedy
+vanilla here at $K{=}4$, $B{=}8$, against $+7.2\%$ there. Hit rates
+repeat exactly under greedy
 decoding, and throughput repeats within $1.5\%$ in all but two cells
 ($3.8\%$ and $2.8\%$).
 
@@ -1491,8 +1490,8 @@ from a higher hit rate, so the hits the scheduler adds are the ones that
 convert least.
 
 \textbf{Which draft?} Taking each draft at its best depth among those
-we ran ($K{=}4$ for 0.6B in every system, so the choice made throughout
-this paper holds for it, and $K{=}3$ for 1.7B), the smaller draft is faster
+we ran ($K{=}4$ for 0.6B in every system and $K{=}3$ for 1.7B), the
+smaller draft is faster
 on the vanilla engine by about $3\%$ (702.8 vs.\ \tps{682.1} at $B{=}8$,
 111.7 vs.\ \tps{107.8} at $B{=}1$), while with kernels the larger draft
 ties or leads by about $2\%$ (771.3 vs.\ \tps{754.2}, full stack 779.3
