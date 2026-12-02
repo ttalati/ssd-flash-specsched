@@ -1172,21 +1172,23 @@ Speculative throughput is tokens committed per verify pass times
 passes per second, and temperature cuts the first factor for every
 system that speculates. Autoregressive commits exactly one token per
 pass either way, which is why it alone does not move.
-Per-dataset wins at $B{=}8$, $T{=}0$ (ours vs.\ the authors' default)
+Per-dataset wins at $B{=}8$, $T{=}0$ (the kernels at the best static
+budget, $K{=}4$ fast, vs.\ the authors' default)
 are $+22.8\%$ (GSM8K), $+19.7\%$ (HumanEval), $+40.6\%$ (Alpaca), and
 $+45.5\%$ (UltraFeedback). The split is systematic. The two structured
 datasets (math, code) are low-entropy for the draft: acceptance is high
-and steady, chains run deep, and even a uniform static grid is hard to
-misallocate, so the headroom is smaller. The two open-ended ones
-(instruction following, chat) are high-entropy: acceptance is lower and
-more variable, and that compounds both of our levers. More rejections
-mean more rounds per generated token, so the price of a round is paid
-more often, which is what the kernels cut. Variable acceptance is
-where a fixed grid is most misallocated, which is what the dynamic
-scheduler fixes, since its signal is exactly the spread in the draft's
-confidence. The implication is that the gains are largest on open-ended,
-high-entropy text, the traffic a general serving system mostly
-sees, and smallest where speculation was already easy.
+and steady, chains run deep, and rounds are few per generated token.
+The two open-ended ones (instruction following, chat) are high-entropy:
+acceptance is lower and more variable, so more rounds are paid per
+generated token, and the price of a round is exactly what the kernels
+cut. We expect the scheduler's edge to concentrate on the same traffic,
+since variable acceptance is where a fixed grid is most misallocated
+and the scheduler's signal is the spread in the draft's confidence,
+but this split was measured with the kernels alone and we did not
+instrument the scheduler per dataset. The implication stands either
+way: the gains are largest on open-ended, high-entropy text, the
+traffic a general serving system mostly sees, and smallest where
+speculation was already easy.
 
 \begin{table}[t]
 \centering\small
