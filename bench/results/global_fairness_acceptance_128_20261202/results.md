@@ -160,7 +160,7 @@ Geometric timed outputs are compared token-for-token with uniform in the same B/
 
 ## B=1/K=4 uniform rerun
 
-The rerun used fan-out `[2, 1, 1, 1, 1]` and measured 128.42 output tokens/s with cache hit rate 0.6217. Its output is identical to the existing geometric result (0 mismatched prompts, 0 mismatched tokens). Compared with the prior uniform result, it differs on 105 prompts and 16019 output tokens. This is recorded as a separate repetition and does not replace the original same-run correctness comparison.
+Uniform and geometric both use fan-out `[2, 1, 1, 1, 1]` in this cell, so matching allocation profiles are expected. The uniform rerun measured 128.42 output tokens/s with cache hit rate 0.6217. Its output is identical to the existing geometric result (0 mismatched prompts, 0 mismatched tokens). Compared with the prior uniform result, it differs on 105 prompts and 16019 output tokens. This is recorded as a separate repetition and does not replace the original same-run correctness comparison.
 
 ## Branch allocation charts
 

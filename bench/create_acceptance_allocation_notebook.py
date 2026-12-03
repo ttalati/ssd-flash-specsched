@@ -132,7 +132,8 @@ cells = [md(
     "chart shows total branch rows distributed across requests in each round. The profile charts show the top "
     "20 pooled values plus Other for readability. "
     "Exact per-round, per-request, per-depth vectors and all profile counts remain in the result JSON files. "
-    "The supplemental geometric B=1 outputs differ from uniform; see results.md for the per-K mismatch counts.\n"
+    "At B=1/K=4, uniform and geometric both use [2,1,1,1,1], so matching allocation profiles are expected. "
+    "See results.md for output-token comparisons and the separately rerun uniform result.\n"
 )]
 
 for batch, k in CELLS:
@@ -175,7 +176,10 @@ for arm in arms:
 display(SVG({svg!r}))
 '''
     arms_label = ", ".join(arms)
-    cells.extend((md(f"## Batch size {batch}, K={k} — {arms_label}\n"), {
+    cell_note = ""
+    if batch == 1 and k == 4 and "uniform" in arms and "geometric" in arms:
+        cell_note = "\nUniform and geometric both use fan-out `[2,1,1,1,1]` here, so identical branch allocation profiles are expected."
+    cells.extend((md(f"## Batch size {batch}, K={k} — {arms_label}{cell_note}\n"), {
         "cell_type": "code", "execution_count": None,
         "metadata": {}, "outputs": [{
             "data": {"image/svg+xml": svg.splitlines(True), "text/plain": ["<SVG branch allocation charts>"]},

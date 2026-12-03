@@ -89,7 +89,8 @@ def main():
         previous = rerun["comparison_to_previous_uniform"]
         geometric = rerun["comparison_to_geometric"]
         rows.extend(("", "## B=1/K=4 uniform rerun", "",
-                     f"The rerun used fan-out `{rerun['fan_out']}` and measured "
+                     f"Uniform and geometric both use fan-out `{rerun['fan_out']}` in this cell, so matching "
+                     "allocation profiles are expected. The uniform rerun measured "
                      f"{rerun['new_throughput']:.2f} output tokens/s with cache hit rate "
                      f"{rerun['new_cache_hit_rate']:.4f}. Its output is "
                      f"{'identical to' if geometric['matches_exactly'] else 'different from'} the existing "
