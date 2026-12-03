@@ -89,6 +89,8 @@ class SpecDecodeStep(InferenceStep):
         return sum(len(seq) for seq in seqs)
 
     def decode(self, seqs: list[Sequence]) -> int:
+        # Count only tokens committed to user-visible completion output.
+        completion_tokens_before = sum(seq.num_completion_tokens for seq in seqs)
         _prof = os.environ.get("SSD_PROFILE", "0") == "1"
         if _prof:
             torch.cuda.synchronize()
@@ -160,4 +162,5 @@ class SpecDecodeStep(InferenceStep):
             toks = sum(len(s) for s in out_verify_result.new_suffixes)
             print(f"[PROFILE target] handshake={(_t1-_t0)*1000:.2f}ms verify={(_t2-_t1)*1000:.2f}ms postprocess={(_t3-_t2)*1000:.2f}ms total={(_t3-_t0)*1000:.2f}ms {hits_str} toks={toks}", flush=True)
 
-        return sum(len(s) for s in out_verify_result.new_suffixes)
+        completion_tokens_after = sum(seq.num_completion_tokens for seq in seqs)
+        return completion_tokens_after - completion_tokens_before

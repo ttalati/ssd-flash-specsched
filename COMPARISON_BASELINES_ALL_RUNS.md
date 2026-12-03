@@ -126,6 +126,33 @@ Its [Jupyter notebook](bench/results/global_fairness_acceptance_128_20261202/bra
 contains one chart cell per batch/K cell. Each run JSON preserves generated
 tokens and allocation distributions.
 
+## Scheduler comparison: decode-only Flash-SSD (B=1–16)
+
+This run modified `ssd/engine/step.py` (`SpecDecodeStep.decode` returning
+committed completion tokens) and `bench/run_comparison_baselines.py` to measure
+decode-only throughput (`decode_total_tokens / decode_total_time`, excluding
+prefill and tokenization), matching the denominator used by the AR/SD engine
+baselines. It ran 128 held-out prompts (32 per dataset), 256 output tokens per
+prompt, greedy decoding (`SSD_ALLOC_PRIOR=rawc`), and `flash_ssd=True` for both
+`Uniform` (`dynamic_mode="none"`) and `SpecSched` (`dynamic_mode="intra_seq"`)
+at SpecSched's measured optimal Flash-SSD budgets (`B=1: K=4/MQ=72`,
+`B=2: K=3/MQ=118`, `B=4: K=3/MQ=64`, `B=8: K=3/MQ=32`, `B=16: K=2/MQ=20`).
+
+| Batch | `K` / `MQ` | Arm | Decode-only (tok/s) | vs Uniform | E2E (tok/s) | Cache hit rate | Stall rate | Mean accepted draft tok/round | Verify median (ms) | Draft overlap median (ms) | Exact vs uniform |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 4 / 72 | Uniform Flash | **141.56** | 1.000× | 132.29 | 92.45% | 7.55% | 2.107 | 18.55 | 18.49 | baseline |
+| 1 | 4 / 72 | SpecSched Flash | 138.38 | 0.978× | 129.53 | 94.99% | 5.01% | 2.105 | 18.56 | 18.37 | yes (0 mismatches) |
+| 2 | 3 / 118 | Uniform Flash | **225.39** | 1.000× | 212.70 | 95.78% | 6.58% | 1.720 | 18.78 | 18.29 | baseline |
+| 2 | 3 / 118 | SpecSched Flash | 219.57 | 0.974× | 207.13 | 96.96% | 4.46% | 1.739 | 18.77 | 18.33 | yes (0 mismatches) |
+| 4 | 3 / 64 | Uniform Flash | **395.81** | 1.000× | 374.88 | 94.03% | 16.54% | 1.696 | 19.42 | 18.62 | baseline |
+| 4 | 3 / 64 | SpecSched Flash | 388.43 | 0.981× | 368.31 | 95.74% | 11.17% | 1.722 | 19.46 | 18.68 | yes (0 mismatches) |
+| 8 | 3 / 32 | Uniform Flash | 671.31 | 1.000× | 639.47 | 90.19% | 43.39% | 1.639 | 20.35 | 18.58 | baseline |
+| 8 | 3 / 32 | SpecSched Flash | **673.40** | 1.003× | 642.99 | 93.33% | 30.78% | 1.686 | 20.31 | 18.70 | no (316 tokens differ) |
+| 16 | 2 / 20 | Uniform Flash | **1,058.45** | 1.000× | 1,017.19 | 90.49% | 66.92% | 1.225 | 21.05 | 17.14 | baseline |
+| 16 | 2 / 20 | SpecSched Flash | 1,053.91 | 0.996× | 1,014.68 | 92.99% | 54.22% | 1.254 | 21.03 | 17.18 | no (316 tokens differ) |
+
+Raw artifacts and summary are in `bench/results/decode_only_b124-20261203/summary.json`.
+
 ## Autoregressive and speculative engine baselines
 
 These are standalone Qwen3-32B, TP=4 measurements with K=5. The custom engine
@@ -222,6 +249,7 @@ earlier 32-prompt/512-token benchmark; see
   when the cache metric counts per-lookup events.
 - Engine baselines use K=5 and decode-only timing. The aligned engine matrix
   matches prompt construction and prompt-token count across engines, though
-  each system has its own warmup path. The scheduler experiment's throughput
-  uses its full-system timed decode window, so do not compare those rates as if
-  they had identical harnesses.
+  each system has its own warmup path. The earlier scheduler tables above use
+  end-to-end `wall_seconds` (including tokenization and prefill), whereas the
+  decode-only Flash-SSD section uses `decode_total_tokens / decode_total_time`
+  (excluding prefill) to match the engine baseline denominator.

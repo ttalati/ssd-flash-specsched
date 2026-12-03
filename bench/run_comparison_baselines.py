@@ -135,6 +135,10 @@ def worker(manifest_path):
             accepted_by_step = []
             cache_hit_fractions = []
             verify_host, decode_steps, wait_draft = [], [], []
+            decode_total_tokens = 0
+            decode_total_time = 0.0
+            prefill_total_tokens = 0
+            prefill_total_time = 0.0
             torch.manual_seed(job["seed"])
             torch.cuda.reset_peak_memory_stats(0)
             started = perf_counter()
@@ -153,6 +157,10 @@ def worker(manifest_path):
                 verify_host.extend(metrics["target_verify_times"])
                 decode_steps.extend(metrics["decode_steps"])
                 wait_draft.extend(metrics["spec_recv_wait_times"])
+                decode_total_tokens += int(metrics.get("decode_total_tokens", 0))
+                decode_total_time += float(metrics.get("decode_total_time", 0.0))
+                prefill_total_tokens += int(metrics.get("prefill_total_tokens", 0))
+                prefill_total_time += float(metrics.get("prefill_total_time", 0.0))
             torch.cuda.synchronize(0)
             elapsed = perf_counter() - started
             draft_metrics = llm.collect_draft_metrics(warmup_requests=warmup_requests, seed=job["seed"])
@@ -168,7 +176,13 @@ def worker(manifest_path):
                 "job": {key: value for key, value in job.items() if key != "prompts"},
                 "prompt_token_hash": fingerprint(tokenizer(prompts, add_special_tokens=False)["input_ids"]),
                 "output_token_hash": fingerprint(all_outputs),
-                "throughput": len(prompts) * job["output_len"] / elapsed,
+                "throughput": decode_total_tokens / decode_total_time if decode_total_time > 0 else 0.0,
+                "decode_throughput": decode_total_tokens / decode_total_time if decode_total_time > 0 else 0.0,
+                "decode_tokens": decode_total_tokens,
+                "decode_seconds": decode_total_time,
+                "prefill_tokens": prefill_total_tokens,
+                "prefill_seconds": prefill_total_time,
+                "e2e_throughput": len(prompts) * job["output_len"] / elapsed,
                 "wall_seconds": elapsed, "tokens": len(prompts) * job["output_len"],
                 "cache_hits": len(all_hits), "eligible_request_lookups": rounds,
                 "cache_hit_rate": len(all_hits) / rounds,
