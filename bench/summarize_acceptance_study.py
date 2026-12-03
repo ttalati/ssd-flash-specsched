@@ -64,17 +64,40 @@ def main():
             f"{'yes' if auction['matches_uniform_exactly'] else 'no'} | "
             f"{auction['mismatched_prompts']} prompts / {auction['mismatched_output_tokens']} tokens |"
         )
-    if all((args.results_dir / f"evaluation-b1-k{k}-r0-geometric.json").exists() for k in (1, 2, 3, 4)):
-        rows.extend(("", "## Geometric output comparison at batch size 1", "",
-                     "Geometric timed outputs are compared token-for-token with the corresponding uniform cell. "
-                     "Mismatches are recorded for follow-up correctness adjudication.", "",
-                     "| K | Exact match | Mismatched prompts | Mismatched output tokens |",
-                     "| ---: | :---: | ---: | ---: |"))
-        for k in (1, 2, 3, 4):
-            result = json.loads((args.results_dir / f"evaluation-b1-k{k}-r0-geometric.json").read_text())
-            exact = result["correctness_vs_uniform"]
-            rows.append(f"| {k} | {'yes' if exact['matches_exactly'] else 'no'} | "
-                        f"{exact['mismatched_prompts']} | {exact['mismatched_output_tokens']} |")
+    geometric_rows = []
+    for batch, k in CELLS:
+        path = args.results_dir / f"evaluation-b{batch}-k{k}-r0-geometric.json"
+        if not path.exists():
+            continue
+        result = json.loads(path.read_text())
+        exact = result.get("correctness_vs_uniform_rerun") or result.get("correctness_vs_uniform")
+        if exact:
+            geometric_rows.append(
+                f"| {batch} | {k} | {'yes' if exact['matches_exactly'] else 'no'} | "
+                f"{exact['mismatched_prompts']} | {exact['mismatched_output_tokens']} |"
+            )
+    if geometric_rows:
+        rows.extend(("", "## Geometric output comparison", "",
+                     "Geometric timed outputs are compared token-for-token with uniform in the same B/K cell. "
+                     "For B=1/K=4, the comparison uses the separately rerun uniform output; other rows use "
+                     "their original uniform cell.", "",
+                     "| Batch | K | Exact match | Mismatched prompts | Mismatched output tokens |",
+                     "| ---: | ---: | :---: | ---: | ---: |", *geometric_rows))
+    rerun_path = args.results_dir / "geometric-notebook-cell-reruns.json"
+    if rerun_path.exists():
+        rerun = json.loads(rerun_path.read_text())["uniform_b1_k4"]
+        previous = rerun["comparison_to_previous_uniform"]
+        geometric = rerun["comparison_to_geometric"]
+        rows.extend(("", "## B=1/K=4 uniform rerun", "",
+                     f"The rerun used fan-out `{rerun['fan_out']}` and measured "
+                     f"{rerun['new_throughput']:.2f} output tokens/s with cache hit rate "
+                     f"{rerun['new_cache_hit_rate']:.4f}. Its output is "
+                     f"{'identical to' if geometric['matches_exactly'] else 'different from'} the existing "
+                     f"geometric result ({geometric['mismatched_prompts']} mismatched prompts, "
+                     f"{geometric['mismatched_output_tokens']} mismatched tokens). Compared with the prior "
+                     f"uniform result, it differs on {previous['mismatched_prompts']} prompts and "
+                     f"{previous['mismatched_output_tokens']} output tokens. This is recorded as a separate "
+                     "repetition and does not replace the original same-run correctness comparison."))
     rows.extend(("", "## Branch allocation charts", "",
                  "The companion notebook has one executable bar-chart cell per B/K cell. Its panels show mean "
                  "branches assigned at each drafter depth k, the most common per-request allocation vectors "

@@ -219,6 +219,21 @@
         "evaluation-b1-k4-r0-geometric.json"
       ],
       "correctness": "mismatches_vs_uniform_pending_adjudication"
+    },
+    "geometric_notebook_cells": {
+      "status": "measured_outputs_saved",
+      "cells": [
+        "B2-K3",
+        "B4-K3",
+        "B8-K3",
+        "B16-K2"
+      ],
+      "metadata": "geometric-notebook-cell-reruns.json"
+    },
+    "uniform_b1_k4_rerun": {
+      "status": "measured_outputs_saved",
+      "same_output_as_previous": false,
+      "metadata": "geometric-notebook-cell-reruns.json"
     }
   }
 }

@@ -144791,5 +144791,10 @@
     "matches_exactly": false,
     "mismatched_prompts": 105,
     "mismatched_output_tokens": 16019
+  },
+  "correctness_vs_uniform_rerun": {
+    "matches_exactly": true,
+    "mismatched_prompts": 0,
+    "mismatched_output_tokens": 0
   }
 }
