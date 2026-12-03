@@ -170,6 +170,32 @@ tokens, one repetition, and K=5 for speculative decoding. See the [matrix
 report](EXPERIMENT_ENGINE_FULL_MATRIX.md) and the custom run's raw per-cell
 artifacts in `bench/results/tp4-custom-matrix-qwen32b-128x256-20261202/`.
 
+### Custom engine without the BF16 GEMV extension (`SSD_FAST_GEMV=0`)
+
+The custom engine's `SSD_FAST_GEMV` extension speeds up only paths that SSD
+never runs. Its warp-level GEMV fires only for matmuls with 1 or 2 rows (AR
+decode and the sync-SD draft rollout at B=1 and B=2). SSD verify has B×(K+1)
+rows and the SSD draft builds multi-row trees. Its `advance_decode_state`
+kernel is called only from the sync-SD draft rollout. The GEMV also changes
+bf16 rounding, so it is not exact against `F.linear`. The matrix below reruns
+the aligned custom AR and SD cells with the extension disabled, so these
+baselines get only optimizations that SSD can also use. The command,
+workload, prompts, K=5 and GPUs 3–6 are unchanged from the aligned run above.
+
+| Batch | Custom AR | AR, no GEMV | Change | Custom SD | SD, no GEMV | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 62.80 | 56.62 | −9.8% | 101.87 | 99.96 | −1.9% |
+| 2 | 119.83 | 112.41 | −6.2% | 188.06 | 181.69 | −3.4% |
+| 4 | 222.55 | 222.31 | −0.1% | 348.07 | 347.17 | −0.3% |
+| 8 | 434.38 | 433.49 | −0.2% | 669.19 | 668.10 | −0.2% |
+| 16 | 830.94 | 831.83 | +0.1% | 1,070.36 | 1,068.00 | −0.2% |
+
+Rates are decode-only, output-normalized tok/s, 128 prompts × 256 tokens, one
+repetition. The extension never runs at B≥4, so those cells show run-to-run
+variation of about ±0.3%. At B=1 and B=2, use the no-GEMV columns as the AR and
+SD baselines for SSD comparisons. Raw per-cell JSON and logs are in
+`bench/results/tp4-custom-matrix-qwen32b-128x256-nogemv-20261203/`.
+
 ### Custom engine: earlier optimized 32-prompt × 512-token run
 
 | Batch | Custom AR | Custom speculative |

@@ -1,0 +1,20 @@
+{
+  "engine": "ssd",
+  "mode": "sync-sd",
+  "num_requests": 128,
+  "total_prompt_tokens": 7669,
+  "prompt_token_id_sha256": "d1d6d4706550a089a0dda9bd28a1fc7343b08b5dbe226bf6c5fab63da442c0b3",
+  "batch_size": 16,
+  "output_len": 256,
+  "total_completion_tokens": 32768,
+  "output_decode_tokens": 32768,
+  "total_decode_tokens": 32768,
+  "total_decode_time_s": 30.681515401229262,
+  "decode_throughput_numerator_tokens": 32768,
+  "decode_throughput_denominator_s": 30.681515401229262,
+  "total_e2e_time_s": 37.27334189414978,
+  "decode_only_throughput_tps": 1068.00461357548,
+  "output_decode_only_throughput_tps": 1068.00461357548,
+  "e2e_completion_throughput_tps": 879.1269667489377,
+  "avg_tokens_per_step": 3.3509146341463416
+}

@@ -1,0 +1,12 @@
+
+>>> [qwen_b1_ssd_ar_rep1] /tmp/specsched-env/bin/python -O /home/team11/ssd-flash-specsched/bench/bench.py --qwen --size 32 --gpus 4 --b 1 --numseqs 32 --output_len 256 --max_model_len 4096 --temp 0.0 --all --results_json bench/results/tp4-custom-matrix-qwen32b-128x256-nogemv-20261203/qwen_b1_ssd_ar_rep1.json --roundtrip_prompts
+Traceback (most recent call last):
+  File "/home/team11/ssd-flash-specsched/bench/run_tp4_comparison.py", line 302, in <module>
+    main()
+  File "/home/team11/ssd-flash-specsched/bench/run_tp4_comparison.py", line 263, in main
+    res = run_one(
+          ^^^^^^^^
+  File "/home/team11/ssd-flash-specsched/bench/run_tp4_comparison.py", line 206, in run_one
+    with open(json_path) as f:
+         ^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'bench/results/tp4-custom-matrix-qwen32b-128x256-nogemv-20261203/qwen_b1_ssd_ar_rep1.json'

@@ -1,0 +1,20 @@
+{
+  "engine": "ssd",
+  "mode": "ar",
+  "num_requests": 128,
+  "total_prompt_tokens": 7669,
+  "prompt_token_id_sha256": "d1d6d4706550a089a0dda9bd28a1fc7343b08b5dbe226bf6c5fab63da442c0b3",
+  "batch_size": 16,
+  "output_len": 256,
+  "total_completion_tokens": 32768,
+  "output_decode_tokens": 32640,
+  "total_decode_tokens": 32640,
+  "total_decode_time_s": 39.238928626757115,
+  "decode_throughput_numerator_tokens": 32640,
+  "decode_throughput_denominator_s": 39.238928626757115,
+  "total_e2e_time_s": 41.29568791389465,
+  "decode_only_throughput_tps": 831.8269927926297,
+  "output_decode_only_throughput_tps": 831.8269927926297,
+  "e2e_completion_throughput_tps": 793.4968916930098,
+  "avg_tokens_per_step": null
+}
