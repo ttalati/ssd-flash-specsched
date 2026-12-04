@@ -35,3 +35,24 @@ Run completed on 2026-12-04 (`bench/run_recalc_budgets_128.py`) on 5× NVIDIA A1
 | 16 | 2 / 31 | mean | `specsched_flash` | **1,257.75** | **1.027×** | 1,201.56 | 94.88% | 43.01% | 1.280 | 20.97 | 20.88 | 302 |
 
 Raw artifacts and summary JSON: `bench/results/recalc_budgets_128-20261204/summary.json`.
+
+## Non-Interleaved Per-Dataset Mean-Budget Results (`32` prompts × 4 datasets)
+
+Run with `bench/run_recalc_budgets_128.py` (default `--per-dataset --kind mean`) evaluating each dataset independently (`humaneval`, `alpaca`, `gsm8k`, `ultrafeedback`, `32` prompts each, `256` output tokens).
+
+### 4-Dataset Pooled & Mean-of-Datasets Averages
+
+| Batch | `K` / `MQ` | Arm | Pooled decode-only (tok/s) | vs Uniform (pooled) | Mean-of-datasets (tok/s) | Mean cache hit | Mean accepted draft tok/round |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4 / 45 | `uniform_flash` | 143.90 | 1.000× | 147.22 | 89.81% | 2.163 |
+| 1 | 4 / 45 | `specsched_flash` | **146.87** | **1.021×** | **149.81** | 93.48% | 2.166 |
+| 2 | 4 / 28 | `uniform_flash` | 251.88 | 1.000× | 259.47 | 87.46% | 1.947 |
+| 2 | 4 / 28 | `specsched_flash` | **259.96** | **1.032×** | **266.80** | 91.81% | 2.023 |
+| 4 | 4 / 19 | `uniform_flash` | 440.44 | 1.000× | 455.01 | 83.28% | 1.857 |
+| 4 | 4 / 19 | `specsched_flash` | **460.70** | **1.046×** | **474.75** | 89.11% | 1.958 |
+| 8 | 4 / 13 | `uniform_flash` | 769.66 | 1.000× | 797.34 | 79.22% | 1.791 |
+| 8 | 4 / 13 | `specsched_flash` | **810.18** | **1.053×** | **839.10** | 86.16% | 1.919 |
+| 16 | 2 / 31 | `uniform_flash` | 1,308.76 | 1.000× | 1,326.64 | 93.08% | 1.282 |
+| 16 | 2 / 31 | `specsched_flash` | **1,340.69** | **1.024×** | **1,357.21** | 95.09% | 1.307 |
+
+Raw artifacts and summary JSON: `bench/results/recalc_mean_per_dataset_128-20261204/summary.json`, and budget-tier comparison notebook: `bench/specsched_budget_tiers.ipynb`.
