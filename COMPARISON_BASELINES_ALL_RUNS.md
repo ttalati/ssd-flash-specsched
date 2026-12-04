@@ -168,12 +168,9 @@ below as historical context.
 | 2 | 121.27 | 178.38 | 117.09 | 30.55 |
 | 4 | 237.78 | 325.96 | 232.59 | 51.30 |
 | 8 | 463.52 | 593.18 | 456.83 | 95.75 |
-| 16 | 880.95 | not completed | not run | not run |
+| 16 | 880.95 | 1,024.23 | not run | not run |
 
-All values are decode-only tok/s. The run stopped at the requested checkpoint:
-the B=16 SGLang speculative cell was interrupted, and B=16 vLLM cells had not
-started. See [`the full matrix report`](EXPERIMENT_ENGINE_FULL_MATRIX.md) and
-its raw files in `bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/`.
+All values are decode-only tok/s. The `B=1..8` SGLang/vLLM cells and `B=16` SGLang AR cell are from `bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/`, while `B=16` SGLang speculative (`1,024.23 tok/s`, `--mem_frac 0.65`) was completed separately in `bench/results/tp4-sglang-sd-b16-20261204/qwen_b16_sglang_sd_rep1.json` (`B=16` vLLM cells were not run). See [`the full matrix report`](EXPERIMENT_ENGINE_FULL_MATRIX.md).
 
 ### Custom engine: aligned 128-prompt × 256-token run
 

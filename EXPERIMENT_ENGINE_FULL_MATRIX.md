@@ -42,7 +42,9 @@ Decode-only throughput (tok/s; 128 prompts × 256 output tokens):
 | 2 | 121.27 | 178.38 | 117.09 | 30.55 |
 | 4 | 237.78 | 325.96 | 232.59 | 51.30 |
 | 8 | 463.52 | 593.18 | 456.83 | 95.75 |
-| 16 | 880.95 | Stopped before result | Not run | Not run |
+| 16 | 880.95 | 1,024.23 | Not run | Not run |
+
+*(Note: `B=16` SGLang speculative was subsequently completed on 2026-12-04 using `--mem_frac 0.65` on GPUs `0–3`: `1,024.23 tok/s` decode-only, `998.70 tok/s` E2E, saved in `bench/results/tp4-sglang-sd-b16-20261204/qwen_b16_sglang_sd_rep1.json`.)*
 
 Each completed JSON records 128 requests and 32,640 decode tokens. The raw
 per-cell JSON and logs, an interim `summary_qwen.json`, and the final monitor
