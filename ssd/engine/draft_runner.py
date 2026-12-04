@@ -31,6 +31,7 @@ from ssd.engine.flash_ssd_attn import FlashSSDPayload, FlashSSDScratchpad
 from ssd.layers.attention import Attention
 
 PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
+_FORCE_UNIFORM_COUNTS = os.environ.get("SSD_ALLOC_FORCE_UNIFORM", "0") == "1"
 
 ttl = 0
 ttl_hit = 0
@@ -235,6 +236,16 @@ class DraftRunner(ModelRunner):
             torch.set_default_device("cuda")
             try:
                 self._init_flashinfer_wrappers()
+                # _init_flashinfer_wrappers binds a NEW dict of new wrappers,
+                # but each Attention module still holds the dict it was given
+                # in allocate_kv_cache(). Without re-pointing them, the graphs
+                # captured below run the OLD wrappers, whose plan buffers are
+                # never re-planned again: tree decode attends over stale
+                # pages/masks and every draft token is rejected (lossless, but
+                # ~0 accepted tokens/round for every arm after a hot swap).
+                for module in self.model.modules():
+                    if hasattr(module, "k_cache") and hasattr(module, "v_cache"):
+                        module.prefill_wrappers = self.prefill_wrappers
                 self._set_graph_family("decode", capture_cudagraph(self))
                 if not self.config.use_eagle:
                     self._set_graph_family("verify", capture_verify_cudagraph(self))
@@ -400,7 +411,7 @@ class DraftRunner(ModelRunner):
 
     def hit_cache_and_respond(self, request_keys, B, K, num_tokens, temperatures, draft_block_tables, target_recovery_activations=None, fixup_mask=None):
         """Hits the cache (tensor-backed) and returns tensors to respond to the spec request."""
-        global ttl, ttl_hit
+        global ttl
         # Draft model now returns full target vocab size logits (after d2t expansion)
         V = self.hf_config.vocab_size
 
@@ -445,7 +456,9 @@ class DraftRunner(ModelRunner):
             eq = (request_keys.unsqueeze(1) == self.tree_cache_keys.unsqueeze(0))  # [B,T,3]
             match = torch.all(eq, dim=2)  # [B,T]
             cache_hits = match.any(dim=1)  # [B]
-            ttl_hit += int(cache_hits.sum().item())
+            # (No global hit counter here: `int(cache_hits.sum().item())` was
+            # an unread statistic that forced a device sync on the critical
+            # request->response path every round.)
             if getattr(self, '_tree2_on', False):
                 # Mode B v2 conversion telemetry: fork-win keys seen vs hit
                 _fk = request_keys[:, 1] >= 1000
@@ -492,18 +505,27 @@ class DraftRunner(ModelRunner):
                     print(f"    [{i}]: key=({seq_id}, {k_idx}, {rec_token}) -> value=('{rec_text}') {hit_marker}", flush=True)
             
             # Fill hits
-            if (cache_hits.any() and not self.config.jit_speculate) or (cache_hits.all() and self.config.jit_speculate):
-                # print(f'[hit_cache_and_respond] got all cache hits, using cached logits and tokens', flush=True)
-                # [B], arbitrary if no match but masked out
+            if not self.config.jit_speculate:
+                # Sync-free: gather every row's best match and keep it only on
+                # hit rows (torch.where), instead of `cache_hits.any()` plus
+                # boolean-index assignment, which cost two device syncs on the
+                # critical path. Same values: miss rows keep the placeholder.
                 idx = match.float().argmax(dim=1).to(torch.int64)
                 hit_row_idx = idx  # D2 (#8): the winning tree row = scratch strip
-                sel = cache_hits
-                # tokens [T,K]
-                out_tokens[sel] = self.tree_cache_tokens[idx[sel]]
-                # logits [T,K+1,V]
-                out_logits[sel] = self.tree_cache_logits[idx[sel]]
+                sel = cache_hits.view(B, 1)
+                out_tokens = torch.where(sel, self.tree_cache_tokens[idx], out_tokens)
+                out_logits = torch.where(sel.unsqueeze(-1), self.tree_cache_logits[idx], out_logits)
                 if self.config.use_eagle:
-                    out_activations[sel] = self.tree_cache_activations[idx[sel]]
+                    out_activations = torch.where(
+                        sel.unsqueeze(-1), self.tree_cache_activations[idx], out_activations)
+            elif cache_hits.all():
+                # jit mode, all hits: serve every row from the cache.
+                idx = match.float().argmax(dim=1).to(torch.int64)
+                hit_row_idx = idx  # D2 (#8): the winning tree row = scratch strip
+                out_tokens = self.tree_cache_tokens[idx].clone()
+                out_logits = self.tree_cache_logits[idx].clone()
+                if self.config.use_eagle:
+                    out_activations = self.tree_cache_activations[idx].clone()
             elif self.config.jit_speculate: 
                 # print(f'[hit_cache_and_respond] found a cache miss, running jit speculate', flush=True)
                 if self.config.verbose:
@@ -746,21 +768,6 @@ class DraftRunner(ModelRunner):
         assert off == fused_total
         temperatures = temps_as_int64.to(torch.int32).view(torch.float32)
 
-        # SpecSched++: cache_keys[:, 1] is this round's verified outcome index
-        # k_accepted (number of accepted draft tokens; negative on first round).
-        if getattr(self, 'spec_sched', None) is not None:
-            # No .any()/boolean-index here: both force a D2H sync on the
-            # just-received feedback; update_acceptance masks invalid rows
-            # (k_acc < 0) internally instead.
-            self.spec_sched.update_acceptance(cache_keys[:, 0], cache_keys[:, 1])
-            if getattr(self.spec_sched, "_log_rankcdf", None) and (
-                self._bench_measuring or "SSD_BENCH_WARMUP_REQUESTS" not in os.environ
-            ):
-                # Rank-CDF fit pass (#26): keys are (seq, k*, t*) triples.
-                self.spec_sched.log_rank_outcome(
-                    cache_keys[:, 0], cache_keys[:, 1], cache_keys[:, 2]
-                )
-
         target_recovery_activations = torch.zeros(
             B, 3 * self.config.d_model_target, dtype=self.hf_config.torch_dtype, device=self.device
         ) if self.config.use_eagle else None
@@ -851,6 +858,27 @@ class DraftRunner(ModelRunner):
 
         overlap = (self._sec_begin('overlap')
                    if measure_overlap and B == self.config.max_num_seqs else None)
+        # SpecSched++: cache_keys[:, 1] is this round's verified outcome index
+        # k_accepted (number of accepted draft tokens; negative on first round).
+        # Runs AFTER the response send: the EMAs only feed allocate() for the
+        # tree built below, and the cache lookup does not read them. Before
+        # the send, these ~20 eager ops (~0.8 ms) sat on the target's
+        # critical path every round (the target blocks on this response).
+        if getattr(self, 'spec_sched', None) is not None:
+            # No .any()/boolean-index here: both force a D2H sync on the
+            # just-received feedback; update_acceptance masks invalid rows
+            # (k_acc < 0) internally instead.
+            _tk_upd = self._sec_begin('alloc_update')
+            self.spec_sched.update_acceptance(cache_keys[:, 0], cache_keys[:, 1])
+            self._sec_end(_tk_upd)
+            if getattr(self.spec_sched, "_log_rankcdf", None) and (
+                self._bench_measuring or "SSD_BENCH_WARMUP_REQUESTS" not in os.environ
+            ):
+                # Rank-CDF fit pass (#26): keys are (seq, k*, t*) triples.
+                self.spec_sched.log_rank_outcome(
+                    cache_keys[:, 0], cache_keys[:, 1], cache_keys[:, 2]
+                )
+
         partial_tree_decode_args = {
             "num_tokens": num_tokens,
             "seq_ids": seq_ids,
@@ -1258,6 +1286,17 @@ class DraftRunner(ModelRunner):
             counts_b, _bypass, _fork_idx = self.spec_sched.allocate(
                 glue_decode_logits, gd_for_fork, None,
                 partial_tree_decode_args["seq_ids"])
+            if _FORCE_UNIFORM_COUNTS and self.spec_sched.mode == "intra_seq":
+                # Overhead ablation: keep all allocator work but build the
+                # same tree as static SSD, so acceptance/cache behaviour match
+                # the uniform arm and only the extra computation differs.
+                _key = tuple(self.config.fan_out_list)
+                if getattr(self, '_forced_uniform_key', None) != _key:
+                    self._forced_uniform_key = _key
+                    self._forced_uniform_counts = torch.tensor(
+                        _key, device=self.device, dtype=torch.int64
+                    ).unsqueeze(0).expand(self.config.max_num_seqs, -1).contiguous()
+                counts_b = self._forced_uniform_counts[:B]
             if (self.spec_sched.mode in ("intra_seq", "batch_global")
                     and os.environ.get("SSD_RECORD_BRANCH_VECTORS") == "1"):
                 if getattr(self, "_bench_measuring", False):
@@ -1378,6 +1417,7 @@ class DraftRunner(ModelRunner):
             prenorms_flat = glue_prenorm_kp1.reshape(B * (K + 1), -1)  # [B*(K+1), d]
             tree_hidden_states = torch.repeat_interleave(prenorms_flat, reps_flat, dim=0)
 
+        _tk_fork = self._sec_begin('fork')
         forked_rec_tokens = get_forked_recovery_tokens_from_logits(
             self.config,
             glue_decode_logits,
@@ -1389,6 +1429,7 @@ class DraftRunner(ModelRunner):
             ragged=(getattr(self, 'spec_sched', None) is not None
                     and self.spec_sched.mode == "batch_global"),
         ).view(-1)
+        self._sec_end(_tk_fork)
         if self._beam_rank_flat is not None:
             # Beam members share candidate 0's root token (and thus its cache
             # key); their diversity comes from ranked step-0 tokens instead.
@@ -1859,6 +1900,26 @@ class DraftRunner(ModelRunner):
         s[1] += 1
         self._sec_ev.setdefault(name, []).append((e0, e1))
 
+    def _sec_summary(self):
+        """Per-section per-round stats (ms) for the measured window."""
+        if not getattr(self, '_sec', None):
+            return {}
+        torch.cuda.synchronize(self.device)
+        out = {}
+        for name, (cpu_s, n) in self._sec.items():
+            evs = self._sec_ev.get(name, [])
+            gpu = sorted(a.elapsed_time(b) for a, b in evs)
+            row = {"n": n, "cpu_ms_mean": cpu_s * 1000 / max(n, 1)}
+            if gpu:
+                row.update({
+                    "gpu_ms_mean": sum(gpu) / len(gpu),
+                    "gpu_ms_median": gpu[len(gpu) // 2],
+                    "gpu_ms_p90": gpu[min(len(gpu) - 1, int(0.9 * len(gpu)))],
+                    "gpu_ms_total": sum(gpu),
+                })
+            out[name] = row
+        return out
+
     def _sec_report(self):
         if not getattr(self, '_sec', None):
             return
@@ -1958,6 +2019,7 @@ class DraftRunner(ModelRunner):
             pf = self._prefill_times
             print(f"[metrics] Draft prefill: n={len(pf)} total={sum(pf)*1000:.1f}ms avg={sum(pf)*1000/len(pf):.1f}ms", flush=True)
         return {
+            "draft_sections_ms": self._sec_summary(),
             "draft_branch_rows": self.config.MQ_LEN,
             "draft_rounds": observed_rounds,
             "draft_peak_allocated_bytes": int(peak_bytes),

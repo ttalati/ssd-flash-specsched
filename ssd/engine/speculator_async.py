@@ -1,5 +1,6 @@
 import os
 
+import numpy as np
 import torch
 import torch.distributed as dist
 from transformers import AutoTokenizer
@@ -79,6 +80,17 @@ class SpeculatorAsync(SpeculatorBase):
         self._block_tables_buf = torch.full((B, self.max_blocks), -1, dtype=torch.int32, device=d)
         self._extend_counts = torch.zeros(B, dtype=torch.int64, device=d)
         if self.tree_w is None:
+            # Host-packed request (default path): the fused int64 payload
+            # [cache_keys (3B) | num_tokens (B) | block_tables (B*max_blocks)
+            # | temps-as-int64 (B)] is filled with numpy in a pinned buffer
+            # and shipped with ONE H2D copy per round. The per-seq loop of
+            # scalar CUDA writes + a synchronous pageable torch.tensor(bt,
+            # device=cuda) per sequence cost ~0.1-0.15 ms/seq on the
+            # critical path before the request could even be sent.
+            n_req = 3 * B + B + B * self.max_blocks + B
+            self._req_host = torch.empty(n_req, dtype=torch.int64, pin_memory=True)
+            self._req_np = self._req_host.numpy()
+            self._req_dev = torch.empty(n_req, dtype=torch.int64, device=d)
             self._meta = torch.tensor([B, self.K, self.async_fan_out], dtype=torch.int64, device=d)
             self._fused_response = torch.empty(B + B * self.K, dtype=torch.int64, device=d)
             self._logits_q = torch.empty(B, self.K, self.vocab_size, dtype=self.draft_dtype, device=d)
@@ -234,6 +246,9 @@ class SpeculatorAsync(SpeculatorBase):
         if self._token_only_response:
             self._cmd.fill_(TOKEN_ONLY_SPEC_REQUEST if token_only else 0)
 
+        if self.tree_w is None:
+            return self._speculation_request_packed(seqs, eagle, token_only)
+
         # Fill send buffers in-place (avoids torch.tensor from Python lists)
         fixup_any = 0
         for i, seq in enumerate(seqs):
@@ -295,6 +310,45 @@ class SpeculatorAsync(SpeculatorBase):
             self.metrics.setdefault('spec_send_times', []).append(
                 _time.perf_counter() - _s0)
 
+        return self._finish_speculation_request(seqs, eagle, token_only)
+
+    def _speculation_request_packed(self, seqs: list[Sequence], eagle: bool, token_only: bool):
+        """Default (non-Mode-B) request: pack on host, one H2D, one payload send."""
+        B = len(seqs)
+        mb = self.max_blocks
+        buf = self._req_np
+        keys = buf[:3 * B].reshape(B, 3)
+        nt = buf[3 * B:4 * B]
+        bt = buf[4 * B:4 * B + B * mb].reshape(B, mb)
+        tp = buf[4 * B + B * mb:]
+        bt.fill(-1)
+        temps = np.empty(B, dtype=np.float32)
+        for i, seq in enumerate(seqs):
+            keys[i, 0] = seq.seq_id
+            keys[i, 1] = seq.last_spec_step_accepted_len - 1
+            keys[i, 2] = seq.recovery_token_id
+            nt[i] = seq.num_tokens
+            temps[i] = seq.draft_temperature if seq.draft_temperature is not None else seq.temperature
+            row = seq.draft_block_table
+            if row:
+                bt[i, :len(row)] = row
+        # Same encoding as the device path: float32 bits -> int32 -> int64
+        # (sign-extended); the draft truncates back to int32 and reinterprets.
+        tp[:] = temps.view(np.int32).astype(np.int64)
+        self._req_dev.copy_(self._req_host, non_blocking=True)
+
+        import time as _time
+        _s0 = _time.perf_counter()
+        dist.send(self._cmd, dst=self.draft_runner_rank, group=self.async_pg)
+        dist.send(self._meta, dst=self.draft_runner_rank, group=self.async_pg)
+        dist.send(self._req_dev, dst=self.draft_runner_rank, group=self.async_pg)
+        if self.metrics is not None:
+            self.metrics.setdefault('spec_send_times', []).append(
+                _time.perf_counter() - _s0)
+        return self._finish_speculation_request(seqs, eagle, token_only)
+
+    def _finish_speculation_request(self, seqs: list[Sequence], eagle: bool, token_only: bool):
+        B = len(seqs)
         if eagle:
             recovery_activations = torch.stack(
                 [seq.last_target_hidden_state for seq in seqs], dim=0,
