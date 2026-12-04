@@ -23,12 +23,19 @@ from run_per_dataset_512 import (
 )
 
 # (batch, flash_ssd, K, MQ) from profile-summary-uniform-noflash.json
-CELLS = [
+CELLS_MAX_FIT = [
     (1, False, 3, 32),
     (2, False, 3, 16),
     (4, False, 3, 9),
     (8, False, 3, 8),
     (16, False, 2, 14),
+]
+CELLS_FANOUT1 = [
+    (1, False, 3, 4),
+    (2, False, 3, 4),
+    (4, False, 3, 4),
+    (8, False, 3, 4),
+    (16, False, 3, 4),
 ]
 ARM_NAME = "uniform_noflash"
 
@@ -47,10 +54,10 @@ def _extract_arm(res: dict) -> dict:
     }
 
 
-def summarize(out_dir: Path) -> tuple[list[dict], list[dict]]:
+def summarize(out_dir: Path, cells: list) -> tuple[list[dict], list[dict]]:
     rows = []
     agg = defaultdict(lambda: {"tok": 0, "sec": 0.0, "tps_list": [], "hit_list": [], "acc_list": []})
-    for batch, is_flash, k, mq in CELLS:
+    for batch, is_flash, k, mq in cells:
         cell_dir = out_dir / f"b{batch}-flash{int(is_flash)}-k{k}-mq{mq}"
         for ds in DATASETS:
             p = cell_dir / f"{ds}-{ARM_NAME}.json"
@@ -116,15 +123,19 @@ def print_table(rows: list[dict], averages: list[dict]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--out",
-        type=Path,
-        default=ROOT / "bench/results/uniform_noflash_128-20261204",
-    )
+    parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--fanout1", action="store_true", help="Run K=3, MQ=4 (fanout=1) across all batch sizes.")
     parser.add_argument("--prompts-per-dataset", type=int, default=32)
     parser.add_argument("--gpus", default="0,1,2,3,4")
     parser.add_argument("--timeout", type=int, default=3600)
     args = parser.parse_args()
+
+    cells = CELLS_FANOUT1 if args.fanout1 else CELLS_MAX_FIT
+    if args.out is None:
+        args.out = ROOT / (
+            "bench/results/uniform_noflash_fanout1_128-20261204"
+            if args.fanout1 else "bench/results/uniform_noflash_128-20261204"
+        )
 
     manifest = json.loads((BASE / "manifest.json").read_text())
     os.environ.update(manifest["environment"])
@@ -134,7 +145,7 @@ def main() -> None:
     ds_prompts = load_dataset_prompts(Path(os.environ["SSD_DATASET_DIR"]))
     args.out.mkdir(parents=True, exist_ok=True)
 
-    for batch, is_flash, k, mq in CELLS:
+    for batch, is_flash, k, mq in cells:
         cell_dir = args.out / f"b{batch}-flash{int(is_flash)}-k{k}-mq{mq}"
         cell_dir.mkdir(parents=True, exist_ok=True)
         fan_out = even_fanout(mq, k + 1)
@@ -159,7 +170,7 @@ def main() -> None:
         if jobs:
             tag = f"b{batch}-flash{int(is_flash)}-k{k}-mq{mq}"
             launch(cell_dir, tag, batch, is_flash, jobs, snapshots, warmup, args.timeout)
-        rows, averages = summarize(args.out)
+        rows, averages = summarize(args.out, cells)
         print_table(rows, averages)
 
 
