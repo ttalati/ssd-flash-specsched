@@ -7,6 +7,7 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
 \usepackage{flafter}
+\usepackage{indentfirst}
 \usepackage{titlesec}
 \titlespacing*{\section}{0pt}{1.1em}{0.5em}
 \titlespacing*{\subsection}{0pt}{0.9em}{0.4em}
@@ -557,7 +558,7 @@ We observe that Dynamic Schedule + FlashSSD outperforms autoregressive by 2x, sp
 
 These results indicate that Flash-SSD provide a universal speedup, regardless of branch budget allocation. This is reasonable - Flash-SSD decreases the cost of each drafter pass, allowing for a larger budget, which drives improvements across all allocation strategies.
 
-On the other hand, the dynamic scheduler provides consistent improvements in cache hit rate, with consistent but marginal throughput gains. Two effects eat the difference. The allocation itself costs overhead on every round, and hit rate is a \emph{proxy objective}: the scheduler maximizes the probability of a hit rather than the tokens a hit delivers, and the marginal hits it adds tend to be the ones worth the fewest tokens (\S\ref{sec:proxyeval}, Appendix~\ref{app:proxy}).
+On the other hand, the dynamic scheduler provides consistent improvements in cache hit rate, with consistent but marginal throughput gains. Two effects cause the difference. The allocation itself costs overhead on every round, and hit rate we found is a \emph{proxy objective}: the scheduler maximizes the probability of a hit rather than the tokens a hit delivers, and the marginal hits it adds tend to be the ones worth fewer tokens (\S\ref{sec:proxyeval}, Appendix~\ref{app:proxy}).
 
 \subsection{Performance as draft budget scales}
 Figure~\ref{fig:budget-tiers} indicates that as the draft budget gets smaller, our dynamic scheduler provides better performance. Considering the extreme cases, this behavior is reasonable. If you only had $K+1$ branches, in comparison with picking $F=1$ and distributing uniformly, it is crucial to pick the most likely branches, regardless of where they fall in terms of starting index. On the other hand, with a massive branch budget, picking your allocation intelligently is less important as you should be able to cover the highest-probability outcomes regardless.
@@ -639,30 +640,26 @@ $+25$--$31\%$ at matched budget, growing with depth, and is the larger
 lever at batch. Making allocation online (the dynamic scheduler) is worth
 a consistent hit-rate edge, up to $+6$ points, that is invariant to
 batch, budget, and engine, converts to throughput in proportion to how
-scarce or misallocated the budget is, and costs one line of arithmetic
-per token with zero knobs. The two compose additively to
+scarce or misallocated the budget is without having any static tuning. The two compose additively to
 $2.3$--$1.6\times$ autoregressive throughput across batch sizes at the
 original paper's own 32B configuration, $1.4\times$ synchronous
 speculative decoding, and $+6$--$17\%$ over the best-tuned static
-budget. A draft-size ablation shows the kernel result is a property of the
-overlap, not of one draft: with a 1.7B draft the kernel gain at 32B goes from nothing to $+6$--$12\%$ at batch~1 and from $+7\%$ to $+13$--$18\%$ at batch~8, and across every configuration we ran it
-tracks how far the baseline's draft round overshoots the verify pass.
-The most consequential single finding is negative: every attempt to be
+budget. Another consequential finding is that every attempt to be
 more sophisticated about the acceptance model, through calibration,
 moving averages, and offline fitting, lost to the rawest possible
 signal, because
 the sophistication imported a biased target while the raw signal was
-already entropy-conditioned. The second most consequential is the proxy
-gap: hit rate can be bought past the point where it converts to speed.
+already entropy-conditioned. These excursions coupled with the small gains of just the dynamic allocator alone led to the discovery of the proxy
+gap and hit rate can be bought past the point where it converts to speed.
 Appendix~\ref{sec:negative} catalogues every rejected direction in
 full.
 
 \section{Future work}
 \label{sec:future}
-
+We mention a variety of experiments we tried but did not work in \S\ref{sec:negative}. All of those are valid things to further investigate. Here we present two most promising lines of work.
 \begin{itemize}\itemsep1pt
-\item \textbf{Value-aware budget sizing (open).} The slack discussion in
-\S\ref{sec:overlap} left a measurement and a lever on the table. The
+\item \textbf{Value-aware budget sizing.} The slack discussion in
+\S\ref{sec:overlap} left a measurement on the table. The
 measurement is accepted length per winning candidate rank, which would
 test the hypothesis that marginal branches win low-value hits. The
 lever has two halves that belong together: replace the scheduler's
@@ -671,10 +668,7 @@ $\mathbb{E}[\text{tokens} \mid \text{hit}]$, so the hit-rate headroom
 of \S\ref{sec:proxyeval} is spent on throughput rather than on hit rate,
 and size the budget online so draft time just fills the verify window
 each round instead of being fixed in advance.
-\item \textbf{Tree-of-trees conditions (open).} Profile workloads
-where the draft's second-best is near-miss rather than diffuse (e.g.,
-low-entropy forks in code), where the lossless forking machinery should
-pay.
+
 \item \textbf{Combination with other drafting techniques} SSD can be combined with EAGLE and token-tree speculation. As flash-SSD and dynamic budget allocation are optimizations for the branch budget, our approaches do not interfere with these fusion opportunities.
 \end{itemize}
 
@@ -782,20 +776,7 @@ SpecSched + FlashSSD & 0.769 & 1.349 & 1.814 & 2.166 \\
 \section{Backup policies and the critical batch}
 \label{sec:backup}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.7\textwidth]{fig8_ssd_flow.pdf}
-\caption{One SSD round. While the target verifies round $t$'s $K$ draft
-tokens, the draft GPU pre-speculates a continuation for every way the
-round could end, meaning every (accepted count $k$, bonus token) pair it can
-afford to cover. If verification lands on a covered outcome (a hit), the
-next round's draft tokens already exist and drafting costs no wall-clock
-time. Only on a miss does the system pay, by stalling (jit backup) or by
-spending a verify pass on filler (fast backup, \S\ref{sec:backup}).}
-\label{fig:flow}
-\end{figure*}
-
-Figure~\ref{fig:flow} shows one SSD round end to end. Two backup
+Two backup
 policies exist (Figure~\ref{fig:backup}): ``fast''
 supplies instant filler tokens (the
 authors end up using this design so the round proceeds with zero stall, but filler is
@@ -910,16 +891,9 @@ adopts the smallest.
 \section{Which probability model? The estimator ablation}
 \label{sec:estimator}
 
-
-
-
-
-
-
 The previous section's model is the one that we ended up finding best success in increasing throughput and hit rate in. Before settling
 on it we tried hard to beat it, ablating five versions of $\hat\alpha$
-end-to-end (Table~\ref{tab:estimator},
-Figure~\ref{fig:ablation}): the raw confidence itself, three attempts to
+end-to-end (Table~\ref{tab:estimator}): the raw confidence itself, three attempts to
 correct it, and one attempt to replace it with measured truth. Each
 alternative attempts to fix a theoretical flaw. The first,
 $\gamma \cdot c$, treats the draft as a
@@ -1009,13 +983,6 @@ averages the live signal and regresses results to the mean traffic, making the a
 To be clear about what the best model we chose was it was the model of \S\ref{sec:model} with the
 raw clipped confidence, exactly as introduced there. Everything else in
 this section is an alternative we tried and rejected.
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.88\textwidth]{fig3_estimator_ablation.pdf}
-\caption{The five acceptance models at both temperatures, with the
-shipped uncalibrated confidence highlighted.}
-\label{fig:ablation}
-\end{figure*}
 
 \section{Where the savings come from}
 \label{sec:accounting}
