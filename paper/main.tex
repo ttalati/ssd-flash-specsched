@@ -679,14 +679,18 @@ misses take the same path and write the same amount, exactly $K{+}1$
 tokens per round, because the pages store the draft's own committed
 spine, chosen before the verdict arrives, not the verifier's accepted
 text. The verdict changes which tokens the chain holds and where they
-land. On a hit the recovery token is the bonus and the spine simply
-extends. On a miss the true sequence is shorter than what the draft
-committed, so the new chain's writes are pointed at the positions just
-after the accepted point and the stale speculative KV beyond it is
-overwritten in place. A paged slot is just an address, so this rewind
-costs nothing. The write count per round is therefore constant while
-the net advance of the committed prefix varies, a full hit grows it by
-$K{+}1$ positions and a full miss by only the recovery token. The
+land, and what it decides for the pages is not hit against miss but
+how much of the spine it ratifies. Only full acceptance extends the
+spine in place, with the recovery token as the bonus. Any shorter
+verdict, hit and miss alike, leaves the committed tail stale, so the
+new chain's writes are pointed at the positions just after the
+accepted point and the stale speculative KV beyond it is overwritten
+in place. A paged slot is just an address, so this rewind costs
+nothing. What a hit changes is where the new chain comes from, cached
+tokens instead of a backup, not how the pages are repaired. The write
+count per round is therefore constant while the net advance of the
+committed prefix varies, from $K{+}1$ positions on full acceptance
+down to only the recovery token. The
 optimistic writes also cost almost nothing in capacity. At most $K{+}1$
 unratified positions per request sit in the pages at any moment, the
 branches' KV never touches the pages at all, and both speculative
