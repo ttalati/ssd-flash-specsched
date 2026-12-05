@@ -269,7 +269,11 @@ ordinary causal prefills with no branch structure and nothing to mask,
 identical in the baseline and in our system, and neither GPU ever
 prefills again. Their one-time cost is amortized over the hundreds of
 rounds that follow, and everything this paper measures and changes
-lives in the steady state.
+lives in the steady state. Admission also fixes one edge case by
+construction. A request arrives with nothing speculated for it, so its
+first round is always a miss and assembles its chain through the
+backup path (\S\ref{sec:backup}), and every hit after that is a
+previous round's speculation paying off.
 
 The steady state is two loops, one per GPU, that meet once per round.
 The verifier sends its verdict and recovery token, the draft answers
