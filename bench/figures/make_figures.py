@@ -565,7 +565,7 @@ al.axvline(Lp - 0.5, color="white", lw=1.2); al.axvline(Lp + Wg - 0.5, color="wh
 al.text(Lp/2 - .5, -0.9, "prefix block\n(all ones)", ha="center", fontsize=6.6, color=BLUE_DARK)
 al.text(Lp + Wg/2 - .5, -0.9, "glue staircase\n(col $\\leqq$ fork)", ha="center", fontsize=6.6, color=BLUE_DARK)
 al.text(Lp + Wg + Ws/2 - .5, -0.9, "per-step diagonals\n(own slots)", ha="center", fontsize=6.6, color=INK)
-al.text(Lp + Wg + 1.4, 4.1, "masked out,\nstill built, moved\nand read", ha="center",
+al.text(Lp + 3.9, 1.0, "masked out,\nstill built, moved\nand read", ha="center",
         fontsize=6.3, color=INK2, style="italic")
 al.set_ylabel("branch rows ($R$)", fontsize=7)
 al.set_xlabel("keys: prefix $L$  |  glue $K{+}1$  |  scratch (up to $RK$)",
@@ -584,9 +584,10 @@ _box(ar, 5.2, 4.4, 4.4, 2.1,
 _box(ar, 1.4, 1.1, 7.2, 1.9,
      "exact FlashAttention merge of each row's partials\n$O = (2^{L_1}O_1 + 2^{L_2}O_2)\\,/\\,(2^{L_1} + 2^{L_2})$",
      "#f5f5f5", ec=INK2, fs=6.9)
-_arrow(ar, (5.0, 7.1), (5.0, 6.6), color=INK2)
-_arrow(ar, (2.6, 4.4), (4.0, 3.0), color=INK2)
-_arrow(ar, (7.4, 4.4), (6.0, 3.0), color=INK2)
+_arrow(ar, (2.6, 7.1), (2.6, 6.5), color=INK2)
+_arrow(ar, (7.4, 7.1), (7.4, 6.5), color=INK2)
+_arrow(ar, (2.6, 4.4), (2.6, 3.0), color=INK2)
+_arrow(ar, (7.4, 4.4), (7.4, 3.0), color=INK2)
 ar.text(5.0, 0.35, "mask bytes: ZERO --- invalid pairs are never computed",
         ha="center", fontsize=7.0, color=INK, fontweight="bold")
 ar.set_title("Flash-SSD: the same three regions\nas three kernels + exact merges", fontsize=7.8, pad=30)
@@ -724,16 +725,23 @@ save(fig, "fig14_draft_size_overlap")
 
 # ------------------------------------------------------------------ fig 15
 # Request lifecycle on the draft GPU (schematic; paper sec 2.2).
-fig, (at2, ab2) = plt.subplots(2, 1, figsize=(7.2, 2.7))
-for a in (at2, ab2):
-    a.set_xlim(0, 20); a.set_ylim(0, 3); a.axis("off")
-_box(at2, 0.2, 0.7, 4.2, 1.7, "prompt prefill\n(once, stock causal kernel)", "#f5f5f5", ec=INK2, fs=7.0)
-_arrow(at2, (4.5, 1.55), (5.1, 1.55))
+C15_ROUND = "#2a78d6"   # deck blue: the repeating rounds
+C15_HL = "#dce9f9"      # light blue: the step the kernels live in
+C15_BOX = "#f5f5f5"
+fig, ax15 = plt.subplots(figsize=(7.2, 3.4))
+ax15.set_xlim(0, 20); ax15.set_ylim(0, 10.2); ax15.axis("off")
+# top lane: one prefill, then rounds for the request's whole life
+_box(ax15, 0.2, 8.2, 4.0, 1.8, "prompt prefill\n(once, stock causal kernel)",
+     C15_BOX, ec=INK2, fs=6.8)
+_arrow(ax15, (4.35, 9.1), (4.95, 9.1))
 for i in range(3):
-    _box(at2, 5.2 + i * 3.1, 0.7, 2.8, 1.7, f"round {i+1}", BLUE_LIGHT, ec=BLUE_DARK, fs=7.2)
-at2.text(14.6, 1.55, "$\\cdots$ hundreds of rounds, until\nthe request finishes",
-         fontsize=6.8, color=INK2, va="center")
-ab2.text(0.2, 2.85, "inside one round", fontsize=7.2, color=INK, fontweight="bold", va="center")
+    _box(ax15, 5.1 + i * 2.95, 8.2, 2.7, 1.8, f"round {i+1}",
+         C15_ROUND, ec=C15_ROUND, fs=7.2, tc="white")
+ax15.text(14.2, 9.1, "$\\cdots$ hundreds of rounds,\nuntil the request finishes",
+          fontsize=6.8, color=INK2, va="center")
+ax15.text(0.2, 7.0, "inside one round (drafter)", fontsize=7.2, color=INK,
+          fontweight="bold", va="center")
+# middle lane: the steps of one round, left to right
 _steps15 = [("get\nverdict", 2.0),
             ("assemble chain\ncached winner on a hit\nbackup on a miss", 4.0),
             ("glue forward\nKV + fork logits\nnothing generated", 3.8),
@@ -741,12 +749,21 @@ _steps15 = [("get\nverdict", 2.0),
             ("tree decode\nx K steps", 2.6),
             ("cache and\nrespond", 2.4)]
 _x15 = 0.2
+_chain_cx = None
 for _j, (_name, _w) in enumerate(_steps15):
-    _box(ab2, _x15, 0.35, _w, 2.0, _name, "#f5f5f5" if _j != 2 else "#f1f3f4",
-         ec=INK2 if _j != 2 else BLUE_DARK, fs=6.3)
+    _box(ax15, _x15, 4.2, _w, 2.2, _name,
+         C15_HL if _j == 2 else C15_BOX,
+         ec=C15_ROUND if _j == 2 else INK2, fs=6.3,
+         lw=1.2 if _j == 2 else 0.9)
+    if _j == 1:
+        _chain_cx = _x15 + _w / 2
     _x15 += _w
     if _j < len(_steps15) - 1:
-        _arrow(ab2, (_x15, 1.35), (_x15 + 0.45, 1.35))
+        _arrow(ax15, (_x15, 5.3), (_x15 + 0.45, 5.3))
         _x15 += 0.45
+# the round's one output leaves from the assemble step
+_arrow(ax15, (_chain_cx, 4.2), (_chain_cx, 3.3))
+_box(ax15, _chain_cx - 2.0, 1.2, 4.0, 2.1, "send result to verifier",
+     C15_BOX, ec=INK2, fs=6.8)
 fig.tight_layout()
 save(fig, "fig15_request_lifecycle")
