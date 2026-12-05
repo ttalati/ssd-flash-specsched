@@ -723,7 +723,14 @@ analyses that the main text summarizes, in the order the main text
 points to them.
 
 \section{Additional Data}
-\begin{table}[!t]
+Tables~\ref{tab:b1-k-throughput}, \ref{tab:b1-k-hit-rate}
+and~\ref{tab:b1-k-acceptance-length} report the batch-size-1 sweep
+across fitting $K$ values (pooled decode throughput, cache hit rate,
+and mean acceptance length) that \S\ref{sec:proxyeval} analyzes:
+throughput grows with $K$ even as hit rate falls, because deeper
+chains deliver more tokens per hit.
+
+\begin{table}[!htb]
 \centering\small
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lrrrr@{}}
@@ -739,7 +746,7 @@ SpecSched + FlashSSD & 91.60 & 114.21 & 134.74 & 146.76 \\
 \label{tab:b1-k-throughput}
 \end{table}
 
-\begin{table}
+\begin{table}[!htb]
 \centering\small
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lrrrr@{}}
@@ -755,7 +762,7 @@ SpecSched + FlashSSD & 99.15\% & 98.56\% & 97.54\% & 93.48\% \\
 \label{tab:b1-k-hit-rate}
 \end{table}
 
-\begin{table}
+\begin{table}[!htb]
 \centering\small
 \setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lrrrr@{}}
