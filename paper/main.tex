@@ -260,48 +260,47 @@ outcome is a hit (free drafting) whereas a miss falls back to a \emph{backup} th
 \subsection{Lifecycle of a request}
 \label{sec:lifecycle}
 
-It helps to keep a request's lifecycle on the draft GPU in view
-(Figure~\ref{fig:lifecycle}). A new
-request is ingested exactly once by an ordinary causal prefill, a stock
-kernel with no branch structure and nothing to mask, which writes the
-prompt's KV. The draft never prefills again. Every later round extends
-its cache incrementally, and a round has a fixed anatomy. The draft
-receives the verifier's verdict and recovery token, assembles the
-round's chain (on a hit the winning branch's cached tokens, on a miss
-a jit-drafted or filler chain, \S\ref{sec:backup}), and runs a
-\emph{glue forward} over those $K{+}1$ tokens. The glue forward
-generates nothing. Its tokens already exist as integers, and the pass
-produces exactly two things, their KV (written to the paged cache at
-their true positions and into a buffer the branches read) and the
-logits at each chain position, which are the stop-position confidences
-and bonus candidates the allocator consumes. The allocator then places
-the branch budget, $K$ tree-decode steps grow every branch by one
-token, and the finished speculations are cached under their outcome
-keys for the next verdict. Branches only exist inside rounds, so the
-masked attention above, the budget allocation question, and every cost
-and change discussed in this paper live there. Prefill itself happens
-twice, once per GPU. The target prefills the prompt first, then the
-draft prefills its own copy using the target's shipped activations.
-Both prefills use stock causal kernels, are identical in the baseline
-and in our system, and their one-time cost is amortized over hundreds
-of rounds.
+A request's life has two phases, a startup paid once and a steady
+state that lasts for the rest of the request
+(Figure~\ref{fig:lifecycle}). The request enters at the verifier,
+which prefills the prompt and ships the resulting activations to the
+draft, and the draft then prefills its own copy from them. Both are
+ordinary causal prefills with no branch structure and nothing to mask,
+identical in the baseline and in our system, and neither GPU ever
+prefills again. Their one-time cost is amortized over the hundreds of
+rounds that follow, and everything this paper measures and changes
+lives in the steady state.
 
-The two GPUs run as independent loops that meet once per round. The
-verifier sends its verdict and recovery token, the draft answers
+The steady state is two loops, one per GPU, that meet once per round.
+The verifier sends its verdict and recovery token, the draft answers
 immediately from its cache (or with a backup, \S\ref{sec:backup}), and
-the verifier starts verifying those tokens. Everything heavy on the
-draft side, the glue forward, the allocation, and the $K$ decode
-steps, runs during that verify window, so draft round $r$ produces the
-cache that verifier round $r{+}1$ consumes. When the draft finishes
-early it idles until the next request arrives, and when it overruns
-the verifier waits, which is exactly the overlap that
+the verifier starts verifying those tokens. The draft spends that
+verify window building what the next verdict will be answered with,
+and the round has a fixed anatomy. It assembles the round's chain (on
+a hit the winning branch's cached tokens, on a miss a jit-drafted or
+filler chain, \S\ref{sec:backup}) and runs a \emph{glue forward} over
+those $K{+}1$ tokens. The glue forward generates nothing. Its tokens
+already exist as integers, and the pass produces exactly two things,
+their KV (written to the paged cache at their true positions and into
+a buffer the branches read) and the logits at each chain position,
+which are the stop-position confidences and bonus candidates the
+allocator consumes. The allocator then places the branch budget, $K$
+tree-decode steps grow every branch by one token, and the finished
+speculations are cached under their outcome keys. No round ever
+prefills, each extends the request's cache incrementally, and draft
+round $r$ produces the cache that verifier round $r{+}1$ consumes.
+Branches only exist inside rounds, so the masked attention above and
+the budget allocation question both live there. When the draft
+finishes early it idles until the next verdict arrives, and when it
+overruns the verifier waits, which is exactly the overlap that
 \S\ref{sec:overlap} measures and that the kernels shorten.
 
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=0.6\textwidth]{fig15_request_lifecycle.pdf}
-\caption{The lifecycle of a request on the draft GPU. One stock causal
-prefill at admission, then rounds for the request's whole life. Each
+\caption{The lifecycle of a request on the draft GPU. One startup
+prefill at admission (the verifier prefills first and ships its
+activations), then rounds for the request's whole life. Each
 round ingests the verdict, assembles the chain, runs the glue forward
 (KV and fork logits for tokens that already exist, nothing is
 generated), allocates the branch budget, grows every branch by one
