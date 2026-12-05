@@ -443,7 +443,7 @@ save(fig, "fig8_ssd_flow")
 
 # ------------------------------------------------------------------- fig 9
 K9, F9 = 4, 3   # small grid for the drawing: K=4 -> 5 stop positions, F=3
-fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.55))
+fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.55), gridspec_kw={"wspace": 0.3})
 for a in axes:
     a.set_xlim(-0.7, 6.4); a.set_ylim(-1.55, 5.6); a.axis("off"); a.set_aspect("equal")
 
@@ -471,18 +471,18 @@ axes[0].text(2.9, -1.25, "budget $=15$ branches", ha="center", fontsize=6.6, col
 
 # (b) dynamic per-request
 _grid(axes[1], 1.1, {0: 1, 1: 2, 2: 3, 3: 5, 4: 4}, BLUE, show_labels=True, ncols=5)
-axes[1].set_title("(b) dynamic scheduler\nsame 15 branches, placed on the\nhighest-$G(k,m)$ outcomes (up to $f_{\\max}$)", fontsize=7.6)
+axes[1].set_title("(b) dynamic scheduler\nsame 15 branches, placed on\nthe highest-$G(k,m)$ outcomes", fontsize=7.6)
 axes[1].text(2.9, -1.25, "re-decided every round, per request", ha="center",
              fontsize=6.6, color=INK2)
 
 # (c) cross-request
-_grid(axes[2], 0.25, {0: 1, 1: 2, 2: 2, 3: 1, 4: 1}, BLUE_LIGHT, cellw=0.78)
-_grid(axes[2], 3.6, {0: 2, 1: 3, 2: 3, 3: 3, 4: 3}, BLUE_DARK, cellw=0.78)
-axes[2].text(1.25, 4.6, "request 1\n(confident)", ha="center", fontsize=6.6, color=INK2)
-axes[2].text(4.6, 4.6, "request 2\n(uncertain)", ha="center", fontsize=6.6, color=INK2)
-_arrow(axes[2], (2.6, 2.0), (3.5, 2.0), color=INK2, lw=1.2)
-axes[2].text(3.05, 2.35, "surplus\nslots", ha="center", fontsize=6.2, color=INK2)
-axes[2].set_title("(c) cross-request auction\n(opt-in): budget moves between\nthe $B$ requests of a batch", fontsize=7.6)
+_grid(axes[2], 0.0, {0: 1, 1: 2, 2: 2, 3: 1, 4: 1}, BLUE_LIGHT, cellw=0.78)
+_grid(axes[2], 3.9, {0: 2, 1: 3, 2: 3, 3: 3, 4: 3}, BLUE_DARK, cellw=0.78)
+axes[2].text(1.1, 4.6, "request 1\n(confident)", ha="center", fontsize=6.6, color=INK2)
+axes[2].text(5.0, 4.6, "request 2\n(uncertain)", ha="center", fontsize=6.6, color=INK2)
+_arrow(axes[2], (2.5, 1.7), (3.7, 1.7), color=INK2, lw=1.2)
+axes[2].text(3.1, 1.95, "surplus\nslots", ha="center", va="bottom", fontsize=6.2, color=INK2)
+axes[2].set_title("(c) cross-request auction\n(opt-in): surplus moves between\nthe $B$ requests of a batch", fontsize=7.6)
 axes[2].text(2.9, -1.25, "floor: $K{+}1$ covered positions each", ha="center",
              fontsize=6.6, color=INK2)
 fig.suptitle("The speculation budget and who decides where it goes", fontsize=9.0,
