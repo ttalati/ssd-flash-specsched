@@ -723,7 +723,18 @@ what keep the kernels CUDA-graph-capturable. These two layouts are the
 baseline's mask made physical, the shared strip is its glue staircase
 and the private strips are its per-step diagonals. The baseline's flat
 shared scratch, by contrast, grows every step, so its mask must be
-rebuilt at a new size every step. Finally we run the fused kernel as
+rebuilt at a new size every step. The same layout is what makes
+misprediction free on the memory side. Discarding a branch is not an
+operation anywhere in the system, since losing strips are neither freed
+nor compacted but simply never read again, the paged spine rewinds by
+pointing the next writes at the accepted position, and the outcome
+cache is rebuilt whole each round. Had branch KV lived in the paged
+cache instead, every round would allocate and free pages per branch and
+update block tables on the critical path, memory management
+proportional to the budget and paid mostly for speculation that loses.
+Bounding all speculative state by the knobs and parking it at fixed
+addresses turns rollback, the common case of speculation, into the
+absence of work. Finally we run the fused kernel as
 one program per (branch row, query head), and its four independent
 loads (glue and scratch K/V) are issued up front so their
 ${\sim}200$-cycle L2 latencies overlap instead of serializing.
