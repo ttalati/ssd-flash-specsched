@@ -584,9 +584,8 @@ _box(ar, 5.2, 4.4, 4.4, 2.1,
 _box(ar, 1.4, 1.1, 7.2, 1.9,
      "exact FlashAttention merge of each row's partials\n$O = (2^{L_1}O_1 + 2^{L_2}O_2)\\,/\\,(2^{L_1} + 2^{L_2})$",
      "#f5f5f5", ec=INK2, fs=6.9)
-_arrow(ar, (2.6, 7.1), (2.6, 6.5), color=INK2)
-_arrow(ar, (7.4, 7.1), (7.4, 6.5), color=INK2)
 _arrow(ar, (2.6, 4.4), (2.6, 3.0), color=INK2)
+_arrow(ar, (5.0, 7.1), (5.0, 3.0), color=INK2)   # stage 1's partial, between the boxes
 _arrow(ar, (7.4, 4.4), (7.4, 3.0), color=INK2)
 ar.text(5.0, 0.35, "mask bytes: ZERO --- invalid pairs are never computed",
         ha="center", fontsize=7.0, color=INK, fontweight="bold")
