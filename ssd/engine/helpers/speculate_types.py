@@ -15,18 +15,6 @@ class SpeculateResult:
     speculations: torch.Tensor
     logits_q: torch.Tensor | None
     cache_hits: torch.Tensor | None = None
-    # Mode B (AUDIT D11): W-1 beam paths per request. branch_tokens
-    # [B, W-1, K] device; branch_counts [B] device (valid paths, 0 on miss /
-    # unconverted); branch_rows_cpu: per-seq flat (W-1)*K token lists shipped
-    # through the shm call so every TP rank builds the same window. In
-    # tree_reject mode logits_q is [B, W, K, V] (path 0 = spine).
-    branch_tokens: torch.Tensor | None = None
-    branch_counts: torch.Tensor | None = None
-    branch_rows_cpu: list[list[int]] | None = None
-    # Comb trees (#25): per-path mid-chain fork depth [B, W-1] (0 = legacy
-    # position-0 beam). The verifier tests path w's candidate token at
-    # position fdepth_w when the spine's first rejection lands exactly there.
-    branch_fdepth: torch.Tensor | None = None
 
 
 @dataclass

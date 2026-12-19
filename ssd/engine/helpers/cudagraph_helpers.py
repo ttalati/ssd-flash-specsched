@@ -82,26 +82,11 @@ def run_verify_cudagraph(model_runner, input_ids, positions, last_only, graph_va
             f"VERIFY_DEBUG context_lens overflow block-table width "
             f"{_bt.size(1)}: cl={_cl.tolist()} orig_bs={orig_bs} bs={bs}")
 
-    _pt = os.environ.get("SSD_PROFILE_TARGET", "0") == "1"
-    if _pt:
-        torch.cuda.synchronize()
-        _t0 = perf_counter()
-
     graph.replay()
-
-    if _pt:
-        torch.cuda.synchronize()
-        _t1 = perf_counter()
 
     # Extract outputs for the ORIGINAL batch size only
     outputs = graph_vars["outputs"][:orig_bs * k_plus_1]
     logits = model_runner.model.compute_logits(outputs, last_only)
-
-    if _pt:
-        torch.cuda.synchronize()
-        _t2 = perf_counter()
-        has_eagle = "eagle_acts" in graph_vars
-        print(f"[PROFILE verify_cg] replay={(_t1-_t0)*1000:.2f}ms logits={(_t2-_t1)*1000:.2f}ms eagle={has_eagle} bs={orig_bs} rank={model_runner.rank}", flush=True)
 
     # For eagle target, also return eagle_acts
     if "eagle_acts" in graph_vars:
@@ -150,27 +135,6 @@ def run_decode_cudagraph(model_runner, input_ids, positions, last_only, graph_va
 cache = {}
 
 _plan_event = None  # Lazy-init CUDA event for plan() sync
-PROFILE = os.environ.get("SSD_PROFILE", "0") == "1"
-PROFILE_DRAFT = os.environ.get("SSD_PROFILE_DRAFT", "0") == "1"
-_draft_events = []  # [(step, label, start_event, end_event), ...]
-
-def flush_draft_profile():
-    """Sync once, read all CUDA events, print per-step breakdown, clear list."""
-    if not _draft_events:
-        return
-    torch.cuda.synchronize()
-    by_step = {}
-    for step, label, ev0, ev1 in _draft_events:
-        by_step.setdefault(step, []).append((label, ev0.elapsed_time(ev1)))
-    parts = []
-    total = 0.0
-    for step in sorted(by_step):
-        step_total = sum(t for _, t in by_step[step])
-        detail = " ".join(f"{l}={t:.2f}" for l, t in by_step[step])
-        parts.append(f"s{step}={step_total:.2f}({detail})")
-        total += step_total
-    print(f"[PROFILE draft_detail] K={len(by_step)} total={total:.2f}ms avg_step={total/len(by_step):.2f}ms | {' '.join(parts)}", flush=True)
-    _draft_events.clear()
 
 @torch.inference_mode()
 def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, graph_vars, step, cache_hits, hidden_states=None):
@@ -232,12 +196,6 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
         context_lens = context.context_lens
         flat_batch_size = orig_flat
         B = orig_B
-
-    if PROFILE:
-        torch.cuda.synchronize()
-        start_time = torch.cuda.Event(enable_timing=True)
-        end_time = torch.cuda.Event(enable_timing=True)
-        start_time.record()
 
     # in the case where we pad, we'll need cache_hits.shape[0] to match the padded batch size
     if cache_hits.shape[0] < B:
@@ -367,16 +325,7 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
             kv_lens = ((ki[1:] - ki[:-1] - 1) * model_runner.block_size + kl).to(torch.int32)
             cache["kv_lens_gpu"].append(kv_lens.to(model_runner.device, non_blocking=True))
 
-    if PROFILE:
-        end_time.record()
-        torch.cuda.synchronize()
-        precompute_time = start_time.elapsed_time(end_time)
-        start_time.record()
-
     # Use precomputed CPU-packed masks (built at step 0)
-    if PROFILE_DRAFT:
-        _ev_mask0 = torch.cuda.Event(enable_timing=True); _ev_mask0.record()
-
     kv_indices = cache["precomputed_kv"][step]
     kv_indptr_cpu, kv_lpl_cpu = cache["plan_cpu_args"][step]
     qo_indptr_cpu = cache["cu_seqlens_q_cpu"]
@@ -402,9 +351,6 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
     _plan_event.record()
     _plan_event.synchronize()
 
-    if PROFILE_DRAFT:
-        _ev_plan0 = torch.cuda.Event(enable_timing=True); _ev_plan0.record()
-
     plan_args = [
         wrapper._float_workspace_buffer, wrapper._int_workspace_buffer,
         wrapper._pin_memory_int_workspace_buffer,
@@ -420,15 +366,6 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
         plan_args.extend([-1, False])
     wrapper._plan_info = wrapper._cached_module.plan(*plan_args)
 
-    if PROFILE_DRAFT:
-        _ev_plan1 = torch.cuda.Event(enable_timing=True); _ev_plan1.record()
-
-    if PROFILE:
-        end_time.record()
-        torch.cuda.synchronize()
-        plan_time = start_time.elapsed_time(end_time)
-        start_time.record()
-
     # Copy inputs/context into graph buffers for padded size
     graph_vars["input_ids"][:flat_batch_size] = input_ids
     graph_vars["positions"][:flat_batch_size] = positions
@@ -443,33 +380,10 @@ def run_fi_tree_decode_cudagraph(model_runner, input_ids, positions, last_only, 
     if step == 0:
         graph_vars["block_tables"][:B, :block_tables.size(1)] = block_tables
 
-    if PROFILE:
-        end_time.record()
-        torch.cuda.synchronize()
-        buffer_prep_time = start_time.elapsed_time(end_time)
-        start_time.record()
-
-    if PROFILE_DRAFT:
-        _ev_replay0 = torch.cuda.Event(enable_timing=True); _ev_replay0.record()
-
     graph.replay()
-
-    if PROFILE_DRAFT:
-        _ev_replay1 = torch.cuda.Event(enable_timing=True); _ev_replay1.record()
-        _draft_events.append((step, "mask+buf", _ev_mask0, _ev_plan0))
-        _draft_events.append((step, "plan", _ev_plan0, _ev_plan1))
-        _draft_events.append((step, "replay", _ev_replay0, _ev_replay1))
-
-    if PROFILE:
-        end_time.record()
-        torch.cuda.synchronize()
-        replay_time = start_time.elapsed_time(end_time)
 
     # Extract logits from graph_vars instead of computing them separately
     logits_all = graph_vars["logits"][:flat_batch_size]
-
-    if PROFILE:
-        print(f"[run_fi_tree_decode_cudagraph] step {step}: precompute={precompute_time:.3f}ms, plan={plan_time:.3f}ms, buffer={buffer_prep_time:.3f}ms, replay={replay_time:.3f}ms", flush=True)
 
     logits_out = logits_all[:orig_flat]
     # EAGLE draft: also return prenorm (outputs) for self-conditioning
@@ -674,138 +588,6 @@ def capture_verify_cudagraph(model_runner):
     if eagle_acts is not None:
         graph_vars["eagle_acts"] = eagle_acts
 
-    return graph_vars, graph_pool, graphs, all_N
-
-
-@torch.inference_mode()
-def run_tree_verify_cudagraph(model_runner, input_ids, positions, graph_vars):
-    """Mode B (AUDIT D11): replay the tree-verify graph. Window = 1 + W*K per
-    seq; context carries the TRUNK length in context_lens and the static tree
-    mask. Mirrors run_verify_cudagraph's padding discipline."""
-    context = get_context()
-    cfg = model_runner.config
-    Lw = 1 + cfg.tree_w * cfg.speculate_k
-    orig_bs = input_ids.size(0) // Lw
-
-    wrapper_bs = next(
-        x for x in model_runner.graph_bs_list["tree_verify"] if x >= orig_bs)
-    graph = model_runner.graphs["tree_verify"][wrapper_bs]
-
-    for k, v in graph_vars.items():
-        if k not in ("outputs", "tree_mask"):
-            v.zero_()
-
-    if wrapper_bs > orig_bs:
-        pad_bs = wrapper_bs - orig_bs
-        pad_flat = pad_bs * Lw
-        dev = input_ids.device
-        input_ids = torch.cat([input_ids, torch.zeros(pad_flat, dtype=input_ids.dtype, device=dev)])
-        positions = torch.cat([positions, torch.zeros(pad_flat, dtype=positions.dtype, device=dev)])
-        slot_mapping = torch.cat([
-            context.slot_mapping,
-            torch.full((pad_flat,), -1, dtype=context.slot_mapping.dtype, device=dev)])
-        bt = context.block_tables
-        cl = context.context_lens
-        block_tables = torch.cat([bt, bt[orig_bs-1:orig_bs].expand(pad_bs, -1).contiguous()])
-        context_lens = torch.cat([cl, cl[orig_bs-1:orig_bs].expand(pad_bs).contiguous()])
-        bs = wrapper_bs
-    else:
-        slot_mapping = context.slot_mapping
-        block_tables = context.block_tables
-        context_lens = context.context_lens
-        bs = orig_bs
-
-    graph_vars["input_ids"][:bs * Lw] = input_ids
-    graph_vars["positions"][:bs * Lw] = positions
-    graph_vars["slot_mapping"][:bs * Lw] = slot_mapping
-    graph_vars["context_lens"][:bs] = context_lens
-    seqlen_q = torch.full((bs,), Lw, dtype=torch.int32,
-                          device=graph_vars["cu_seqlens_q"].device)
-    cu = graph_vars["cu_seqlens_q"][:bs + 1]
-    cu.zero_()
-    cu[1:].copy_(torch.cumsum(seqlen_q, 0))
-    if block_tables is not None:
-        graph_vars["block_tables"][:bs, :block_tables.size(1)] = block_tables
-
-    graph.replay()
-
-    outputs = graph_vars["outputs"][:orig_bs * Lw]
-    return model_runner.model.compute_logits(outputs, False)
-
-
-@torch.inference_mode()
-def capture_tree_verify_cudagraph(model_runner):
-    """Mode B (AUDIT D11): capture the 1 + W*K tree-verify window per bucket
-    batch size. Same skeleton as capture_verify_cudagraph; context additionally
-    carries the static tree mask, and context_lens holds the trunk length."""
-    from ssd.engine.helpers.tree_verify_helpers import build_tree_mask
-
-    config = model_runner.config
-    hf_config = config.hf_config
-    max_bs = min(config.max_num_seqs, 512)
-    K, W = config.speculate_k, config.tree_w
-    Lw = 1 + W * K
-
-    tree_mask = build_tree_mask(K, W, device=torch.device(f"cuda:{model_runner.rank}"))
-    input_ids = torch.zeros(max_bs * Lw, dtype=torch.int64)
-    positions = torch.zeros(max_bs * Lw, dtype=torch.int64)
-    slot_mapping = torch.zeros(max_bs * Lw, dtype=torch.int32)
-    context_lens = torch.zeros(max_bs, dtype=torch.int32)
-    block_tables = torch.zeros(max_bs, model_runner.max_num_blocks, dtype=torch.int32)
-    outputs = torch.zeros(max_bs * Lw, hf_config.hidden_size)
-    cu_seqlens_q = torch.zeros(max_bs + 1, dtype=torch.int32)
-
-    base = [1, 2, 4, 8]
-    dynamic = list(range(16, max_bs + 1, 16))
-    all_b = base + dynamic
-    if max_bs not in all_b:
-        all_b.append(max_bs)
-    all_b.sort()
-    all_N = [b for b in all_b if b <= max_bs]
-
-    graphs = {}
-    graph_pool = None
-
-    for bs in reversed(all_N):
-        graph = torch.cuda.CUDAGraph()
-        seqlen_q = torch.full((bs,), Lw, dtype=torch.int32)
-        cu = cu_seqlens_q[:bs + 1]
-        cu.zero_()
-        cu[1:].copy_(torch.cumsum(seqlen_q, 0))
-        context_lens[:bs] = 64  # dummy trunk length for warmup/capture
-
-        set_context(
-            is_prefill=False,
-            slot_mapping=slot_mapping[:bs * Lw],
-            context_lens=context_lens[:bs],
-            block_tables=block_tables[:bs],
-            cu_seqlens_q=cu,
-            max_seqlen_q=Lw,
-            tree_mask=tree_mask,
-        )
-
-        outputs[:bs * Lw] = model_runner.model(
-            input_ids[:bs * Lw], positions[:bs * Lw])
-        with torch.cuda.graph(graph, graph_pool):
-            outputs[:bs * Lw] = model_runner.model(
-                input_ids[:bs * Lw], positions[:bs * Lw])
-
-        if graph_pool is None:
-            graph_pool = graph.pool()
-        graphs[bs] = graph
-        torch.cuda.synchronize()
-        reset_context()
-
-    graph_vars = dict(
-        input_ids=input_ids,
-        positions=positions,
-        slot_mapping=slot_mapping,
-        context_lens=context_lens,
-        block_tables=block_tables,
-        cu_seqlens_q=cu_seqlens_q,
-        outputs=outputs,
-        tree_mask=tree_mask,
-    )
     return graph_vars, graph_pool, graphs, all_N
 
 

@@ -1,103 +1,0 @@
-[2026-12-02 05:23:17] INFO server_args.py:1835: Attention backend not specified. Use flashinfer backend by default.
-[2026-12-02 05:23:17] WARNING server_args.py:2385: Overlap scheduler is disabled when spec v2 is off or using unsupported speculative algorithm. You can set env SGLANG_ENABLE_SPEC_V2=True to enable the experimental overlap scheduler. 
-[Gloo] Rank 3 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 0 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 2 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 1 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 0 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 1 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 3 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 2 is connected to 3 peer ranks. Expected number of connected peer ranks is : 3
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
-[2026-12-02 05:23:31 TP1] Ignore import error when loading sglang.srt.models.glm_ocr: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:31 TP1] Ignore import error when loading sglang.srt.models.glm_ocr_nextn: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:31 TP1] Ignore import error when loading sglang.srt.models.glmasr: cannot import name 'GlmAsrConfig' from 'transformers' (/tmp/sglang-env/lib/python3.11/site-packages/transformers/__init__.py)
-[2026-12-02 05:23:31 TP3] Ignore import error when loading sglang.srt.models.glm_ocr: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:31 TP3] Ignore import error when loading sglang.srt.models.glm_ocr_nextn: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:31 TP3] Ignore import error when loading sglang.srt.models.glmasr: cannot import name 'GlmAsrConfig' from 'transformers' (/tmp/sglang-env/lib/python3.11/site-packages/transformers/__init__.py)
-[2026-12-02 05:23:31 TP2] Ignore import error when loading sglang.srt.models.glm_ocr: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:31 TP2] Ignore import error when loading sglang.srt.models.glm_ocr_nextn: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:31 TP2] Ignore import error when loading sglang.srt.models.glmasr: cannot import name 'GlmAsrConfig' from 'transformers' (/tmp/sglang-env/lib/python3.11/site-packages/transformers/__init__.py)
-[2026-12-02 05:23:32 TP0] Ignore import error when loading sglang.srt.models.glm_ocr: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:32 TP0] Ignore import error when loading sglang.srt.models.glm_ocr_nextn: No module named 'transformers.models.glm_ocr'
-[2026-12-02 05:23:32 TP0] Ignore import error when loading sglang.srt.models.glmasr: cannot import name 'GlmAsrConfig' from 'transformers' (/tmp/sglang-env/lib/python3.11/site-packages/transformers/__init__.py)
-Loading safetensors checkpoint shards:   0% Completed | 0/17 [00:00<?, ?it/s]
-Loading safetensors checkpoint shards:   6% Completed | 1/17 [00:00<00:04,  3.32it/s]
-Loading safetensors checkpoint shards:  12% Completed | 2/17 [00:00<00:06,  2.27it/s]
-Loading safetensors checkpoint shards:  18% Completed | 3/17 [00:01<00:06,  2.04it/s]
-Loading safetensors checkpoint shards:  24% Completed | 4/17 [00:01<00:06,  1.99it/s]
-Loading safetensors checkpoint shards:  29% Completed | 5/17 [00:02<00:06,  1.97it/s]
-Loading safetensors checkpoint shards:  35% Completed | 6/17 [00:02<00:05,  1.95it/s]
-Loading safetensors checkpoint shards:  41% Completed | 7/17 [00:03<00:05,  1.96it/s]
-Loading safetensors checkpoint shards:  47% Completed | 8/17 [00:03<00:04,  1.95it/s]
-Loading safetensors checkpoint shards:  53% Completed | 9/17 [00:04<00:04,  1.96it/s]
-Loading safetensors checkpoint shards:  59% Completed | 10/17 [00:04<00:03,  1.95it/s]
-Loading safetensors checkpoint shards:  65% Completed | 11/17 [00:05<00:03,  1.95it/s]
-Loading safetensors checkpoint shards:  71% Completed | 12/17 [00:06<00:02,  1.95it/s]
-Loading safetensors checkpoint shards:  76% Completed | 13/17 [00:06<00:02,  1.91it/s]
-Loading safetensors checkpoint shards:  82% Completed | 14/17 [00:07<00:01,  1.90it/s]
-Loading safetensors checkpoint shards:  88% Completed | 15/17 [00:07<00:01,  1.89it/s]
-Loading safetensors checkpoint shards:  94% Completed | 16/17 [00:08<00:00,  1.89it/s]
-Loading safetensors checkpoint shards: 100% Completed | 17/17 [00:08<00:00,  2.05it/s]
-Loading safetensors checkpoint shards: 100% Completed | 17/17 [00:08<00:00,  1.99it/s]
-
-  0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=10.88 GB):   0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=10.88 GB): 100%|██████████| 1/1 [00:01<00:00,  1.26s/it]Capturing batches (bs=1 avail_mem=10.88 GB): 100%|██████████| 1/1 [00:01<00:00,  1.26s/it]
-[2026-12-02 05:23:46 TP2] SPECULATIVE_MOE_RUNNER_BACKEND is not initialized, using auto backend
-[2026-12-02 05:23:46 TP3] SPECULATIVE_MOE_RUNNER_BACKEND is not initialized, using auto backend
-[2026-12-02 05:23:46 TP2] SPECULATIVE_MOE_A2A_BACKEND is not initialized, using none backend
-[2026-12-02 05:23:46 TP3] SPECULATIVE_MOE_A2A_BACKEND is not initialized, using none backend
-[2026-12-02 05:23:46 TP0] SPECULATIVE_MOE_RUNNER_BACKEND is not initialized, using auto backend
-[2026-12-02 05:23:46 TP1] SPECULATIVE_MOE_RUNNER_BACKEND is not initialized, using auto backend
-[2026-12-02 05:23:46 TP0] SPECULATIVE_MOE_A2A_BACKEND is not initialized, using none backend
-[2026-12-02 05:23:46 TP1] SPECULATIVE_MOE_A2A_BACKEND is not initialized, using none backend
-[2026-12-02 05:23:46 TP3] Parameter lm_head.weight not found in params_dict
-[2026-12-02 05:23:46 TP1] Parameter lm_head.weight not found in params_dict
-Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
-[2026-12-02 05:23:46 TP2] Parameter lm_head.weight not found in params_dict
-[2026-12-02 05:23:46 TP0] Parameter lm_head.weight not found in params_dict
-Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  5.79it/s]
-Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  5.79it/s]
-
-  0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=5.52 GB):   0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=5.52 GB): 100%|██████████| 1/1 [00:01<00:00,  1.13s/it]Capturing batches (bs=1 avail_mem=5.52 GB): 100%|██████████| 1/1 [00:01<00:00,  1.13s/it]
-  0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=5.46 GB):   0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=5.46 GB): 100%|██████████| 1/1 [00:00<00:00,  8.20it/s]Capturing batches (bs=1 avail_mem=5.46 GB): 100%|██████████| 1/1 [00:00<00:00,  8.18it/s]
-Server OK at http://localhost:40015
-Loading 32 prompts from humaneval...
-Loading 32 prompts from alpaca...
-Loading 32 prompts from gsm...
-Loading 32 prompts from ultrafeedback...
-Total prompts loaded: 128
-Prepared 128 prompts
-Warmup done
-Batch 1/128 (1 reqs): decode=2.04s e2e=2.16s
-Batch 51/128 (1 reqs): decode=2.61s e2e=2.72s
-Batch 101/128 (1 reqs): decode=2.58s e2e=2.70s
-Batch 128/128 (1 reqs): decode=2.69s e2e=2.80s
-
-=== Results ===
-Requests: 128, Batch size: 1
-Total decode time (excl prefill): 307.25s (e2e: 322.21s)
-Prompt tokens: 7669, Completion tokens: 32768, Decode tokens: 32640
-Decode-only throughput: 106.23 tok/s
-E2E completion throughput: 101.70 tok/s
-Avg decode latency/req: 2.400s
-Mode: sd, Target: /dev/shm/ssd-engine-models/Qwen3-32B
-Server cmd: /tmp/sglang-env/bin/python -m sglang.launch_server --model-path /dev/shm/ssd-engine-models/Qwen3-32B --tp 4 --mem-fraction-static 0.7 --max-running-requests 1 --context-length 4096 --disable-radix-cache --log-level warning --port 40015 --speculative-algorithm STANDALONE --speculative-draft-model-path /dev/shm/ssd-engine-models/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca --speculative-num-steps 4 --speculative-eagle-topk 1 --speculative-num-draft-tokens 5
-Waiting for server...
-Server ready
-Eval cmd: /tmp/sglang-env/bin/python /home/team11/ssd-flash-specsched/bench/sglang_eval_client.py --size 32 --numseqs 32 --output_len 256 --temp 0.0 --all --b 1 --port 40015 --results_json /home/team11/ssd-flash-specsched/bench/results/tp4-engine-matrix-qwen32b-128x256-20261202/qwen_b1_sglang_sd_rep1.json --qwen --draft 0.6
-Server stopped

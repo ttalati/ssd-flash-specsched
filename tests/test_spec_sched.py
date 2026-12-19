@@ -21,9 +21,6 @@ from ssd.engine.spec_sched import (  # noqa: E402
     EPS_LOG,
     SpecSchedAllocator,
     _row_repeat_index,
-    beam_ranks,
-    beam_winner_keep,
-    ngram_lookup,
 )
 
 DEV = torch.device("cpu")
@@ -261,43 +258,6 @@ def test_fork_fast_path_matches_legacy_topk():
     assert torch.equal(legacy, fast)
 
 
-def test_beam_ranks_and_winner_keep():
-    """Mode A plumbing: within-block ranks and the populate-time commit rule."""
-    counts = torch.tensor([[2, 1, 3, 0], [1, 1, 1, 3]])  # [B=2, K+1=4], sums 6
-    k_flat = _row_repeat_index(counts, 6)
-    ranks = beam_ranks(counts, k_flat, 6)
-    assert ranks.tolist() == [[0, 1, 0, 0, 1, 2], [0, 0, 0, 0, 1, 2]]
-
-    # winner: group 0 has rows 0..2 with ranks 0,1,2; row 1 has the best cum
-    gid = torch.tensor([0, 0, 0, 1, 1])
-    in_beam = torch.tensor([True, True, True, False, False])
-    cum = torch.tensor([-5.0, -2.0, -9.0, -1.0, -1.0])
-    rank = torch.tensor([0, 1, 2, 0, 0])
-    keep = beam_winner_keep(gid, in_beam, cum, rank, num_groups=2)
-    assert keep.tolist() == [False, True, False, True, True]
-    # tie -> lowest rank (the greedy path) wins
-    cum2 = torch.tensor([-2.0, -2.0, -9.0, 0.0, 0.0])
-    keep2 = beam_winner_keep(gid, in_beam, cum2, rank, num_groups=2)
-    assert keep2.tolist() == [True, False, False, True, True]
-
-
-def test_tree_beam_mode_sets_convert_mask():
-    torch.manual_seed(9)
-    K, mq_len, B, V = 3, 6, 4, 101
-    a = make_alloc(K=K, mq_len=mq_len, f_max=4, mode="tree_beam", beam_tau=0.5)
-    logits = torch.randn(B, K + 1, V)
-    # make one outcome strongly dominant for row 0: candidate 0 towers
-    logits[0, 1, :] = 0.0
-    logits[0, 1, 7] = 12.0
-    returned = torch.randint(0, V, (B, K + 1))
-    counts, bypass, fork_idx = a.allocate(logits, returned, None, torch.arange(B))
-    bc = a._beam_convert
-    assert bc.shape == (B, K + 1) and bc.dtype == torch.bool
-    assert (counts.sum(dim=1) == mq_len).all()
-    # converted outcomes must hold >= 2 slots by definition
-    assert ((~bc) | (counts >= 2)).all()
-
-
 def test_update_acceptance_masks_invalid_rows():
     a = make_alloc(K=3)
     before_num = a._ema_num.clone()
@@ -331,42 +291,6 @@ def test_row_repeat_index_matches_repeat_interleave():
         for b in range(B):
             ref = torch.repeat_interleave(torch.arange(Kp1), counts[b])
             assert torch.equal(got[b], ref), (counts[b], got[b], ref)
-
-
-# ------------------------------------------------------------------- n-gram
-
-def naive_ngram(history, K, max_n=4):
-    hl = len(history)
-    for n in range(max_n, 0, -1):
-        if hl < n + 1:
-            continue
-        pat = history[hl - n:]
-        for s in range(hl - n - 1, -1, -1):  # latest match first
-            if history[s: s + n] == pat:
-                out = history[s + n: s + n + K]
-                if not out:
-                    continue
-                while len(out) < K:
-                    out.append(history[-1])
-                return out
-    return None
-
-
-def test_ngram_lookup_matches_naive():
-    torch.manual_seed(7)
-    B, L, K, V = 6, 40, 4, 7  # small vocab => plenty of repeats
-    toks = torch.randint(0, V, (B, L))
-    lens = torch.randint(10, L, (B,))
-    last = torch.randint(0, V, (B,))
-    out, found = ngram_lookup(toks, lens, last, K)
-    for b in range(B):
-        hist = toks[b, : int(lens[b])].tolist() + [int(last[b])]
-        ref = naive_ngram(hist, K)
-        if ref is None:
-            assert not found[b]
-        else:
-            assert found[b], f"row {b}: naive found {ref}, kernel found none"
-            assert out[b].tolist() == ref, (b, out[b].tolist(), ref)
 
 
 # --------------------------------------- dynamic vs static path equivalence

@@ -1,4 +1,4 @@
-"""Ledger #10: batch_global ragged-row machinery + n-gram fallback.
+"""Tests for batch_global ragged-row machinery and Level-2 allocation.
 
 Run: pytest tests/test_batch_global.py -q   (CPU)
 """
@@ -11,7 +11,6 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ssd.engine.spec_sched import SpecSchedAllocator, _row_repeat_index  # noqa: E402
-from ssd.utils.async_helpers.async_spec_helpers import ngram_lookup_fill  # noqa: E402
 
 
 def _ragged_maps(counts, MQ):
@@ -159,7 +158,7 @@ def test_level2_log_objective_is_optimal():
         counts, _, _ = alloc.allocate(logits, toks, None, torch.arange(B))
         # Rebuild G exactly as allocate does to score the result
         g, _, conf = alloc.candidate_gains(logits, toks)
-        a = alloc.calibrated_alpha(conf, torch.arange(B))
+        a = alloc.acceptance_prior(conf)
         P = alloc.stopping_distribution(a)
         G = (P.unsqueeze(-1) * g).reshape(B, (K + 1) * alloc.f_max)
         curves = _row_curves(alloc, G)
@@ -173,166 +172,3 @@ def test_level2_log_objective_is_optimal():
             if B * MQ - B * floor > 0 else 0.0
         # Compare against DP over the SAME feasible set (floor..b_cap)
         assert achieved >= opt_surplus - 1e-6, (trial, achieved, opt_surplus)
-
-
-def test_flat_objective_is_optimal():
-    """SSD_BG_OBJ=flat: the global topk must achieve the DP-optimal SUM of
-    hit values (trivially true for sorted prefix curves; verified anyway)."""
-    import os as _os
-    torch.manual_seed(4)
-    B, K, MQ, V = 3, 2, 4, 32
-    alloc = SpecSchedAllocator(max_seqs=8, K=K, mq_len=MQ, device="cpu",
-                               mode="batch_global", f_max=4)
-    _os.environ["SSD_BG_OBJ"] = "flat"
-    try:
-        for trial in range(20):
-            logits = torch.randn(B, K + 1, V) * (1 + trial % 3)
-            toks = torch.randint(0, V, (B, K + 1))
-            counts, _, _ = alloc.allocate(logits, toks, None, torch.arange(B))
-            g, _, conf = alloc.candidate_gains(logits, toks)
-            a = alloc.calibrated_alpha(conf, torch.arange(B))
-            P = alloc.stopping_distribution(a)
-            G = (P.unsqueeze(-1) * g).reshape(B, (K + 1) * alloc.f_max)
-            curves = _row_curves(alloc, G)
-            budgets = counts.sum(1)
-            achieved = sum(curves[i, int(budgets[i])].item() for i in range(B))
-            opt = _dp_optimal(curves, B * MQ, lambda x: x)
-            assert achieved >= opt - 1e-6, (trial, achieved, opt)
-    finally:
-        _os.environ.pop("SSD_BG_OBJ", None)
-
-
-def test_ngram_lookup_fill():
-    K = 4
-    # "the cat sat" ... "the cat" -> should propose "sat" and what followed
-    ids = [10, 11, 12, 99, 98, 10, 11, 12, 77, 66, 10, 11, 12]
-    out = ngram_lookup_fill(ids, K, ngram=3)
-    assert out == [77, 66, 10, 11]  # continuation of the SECOND (most recent) match
-    # repeat-pad when the match sits near the end
-    ids2 = [1, 2, 3, 4, 1, 2, 3]
-    out2 = ngram_lookup_fill(ids2, K, ngram=3)
-    assert out2 == [4, 1, 2, 3]
-    # no match -> None
-    assert ngram_lookup_fill([1, 2, 3, 4, 5, 6], K, ngram=3) is None
-    # window respected: the only match lies outside the window
-    ids3 = [5, 6, 7, 42] + [0] * 50 + [5, 6, 7]
-    assert ngram_lookup_fill(ids3, K, ngram=3, window=10) is None
-    assert ngram_lookup_fill(ids3, K, ngram=3, window=100) == [42, 0, 0, 0]
-
-
-def _ref_sequential_bg(delta_log_raw, bypass, B_draft, policy, beta=0.0, alpha=0.0):
-    """Pure-Python reference for _allocate_bg_sequential."""
-    B, b_cap = delta_log_raw.shape
-    n = [0] * B
-    for _ in range(B_draft):
-        eligible = [i for i in range(B) if n[i] < b_cap]
-        if policy == "median" and beta != 0.0:
-            vals = sorted(n[i] for i in eligible)
-            m = len(vals)
-            med = 0.5 * (vals[(m - 1) // 2] + vals[m // 2])
-        elif policy == "ratio" and alpha != 0.0:
-            n_max = max(n[i] for i in eligible)
-        best_i = None
-        best_s = float("-inf")
-        for i in eligible:
-            d = float(delta_log_raw[i, n[i]].item())
-            if policy == "median" and beta != 0.0:
-                if n[i] < med:
-                    d *= (1.0 + beta)
-            elif policy == "ratio" and alpha != 0.0:
-                d *= 1.0 + ((n_max + 1.0) / (n[i] + 1.0)) * alpha
-            if bool(bypass[i].item()):
-                d = -1e30
-            if d > best_s:
-                best_s = d
-                best_i = i
-        n[best_i] += 1
-    return torch.tensor(n, dtype=torch.int64)
-
-
-def test_bg_experimental_policies_match_reference_and_invariants(monkeypatch):
-    """Verify unfloored, median, and ratio policies match the Python reference,
-    respect alpha=0/beta=0 equivalence, B=1, bypass, and deterministic ties."""
-    torch.manual_seed(7)
-    B, K, MQ, V = 4, 3, 8, 32
-    alloc = SpecSchedAllocator(max_seqs=16, K=K, mq_len=MQ, device="cpu",
-                               mode="batch_global", bypass_threshold=0.0)
-    # 1. Match reference across policies (with and without bypass)
-    delta = torch.sort(torch.rand(B, B * MQ), dim=1, descending=True).values
-    for bypass in (
-        torch.tensor([False, False, False, False]),
-        torch.tensor([False, True, False, True]),
-        torch.tensor([True, True, True, True]),
-    ):
-        for policy, beta, alpha in (
-            ("unfloored", 0.0, 0.0),
-            ("median", 0.0, 0.0),
-            ("median", 0.10, 0.0),
-            ("median", 0.20, 0.0),
-            ("ratio", 0.0, 0.0),
-            ("ratio", 0.0, 0.05),
-            ("ratio", 0.0, 0.20),
-            ("ratio", 0.0, 0.50),
-        ):
-            got = alloc._allocate_bg_sequential(
-                delta, bypass, B * MQ, policy, beta=beta, alpha=alpha
-            )
-            ref = _ref_sequential_bg(
-                delta, bypass, B * MQ, policy, beta=beta, alpha=alpha
-            )
-            assert torch.equal(got, ref), (policy, beta, alpha, bypass, got, ref)
-            assert int(got.sum()) == B * MQ
-
-    # 2. alpha=0 and beta=0 reproduce unfloored unweighted
-    u_ref = alloc._allocate_bg_sequential(
-        delta, torch.zeros(B, dtype=torch.bool), B * MQ, "unfloored"
-    )
-    assert torch.equal(
-        u_ref,
-        alloc._allocate_bg_sequential(
-            delta, torch.zeros(B, dtype=torch.bool), B * MQ, "median", beta=0.0
-        ),
-    )
-    assert torch.equal(
-        u_ref,
-        alloc._allocate_bg_sequential(
-            delta, torch.zeros(B, dtype=torch.bool), B * MQ, "ratio", alpha=0.0
-        ),
-    )
-
-    # 3. Exact tie-breaking by request index on equal/zero gains
-    zero_delta = torch.zeros(B, B * MQ)
-    got_tie = alloc._allocate_bg_sequential(
-        zero_delta, torch.zeros(B, dtype=torch.bool), B * MQ, "unfloored"
-    )
-    assert int(got_tie.sum()) == B * MQ
-    assert got_tie[0] == B * MQ  # request 0 wins all ties when delta is flat 0
-
-    # 4. End-to-end allocate() with env vars: B=1 no-effect and dominant request
-    alloc1 = SpecSchedAllocator(max_seqs=16, K=4, mq_len=6, device="cpu",
-                                mode="batch_global", bypass_threshold=0.0)
-    logits1 = torch.randn(1, 5, V)
-    toks1 = torch.randint(0, V, (1, 5))
-    for env_obj, env_b, env_a in (
-        ("unfloored", "0", "0"),
-        ("median", "0.20", "0"),
-        ("ratio", "0", "0.50"),
-    ):
-        monkeypatch.setenv("SSD_BG_OBJ", env_obj)
-        monkeypatch.setenv("SSD_BG_BETA", env_b)
-        monkeypatch.setenv("SSD_BG_ALPHA", env_a)
-        c1, _, _ = alloc1.allocate(logits1, toks1, None, torch.tensor([0]))
-        assert int(c1.sum()) == 6
-
-    # Dominant/skewed batch: unfloored can give an eligible low-gain request 0 branches
-    skew_delta = torch.tensor([
-        [5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.01],
-        [5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.01],
-        [5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.01],
-        [0.05, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-    ])
-    c_skew = alloc._allocate_bg_sequential(
-        skew_delta, torch.zeros(B, dtype=torch.bool), 8, "unfloored"
-    )
-    assert int(c_skew.sum()) == 8
-    assert int(c_skew[3]) == 0

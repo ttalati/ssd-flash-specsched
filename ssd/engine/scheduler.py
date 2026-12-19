@@ -25,7 +25,6 @@ class Scheduler:
         self.F = config.async_fan_out
         self.K = config.speculate_k
         self.dynamic_mode = config.dynamic_mode
-        self.tree_w = config.tree_w
         self.block_size = config.kvcache_block_size
         self.verbose = config.verbose
         self.draft_async = config.draft_async
@@ -52,7 +51,6 @@ class Scheduler:
         self.F = config.async_fan_out
         self.K = config.speculate_k
         self.dynamic_mode = config.dynamic_mode
-        self.tree_w = config.tree_w
         if self.speculate:
             self.draft_block_manager.speculate_k = self.K
 
@@ -142,12 +140,6 @@ class Scheduler:
         
         if async_spec:
             target_lookahead_len = self.K + 1
-            if self.dynamic_mode == "tree_reject":
-                # Mode B (AUDIT D11): target verify window is 1 + W*K (spine +
-                # W-1 beam paths); beam slots live past the spine in the same
-                # block allocation.
-                target_lookahead_len = 1 + self.tree_w * self.K
-            # this will need to allow F_k strat as just sum(self.fan_out_list) when we add that
             draft_lookahead_len = compute_megaspec_lookahead(self.MQ_LEN, self.K)
         elif sync_spec:
             target_lookahead_len = self.K + 1

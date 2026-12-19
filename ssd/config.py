@@ -33,44 +33,10 @@ class Config:
     sampler_x: float | None = None
     jit_speculate: bool = False
 
-    # SpecSched++ / Flash-SSD (see AUDIT_AND_DEVIATIONS.md)
-    dynamic_mode: str = "none"  # none | intra_seq | batch_global | tree_beam | tree_reject
-    f_max: int | None = None   # optional max branches per (request, outcome position)
-    ngram_fallback: bool = False
+    # Flash-SSD & dynamic speculation scheduling
+    dynamic_mode: str = "none"  # none | intra_seq | batch_global
+    f_max: int | None = None    # optional max branches per (request, outcome position)
     flash_ssd: bool = False
-    # tree_beam (Pillar 3 Mode A): when an outcome holds W>=3 slots and its
-    # top candidate dominates (2nd gain < beam_tau * 1st), slots 3..W (ranks
-    # >=2) become a beam under the top candidate (shared root, ranked 2nd
-    # tokens); the first two sibling guesses are always kept (v1 measured:
-    # converting rank 1 cost hit rate 0.90->0.77, net loss). Winner by
-    # cumulative draft log-prob at populate time. Greedy-gated per AUDIT D3.
-    beam_tau: float = 0.25
-    # tree_reject (Pillar 3 Mode B): same beam tree as Mode A, but ALL paths
-    # under the shared root ship to the verifier, which resolves the fork with
-    # multi-round one-hot rejection (ssd/utils/tree_verify.py) — lossless at
-    # every temperature (AUDIT D11). tree_w = max paths per request incl. the
-    # spine; the target verify window becomes 1 + tree_w*K tokens.
-    tree_w: int = 3
-    # Mode B v2 (#24): second tree rooted on the top beam path, decoded in the
-    # draft's idle window. On a fork win the request key becomes
-    # (seq, 1000 + m, rec2) — m = committed path tokens — and hits the second
-    # tree's entries instead of forcing a miss (the measured wasted-round
-    # penalty: 12.5% of steps at W=2 T=0.7). tree2_k = chain depth of the
-    # second tree (0 = off; shallower than K so it fits the idle window);
-    # tree2_f = candidates per fork outcome.
-    tree2_k: int = 0
-    tree2_f: int = 2
-    # Comb tree continuations (#25, user-directed): in tree_reject mode,
-    # converted beam rows become MID-CHAIN fork children instead of
-    # position-0 beams — each mirrors its parent's sampled tokens until the
-    # parent's top-token confidence first drops below fork_tau (forced at the
-    # last step), then takes the parent's 2nd-best token and continues on its
-    # own. Mirroring makes the child row self-contained (identical prefix
-    # tokens => identical KV), so the target's window masks are unchanged;
-    # the verifier resolves the fork at the first rejection position r
-    # against children whose fork depth == r.
-    chain_fork: bool = False
-    fork_tau: float = 0.5
 
     # eagle3
     use_eagle: bool = False
@@ -109,25 +75,16 @@ class Config:
                 if self.fan_out_list_miss is None:
                     self.fan_out_list_miss = self.fan_out_list
                 assert sum(self.fan_out_list_miss) == sum(self.fan_out_list), "ERROR in Config: fan_out_list_miss must be the same as fan_out_list"
-                assert self.dynamic_mode in ("none", "intra_seq", "batch_global", "tree_beam", "tree_reject"), \
+                assert self.dynamic_mode in ("none", "intra_seq", "batch_global"), \
                     f"ERROR in Config: unknown dynamic_mode {self.dynamic_mode}"
-                if self.dynamic_mode == "tree_reject":
-                    assert not self.use_eagle, \
-                        "tree_reject v1 supports non-EAGLE drafts only"
-                    assert self.tree_w >= 2, \
-                        "tree_reject needs tree_w >= 2 (1 spine + >=1 beam path)"
                 if self.dynamic_mode == "batch_global":
-                    # Ledger #10: ragged tree rows ride the Flash-SSD path
-                    # (flat row/seq_slot addressing; stage-1 forced to the
-                    # FlashInfer wrapper with a ragged qo_indptr).
                     assert self.flash_ssd, \
                         "dynamic_mode=batch_global requires --flash-ssd (ragged tree rows)"
                     assert not self.use_eagle, \
-                        "batch_global v1 is non-EAGLE only (rides the flash path)"
+                        "batch_global is non-EAGLE only"
                 if self.flash_ssd:
                     assert not self.use_eagle, \
-                        "flash_ssd v1 supports non-EAGLE drafts only (AUDIT D2: EAGLE " \
-                        "needs prenorm replay in the commit path)"
+                        "flash_ssd supports non-EAGLE drafts only"
                 
         if self.use_eagle:
             if self.eagle_layers is None:
