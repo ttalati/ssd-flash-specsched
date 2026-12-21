@@ -9,7 +9,6 @@ authors = [
     { name = "Sara Kothari" },
     { name = "Julian Reed" },
     { name = "Tanush Talati" },
-    { name = "Tanishq Kumar" },
 ]
 license = "MIT"
 license-files = ["LICENSE"]
