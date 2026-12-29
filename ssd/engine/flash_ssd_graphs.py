@@ -60,11 +60,7 @@ class FlashSSDGraphs:
         self.tree_graphs = {}   # (bs, step) -> (graph, out_logits)
         self.glue_graphs = {}   # bs -> (graph, out_logits)
         self.glue1_graphs = {}  # bs -> (graph, out_logits), D2 1-token glue
-        self.glue2_graphs = {}  # bs -> (graph, out_logits), Mode B v2 (#24)
-        self._tree2 = cfg.tree2_k > 0 and cfg.dynamic_mode == "tree_reject"
         self.batch_global = cfg.dynamic_mode == "batch_global"
-        self.g2_mask = torch.tril(torch.ones(self.K, self.K, dtype=torch.bool,
-                                             device=d))
         self.stage1 = {}        # bs -> graph-mode FlashInfer wrapper
         self.bufs = {}          # bs -> dict of static input buffers
 
@@ -97,19 +93,6 @@ class FlashSSDGraphs:
                 g1_cu=torch.arange(bs + 1, device=d, dtype=torch.int32),
                 g1_seq=torch.arange(bs, device=d, dtype=torch.int64),
                 g1_col=torch.full((bs,), self.K, dtype=torch.int64, device=d),
-                # Mode B v2 (#24) glue2: K path tokens per seq, two-pass
-                # attention (trunk pass A via context_lens=n', in-window
-                # causal pass B via tree_mask), NO paged writes (slot -1),
-                # K/V captured into glue-buffer REGION 2 (seq + max_num_seqs).
-                g2_ids=torch.zeros(bs * self.K, dtype=torch.int64, device=d),
-                g2_pos=torch.zeros(bs * self.K, dtype=torch.int64, device=d),
-                g2_slot=torch.full((bs * self.K,), -1, dtype=torch.int32, device=d),
-                g2_cl=torch.full((bs,), 2, dtype=torch.int32, device=d),
-                g2_cu=torch.arange(bs + 1, device=d, dtype=torch.int32) * self.K,
-                g2_seq=(torch.arange(bs, device=d, dtype=torch.int64)
-                        + runner.config.max_num_seqs).repeat_interleave(self.K),
-                g2_col=torch.arange(1, self.K + 1, device=d,
-                                    dtype=torch.int64).repeat(bs),
                 block_tables=torch.zeros(bs, self.max_blocks,
                                          dtype=torch.int32, device=d),
                 # host-side staging for the per-round stage-1 plan
@@ -236,23 +219,6 @@ class FlashSSDGraphs:
             flash_ssd=self._glue_payload(bs),
         )
 
-    def _set_glue2_ctx(self, bs: int):
-        # Mode B v2: trunk pass A (context_lens = n', EXCLUDES the spine glue
-        # positions) + in-window causal pass B via tree_mask; glue capture
-        # into region-2 columns 1..K; slot -1 = no paged writes (the paged
-        # slots at these positions hold the SPINE hypothesis).
-        b = self.bufs[bs]
-        set_context(
-            is_prefill=False, cu_seqlens_q=b["g2_cu"],
-            max_seqlen_q=self.K, slot_mapping=b["g2_slot"],
-            context_lens=b["g2_cl"], block_tables=b["block_tables"],
-            tree_mask=self.g2_mask,
-            flash_ssd=FlashSSDPayload(
-                mode="glue_capture", scratchpad=self.r.flash_ssd_pad,
-                seq_slot=b["g2_seq"], glue_col=b["g2_col"],
-            ),
-        )
-
     def _set_glue1_ctx(self, bs: int):
         # D2: same varlen paged path as the K+1 glue, 1 query per seq, K/V
         # captured into glue column K only.
@@ -307,20 +273,6 @@ class FlashSSDGraphs:
                                   is_prefill=False, last_only=False)
             self.glue1_graphs[bs] = (g, out)
             reset_context()
-
-            # ---- glue2 graph (Mode B v2 #24) ----
-            if self._tree2:
-                self._set_glue2_ctx(bs)
-                r.run_model(b["g2_ids"], b["g2_pos"], is_prefill=False,
-                            last_only=False)  # warmup
-                torch.cuda.synchronize()
-                g = torch.cuda.CUDAGraph()
-                self._set_glue2_ctx(bs)
-                with torch.cuda.graph(g, pool=self.pool):
-                    out = r.run_model(b["g2_ids"], b["g2_pos"],
-                                      is_prefill=False, last_only=False)
-                self.glue2_graphs[bs] = (g, out)
-                reset_context()
 
             # ---- tree step graphs ----
             for step in range(self.K):
@@ -404,25 +356,6 @@ class FlashSSDGraphs:
         g.replay()
         # rows, not dim 0 (same trap as run_glue)
         return out.reshape(-1, out.shape[-1])[:B]
-
-    @torch.inference_mode()
-    def run_glue2(self, B, input_ids, positions, context_lens, block_tables):
-        """Mode B v2 (#24): K-token glue over the top beam path's tokens.
-        Two-pass attention (trunk + causal window), K/V into glue region 2,
-        no paged writes. Returns row-flat logits [B*K, V]."""
-        bs = self.pick_bs(B)
-        b, G = self.bufs[bs], B * self.K
-        b["g2_ids"][:G].copy_(input_ids)
-        b["g2_ids"][G:].zero_()
-        b["g2_pos"][:G].copy_(positions)
-        b["g2_pos"][G:].zero_()
-        b["g2_cl"][:B].copy_(context_lens)
-        b["g2_cl"][B:].fill_(2)
-        b["block_tables"][:B, : block_tables.shape[1]].copy_(block_tables)
-        b["block_tables"][B:].zero_()
-        g, out = self.glue2_graphs[bs]
-        g.replay()
-        return out.reshape(-1, out.shape[-1])[:G]
 
     @torch.inference_mode()
     def run_tree_step(self, B, step, input_ids, positions, parent_k, seq_slot=None):

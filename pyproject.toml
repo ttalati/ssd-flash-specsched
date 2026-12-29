@@ -5,11 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ssd"
 version = "0.3.0"
-authors = [{ name = "Tanush Talati" }, { name = "Tanishq Kumar" }]
+authors = [
+    { name = "Sara Kothari" },
+    { name = "Julian Reed" },
+    { name = "Tanush Talati" },
+]
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
-description = "Flash-SSD & SpecSched++: mask-free draft attention kernels and an online fan-out allocator on the SSD async speculative decoding engine"
+description = "Mask-Free Kernels (Flash-SSD) and Dynamic Speculation Scheduling for Speculative-Speculative Decoding"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "torch==2.8.0",
@@ -35,9 +39,6 @@ scripts = [
 test = [
     "pytest",
 ]
-
-[project.urls]
-Homepage="https://github.com/ttalati/ssd-flash-specsched"
 
 [tool.setuptools.packages.find]
 where = ["."]

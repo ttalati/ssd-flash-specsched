@@ -5,7 +5,6 @@ import triton.language as tl
 
 from sgl_kernel.flash_attn import flash_attn_varlen_func, flash_attn_with_kvcache
 from ssd.utils.context import get_context
-from ssd.engine.helpers.tree_verify_helpers import tree_window_attention, merge_attn
 
 
 @triton.jit
@@ -143,35 +142,7 @@ class Attention(nn.Module):
                 and not context.is_jit
             )
 
-            if verify_or_glue and context.tree_mask is not None:
-                # Mode B tree verify (AUDIT D11): two-pass LSE merge.
-                # Pass A: window queries vs the committed paged trunk only
-                # (context_lens = trunk length here), causal=False.
-                # Pass B: in-window attention over the fresh K/V under the
-                # static tree mask. Natural-log LSE conventions verified
-                # against a dense reference (lse layout [Hq, total_q]).
-                Lw = context.tree_mask.shape[0]
-                B = q.shape[0] // Lw
-                o_a, lse_a, _, _ = flash_attn_with_kvcache(
-                    q, k_cache, v_cache,
-                    cache_seqlens=context.context_lens,
-                    page_table=context.block_tables,
-                    softmax_scale=self.scale, causal=False,
-                    cu_seqlens_q=context.cu_seqlens_q,
-                    max_seqlen_q=context.max_seqlen_q,
-                    return_softmax_lse=True,
-                )
-                o_b, lse_b = tree_window_attention(
-                    q.view(B, Lw, self.num_heads, self.head_dim),
-                    k.view(B, Lw, self.num_kv_heads, self.head_dim),
-                    v.view(B, Lw, self.num_kv_heads, self.head_dim),
-                    context.tree_mask, self.scale)
-                lse_a_blh = lse_a.view(self.num_heads, B, Lw).permute(1, 2, 0)
-                o = merge_attn(
-                    o_a.view(B, Lw, self.num_heads, self.head_dim),
-                    lse_a_blh, o_b, lse_b,
-                ).to(q.dtype).view(-1, self.num_heads, self.head_dim)
-            elif verify_or_glue:
+            if verify_or_glue:
                 assert context.context_lens is not None
                 o = flash_attn_with_kvcache(q, k_cache, v_cache,
                                         cache_seqlens=context.context_lens, page_table=context.block_tables,

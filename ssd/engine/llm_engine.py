@@ -237,15 +237,13 @@ class LLMEngine:
             raise ValueError("f_max must be positive when supplied")
 
         new_dyn = dynamic_mode if dynamic_mode is not None else config.dynamic_mode
-        assert new_dyn in ("none", "intra_seq", "batch_global", "tree_beam", "tree_reject"), (
+        assert new_dyn in ("none", "intra_seq", "batch_global"), (
             f"ERROR in Config: unknown dynamic_mode {new_dyn}"
         )
         if new_dyn == "batch_global":
             assert config.flash_ssd and not config.use_eagle, (
                 "dynamic_mode=batch_global requires flash_ssd and non-EAGLE"
             )
-        if new_dyn == "tree_reject":
-            assert not config.use_eagle and config.tree_w >= 2
 
         new_jit = jit_speculate if jit_speculate is not None else config.jit_speculate
         if config.sampler_x is not None:
@@ -462,11 +460,7 @@ class LLMEngine:
                     tokenizer=self.tokenizer,
                     verbose=config.verbose,
                     metrics=METRICS,
-                    tree_w=(config.tree_w if config.dynamic_mode == "tree_reject" else None),
-                    ngram_fallback=(config.ngram_fallback and not config.jit_speculate),
-                    tree2=(config.tree2_k > 0 and config.dynamic_mode == "tree_reject"),
-                    allow_token_only=(not config.use_eagle and config.sampler_x is None
-                                      and not config.ngram_fallback),
+                    allow_token_only=(not config.use_eagle and config.sampler_x is None),
                 )
             else:
                 speculator = SpeculatorSync(

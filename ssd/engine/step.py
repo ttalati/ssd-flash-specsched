@@ -91,10 +91,6 @@ class SpecDecodeStep(InferenceStep):
     def decode(self, seqs: list[Sequence]) -> int:
         # Count only tokens committed to user-visible completion output.
         completion_tokens_before = sum(seq.num_completion_tokens for seq in seqs)
-        _prof = os.environ.get("SSD_PROFILE", "0") == "1"
-        if _prof:
-            torch.cuda.synchronize()
-            _t0 = perf_counter()
 
         # Save lightweight state instead of expensive clone_spec deep copy.
         # speculate() modifies: token_ids (append+extend), num_tokens, last_token, num_draft_cached_tokens
@@ -111,10 +107,6 @@ class SpecDecodeStep(InferenceStep):
         #### STEP 1: SPECULATE ####
         speculate_result = self.speculator.speculate(seqs, in_verify_result)
 
-        if _prof:
-            torch.cuda.synchronize()
-            _t1 = perf_counter()
-
         if __debug__:
             speculations = speculate_result.speculations
             print(f"[SpecDecodeStep] speculations: {speculations}", flush=True)
@@ -126,10 +118,6 @@ class SpecDecodeStep(InferenceStep):
 
         #### STEP 2: VERIFY ####
         out_verify_result = self.verifier.verify(seqs, speculate_result, eagle=self.eagle)
-
-        if _prof:
-            torch.cuda.synchronize()
-            _t2 = perf_counter()
 
         if __debug__:
             recovery_tokens = out_verify_result.recovery_tokens
@@ -153,14 +141,6 @@ class SpecDecodeStep(InferenceStep):
             out_verify_result.recovery_tokens,
             eagle_acts=out_verify_result.eagle_acts if self.eagle else None,
         )
-
-        if _prof:
-            torch.cuda.synchronize()
-            _t3 = perf_counter()
-            cache_hits = speculate_result.cache_hits
-            hits_str = f"hits={cache_hits.sum().item()}/{len(cache_hits)}" if cache_hits is not None else ""
-            toks = sum(len(s) for s in out_verify_result.new_suffixes)
-            print(f"[PROFILE target] handshake={(_t1-_t0)*1000:.2f}ms verify={(_t2-_t1)*1000:.2f}ms postprocess={(_t3-_t2)*1000:.2f}ms total={(_t3-_t0)*1000:.2f}ms {hits_str} toks={toks}", flush=True)
 
         completion_tokens_after = sum(seq.num_completion_tokens for seq in seqs)
         return completion_tokens_after - completion_tokens_before
